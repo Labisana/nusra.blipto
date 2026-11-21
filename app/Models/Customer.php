@@ -154,6 +154,16 @@ class Customer extends Model
         return $this->hasMany(SerialNumber::class);
     }
 
+    public function workOrders(): HasMany
+    {
+        return $this->hasMany(WorkOrder::class);
+    }
+
+    public function latestWorkOrder(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(WorkOrder::class)->latestOfMany();
+    }
+
     /**
      * @param  Builder<$this>  $query
      * @return Builder<$this>

@@ -7,6 +7,7 @@ use App\Enums\TransactionStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\StockTransactionResource;
 use App\Models\StockTransaction;
+use App\Models\WorkOrder;
 use App\Services\Inventory\StockTransactionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,8 +34,15 @@ class TransactionApprovalController extends Controller
             ->limit(50)
             ->get();
 
+        $pendingWorkOrders = WorkOrder::query()
+            ->waitingVerification()
+            ->with(['customer', 'assignedTechnician', 'latestInstallationReport.submitter'])
+            ->orderByDesc('id')
+            ->get();
+
         $stats = [
             'pending_total' => $pending->count(),
+            'pending_wo_total' => $pendingWorkOrders->count(),
             'pending_in' => $pending->where('direction', TransactionDirection::In)->count(),
             'pending_out' => $pending->where('direction', TransactionDirection::Out)->count(),
             'approved_today' => StockTransaction::query()
@@ -49,6 +57,7 @@ class TransactionApprovalController extends Controller
 
         return Inertia::render('inventory/Approvals', [
             'pending' => StockTransactionResource::collection($pending),
+            'pendingWorkOrders' => $pendingWorkOrders,
             'history' => StockTransactionResource::collection($history),
             'stats' => $stats,
         ]);

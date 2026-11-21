@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Inventory;
 
 use App\Enums\TransactionActivity;
 use App\Enums\TransactionDirection;
+use App\Enums\WorkOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inventory\StoreOutgoingTransactionRequest;
 use App\Http\Requests\Inventory\UpdateOutgoingTransactionRequest;
@@ -13,6 +14,7 @@ use App\Http\Resources\StockTransactionResource;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\StockTransaction;
+use App\Models\WorkOrder;
 use App\Services\Inventory\StockTransactionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +27,7 @@ class OutgoingTransactionController extends Controller
     {
         $transactions = StockTransaction::query()
             ->direction(TransactionDirection::Out)
-            ->with(['customer', 'user', 'approvedBy', 'items.item', 'items.serialNumbers'])
+            ->with(['customer', 'workOrder', 'user', 'approvedBy', 'items.item', 'items.serialNumbers'])
             ->orderByDesc('transaction_date')
             ->orderByDesc('id')
             ->limit(100)
@@ -37,11 +39,26 @@ class OutgoingTransactionController extends Controller
             ->orderBy('name')
             ->get();
 
+        $activeWorkOrders = WorkOrder::query()
+            ->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])
+            ->with('customer:id,nama_pelanggan')
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn ($wo): array => [
+                'id' => $wo->id,
+                'wo_number' => $wo->wo_number,
+                'customer_id' => $wo->customer_id,
+                'customer_name' => $wo->customer?->nama_pelanggan,
+                'status' => $wo->status->value,
+                'status_label' => $wo->status->label(),
+            ]);
+
         return Inertia::render('inventory/Outgoing', [
             'transactions' => StockTransactionResource::collection($transactions),
             'customers' => CustomerResource::collection(
                 Customer::query()->orderBy('nama_pelanggan')->get(),
             ),
+            'workOrders' => $activeWorkOrders,
             'items' => ItemResource::collection($items),
             'activities' => TransactionActivity::optionsFor(TransactionDirection::Out),
         ]);

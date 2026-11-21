@@ -26,6 +26,12 @@ class StockTransactionResource extends JsonResource
             'transaction_date' => $this->transaction_date->toDateString(),
             'note' => $this->note,
             'customer_id' => $this->customer_id,
+            'work_order_id' => $this->work_order_id,
+            'work_order' => $this->whenLoaded('workOrder', fn (): ?array => $this->workOrder ? [
+                'id' => $this->workOrder->id,
+                'wo_number' => $this->workOrder->wo_number,
+                'status' => $this->workOrder->status->value,
+            ] : null),
             'customer' => $this->whenLoaded('customer', fn (): ?array => $this->customer ? [
                 'id' => $this->customer->id,
                 'nama_pelanggan' => $this->customer->nama_pelanggan,

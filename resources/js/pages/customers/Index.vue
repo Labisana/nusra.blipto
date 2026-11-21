@@ -68,12 +68,21 @@ type CustomerRow = {
     jumlah_ap: number | null;
     merk_ap: string | null;
     tipe_ap: string | null;
+    latest_work_order?: {
+        id: number;
+        wo_number: string;
+        status: string;
+        status_label: string;
+        badge_class: string;
+    } | null;
 };
 
 type CustomerForm = {
     nama_pelanggan: string;
     tipe_pelanggan: string;
     status: string;
+    auto_create_wo: boolean;
+    wo_notes: string;
     bts_bsc_id: number | null;
     cabang: string;
     item: string;
@@ -133,7 +142,9 @@ function visitByKlasifikasi(klasifikasi: string | null | undefined): string {
 const form = useForm<CustomerForm>({
     nama_pelanggan: '',
     tipe_pelanggan: 'Busol',
-    status: 'Aktif',
+    status: 'Pending Instalasi',
+    auto_create_wo: true,
+    wo_notes: '',
     bts_bsc_id: null,
     cabang: '',
     item: '',
@@ -267,7 +278,9 @@ function openAdd() {
     form.reset();
     form.clearErrors();
     form.tipe_pelanggan = 'Busol';
-    form.status = 'Aktif';
+    form.status = 'Pending Instalasi';
+    form.auto_create_wo = true;
+    form.wo_notes = '';
     form.klasifikasi_pelanggan = '';
     form.visit = '/3Bulan';
     showForm.value = true;
@@ -461,10 +474,20 @@ function destroy(customer: CustomerRow) {
                                 :class="
                                     c.status === 'Aktif'
                                         ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                        : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                        : (c.status === 'Pending Instalasi'
+                                            ? 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/20'
+                                            : 'bg-amber-500/15 text-amber-600 dark:text-amber-400')
                                 "
                                 >{{ c.status }}</span
                             >
+                            <Link
+                                v-if="c.latest_work_order"
+                                :href="'/work-orders?q=' + c.latest_work_order.wo_number"
+                                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border transition-colors hover:brightness-110"
+                                :class="c.latest_work_order.badge_class"
+                            >
+                                WO: {{ c.latest_work_order.wo_number }} ({{ c.latest_work_order.status_label }})
+                            </Link>
                             <span
                                 class="inline-flex rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium"
                                 >{{ c.klasifikasi_pelanggan ?? '-' }}</span
@@ -715,6 +738,32 @@ function destroy(customer: CustomerRow) {
                                     >
                                         {{ form.errors.tipe_pelanggan }}
                                     </p>
+                                </div>
+
+                                <!-- Terbitkan Work Order Instalasi Otomatis (FR-01) -->
+                                <div
+                                    v-if="!editingId"
+                                    class="sm:col-span-2 lg:col-span-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-3.5 space-y-2"
+                                >
+                                    <label class="flex items-center gap-2 cursor-pointer font-bold text-xs text-foreground">
+                                        <input
+                                            v-model="form.auto_create_wo"
+                                            type="checkbox"
+                                            class="size-4 rounded accent-[#fb4f00]"
+                                        />
+                                        <span>Terbitkan Work Order Instalasi Otomatis (FR-01)</span>
+                                    </label>
+                                    <p class="text-[11px] text-muted-foreground">
+                                        Menyimpan pelanggan baru akan otomatis menerbitkan 1 Work Order berstatus Menunggu Jadwal yang langsung tampil di antrean SPV/Manager.
+                                    </p>
+                                    <div v-if="form.auto_create_wo" class="pt-1">
+                                        <input
+                                            v-model="form.wo_notes"
+                                            type="text"
+                                            placeholder="Catatan instruksi instalasi khusus (opsional)..."
+                                            class="h-9 w-full rounded-xl border border-border bg-background px-3 text-xs"
+                                        />
+                                    </div>
                                 </div>
                                 <div class="grid gap-1">
                                     <label

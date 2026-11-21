@@ -34,6 +34,14 @@ defineOptions({
 const props = defineProps<{
     transactions: StockTransaction[];
     customers: CustomerOption[];
+    workOrders?: {
+        id: number;
+        wo_number: string;
+        customer_id: number;
+        customer_name: string;
+        status: string;
+        status_label: string;
+    }[];
     items: ItemOption[];
     activities: SelectOption[];
 }>();
@@ -126,12 +134,25 @@ function createLine(): Line {
 
 const form = useForm({
     customer_id: '' as number | '',
+    work_order_id: '' as number | '',
     transaction_date: new Date().toISOString().slice(0, 10),
     activity: '',
     reference: '',
     note: '',
     items: [createLine()] as Line[],
 });
+
+function onWorkOrderSelect() {
+    if (!form.work_order_id) return;
+    const wo = props.workOrders?.find((w) => w.id === form.work_order_id);
+    if (wo) {
+        form.customer_id = wo.customer_id;
+        form.activity = 'Instalasi';
+        if (!form.reference) {
+            form.reference = wo.wo_number;
+        }
+    }
+}
 
 function itemFor(itemId: number | ''): ItemOption | null {
     return props.items.find((item) => item.id === itemId) ?? null;
@@ -201,6 +222,7 @@ function openEdit(transaction: StockTransaction) {
     editingId.value = transaction.id;
     form.clearErrors();
     form.customer_id = transaction.customer_id ?? '';
+    form.work_order_id = transaction.work_order_id ?? '';
     form.transaction_date = transaction.transaction_date;
     form.activity = transaction.activity;
     form.reference = transaction.reference;
@@ -752,6 +774,28 @@ function lineError(
                 </div>
                 <form class="overflow-y-auto p-5" @submit.prevent="submit">
                     <div class="grid gap-4">
+                        <!-- Tautkan ke Work Order Instalasi (Opsional) -->
+                        <div v-if="workOrders && workOrders.length > 0" class="grid gap-1.5">
+                            <label class="text-xs font-semibold text-foreground">
+                                Tautkan ke Work Order Instalasi
+                                <span class="text-[10px] text-muted-foreground font-normal">(Opsional)</span>
+                            </label>
+                            <select
+                                v-model="form.work_order_id"
+                                class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                @change="onWorkOrderSelect"
+                            >
+                                <option value="">Tidak ditautkan / Pengeluaran Manual</option>
+                                <option
+                                    v-for="wo in workOrders"
+                                    :key="wo.id"
+                                    :value="wo.id"
+                                >
+                                    {{ wo.wo_number }} - {{ wo.customer_name }} ({{ wo.status_label }})
+                                </option>
+                            </select>
+                        </div>
+
                         <div class="grid gap-1.5">
                             <label class="text-xs font-semibold text-foreground"
                                 >Pelanggan Tujuan

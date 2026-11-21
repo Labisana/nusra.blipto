@@ -1,0 +1,1118 @@
+<script setup lang="ts">
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import {
+    AlertCircle,
+    Calendar,
+    CalendarClock,
+    Camera,
+    CheckCircle2,
+    ClipboardList,
+    Clock,
+    ExternalLink,
+    MapPin,
+    Package,
+    Phone,
+    Plus,
+    RefreshCw,
+    Search,
+    ShieldAlert,
+    ShieldCheck,
+    Trash2,
+    User,
+    UserCheck,
+    Wrench,
+    X,
+} from '@lucide/vue';
+import { computed, ref } from 'vue';
+import { useRole } from '@/composables/useRole';
+
+defineOptions({
+    layout: {
+        breadcrumbs: [
+            { title: 'Dashboard', href: '/dashboard' },
+            { title: 'Pelanggan', href: '/pelanggan' },
+            { title: 'Work Order', href: '/work-orders' },
+        ],
+    },
+});
+
+type Customer = {
+    id: number;
+    nama_pelanggan: string;
+    cid: string | null;
+    tipe_pelanggan: string;
+    alamat: string | null;
+    kontak: string | null;
+    status: string;
+};
+
+type Technician = {
+    id: number;
+    name: string;
+    email: string;
+};
+
+type ItemOption = {
+    id: number;
+    name: string;
+    type: 'serial' | 'non_serial';
+    remaining: number;
+    unit: string;
+    available_serial_numbers?: { id: number; serial_number: string }[];
+};
+
+type MaterialLine = {
+    item_id: number | '';
+    item_name: string;
+    quantity: number;
+    serial_numbers: string[];
+};
+
+type InstallationReport = {
+    id: number;
+    submitted_by: number;
+    submitter?: { id: number; name: string };
+    submitted_at: string;
+    actual_finished_at: string | null;
+    technical_summary: string | null;
+    attachments: string[] | null;
+    materials: MaterialLine[] | null;
+    verification_status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    verification_notes: string | null;
+    verified_by?: { id: number; name: string };
+    verified_at: string | null;
+};
+
+type WorkOrderRow = {
+    id: number;
+    wo_number: string;
+    customer_id: number;
+    customer: Customer;
+    assigned_technician_id: number | null;
+    assigned_technician?: Technician | null;
+    scheduled_at: string | null;
+    started_at: string | null;
+    completed_at: string | null;
+    status: string;
+    notes: string | null;
+    created_at: string;
+    creator?: { id: number; name: string };
+    latest_installation_report?: InstallationReport | null;
+    stock_transactions?: any[];
+};
+
+const props = defineProps<{
+    workOrders: {
+        data: WorkOrderRow[];
+        links: any[];
+        total: number;
+        current_page: number;
+        last_page: number;
+    };
+    stats: {
+        total: number;
+        pending_schedule: number;
+        scheduled: number;
+        in_progress: number;
+        waiting_verification: number;
+        completed: number;
+        my_tasks_count: number;
+    };
+    technicians: Technician[];
+    customers: Customer[];
+    items: ItemOption[];
+    statuses: { value: string; label: string }[];
+    filters: {
+        status: string | null;
+        technician_id: number | null;
+        q: string;
+        my_tasks: boolean;
+    };
+}>();
+
+const { user, isTeknisi, canManage, canApprove } = useRole();
+
+// Search & Filter state
+const search = ref(props.filters.q ?? '');
+const selectedStatus = ref(props.filters.status ?? '');
+const selectedTech = ref(props.filters.technician_id ? String(props.filters.technician_id) : '');
+const myTasks = ref(props.filters.my_tasks);
+
+function applyFilters() {
+    router.get(
+        '/work-orders',
+        {
+            q: search.value || undefined,
+            status: selectedStatus.value || undefined,
+            technician_id: selectedTech.value || undefined,
+            my_tasks: myTasks.value ? true : undefined,
+        },
+        { preserveState: true, preserveScroll: true },
+    );
+}
+
+function resetFilters() {
+    search.value = '';
+    selectedStatus.value = '';
+    selectedTech.value = '';
+    myTasks.value = false;
+    applyFilters();
+}
+
+// -------------------------------------------------------------
+// Modals State
+// -------------------------------------------------------------
+const showScheduleModal = ref(false);
+const activeWoForSchedule = ref<WorkOrderRow | null>(null);
+const scheduleForm = useForm({
+    assigned_technician_id: '' as number | '',
+    scheduled_at: '',
+    notes: '',
+});
+
+function openScheduleModal(wo: WorkOrderRow) {
+    activeWoForSchedule.value = wo;
+    scheduleForm.assigned_technician_id = wo.assigned_technician_id ?? '';
+    scheduleForm.scheduled_at = wo.scheduled_at ? wo.scheduled_at.slice(0, 16) : new Date().toISOString().slice(0, 16);
+    scheduleForm.notes = wo.notes ?? '';
+    showScheduleModal.value = true;
+}
+
+function submitSchedule() {
+    if (!activeWoForSchedule.value) return;
+    scheduleForm.post(`/work-orders/${activeWoForSchedule.value.id}/schedule`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showScheduleModal.value = false;
+            activeWoForSchedule.value = null;
+        },
+    });
+}
+
+function startWork(wo: WorkOrderRow) {
+    if (!confirm(`Mulai pelaksanaan instalasi untuk ${wo.wo_number}? Status akan berubah menjadi Sedang Dikerjakan.`)) return;
+    router.post(`/work-orders/${wo.id}/start`, {}, { preserveScroll: true });
+}
+
+// -------------------------------------------------------------
+// Form Penyelesaian Instalasi (Teknisi)
+// -------------------------------------------------------------
+const showReportModal = ref(false);
+const activeWoForReport = ref<WorkOrderRow | null>(null);
+const reportForm = useForm({
+    actual_finished_at: new Date().toISOString().slice(0, 16),
+    technical_summary: '',
+    attachments: [] as string[],
+    materials: [] as MaterialLine[],
+});
+
+function openReportModal(wo: WorkOrderRow) {
+    activeWoForReport.value = wo;
+    const existing = wo.latest_installation_report;
+    reportForm.actual_finished_at = existing?.actual_finished_at
+        ? existing.actual_finished_at.slice(0, 16)
+        : new Date().toISOString().slice(0, 16);
+    reportForm.technical_summary = existing?.technical_summary ?? '';
+    reportForm.attachments = existing?.attachments ?? [];
+    reportForm.materials = existing?.materials ?? [createMaterialLine()];
+    showReportModal.value = true;
+}
+
+function createMaterialLine(): MaterialLine {
+    return {
+        item_id: '',
+        item_name: '',
+        quantity: 1,
+        serial_numbers: [],
+    };
+}
+
+function addMaterialLine() {
+    reportForm.materials.push(createMaterialLine());
+}
+
+function removeMaterialLine(index: number) {
+    reportForm.materials.splice(index, 1);
+}
+
+function onItemSelect(index: number, itemId: number | '') {
+    const item = props.items.find((i) => i.id === itemId);
+    if (!item) return;
+    reportForm.materials[index].item_id = item.id;
+    reportForm.materials[index].item_name = item.name;
+    reportForm.materials[index].serial_numbers = [];
+}
+
+function handlePhotoUpload(event: Event) {
+    const files = (event.target as HTMLInputElement).files;
+    if (!files || files.length === 0) return;
+
+    for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const result = e.target?.result as string;
+            if (result && !reportForm.attachments.includes(result)) {
+                reportForm.attachments.push(result);
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+}
+
+function removePhoto(index: number) {
+    reportForm.attachments.splice(index, 1);
+}
+
+function submitReport() {
+    if (!activeWoForReport.value) return;
+    reportForm.post(`/work-orders/${activeWoForReport.value.id}/report`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showReportModal.value = false;
+            activeWoForReport.value = null;
+        },
+    });
+}
+
+// -------------------------------------------------------------
+// Form Verifikasi Penyelesaian (SPV / Manager)
+// -------------------------------------------------------------
+const showVerifyModal = ref(false);
+const activeWoForVerify = ref<WorkOrderRow | null>(null);
+const verifyForm = useForm({
+    approved: true,
+    notes: '',
+});
+
+function openVerifyModal(wo: WorkOrderRow) {
+    activeWoForVerify.value = wo;
+    verifyForm.approved = true;
+    verifyForm.notes = '';
+    showVerifyModal.value = true;
+}
+
+function submitVerification(approved: boolean) {
+    if (!activeWoForVerify.value) return;
+    verifyForm.approved = approved;
+
+    if (!approved && !verifyForm.notes.trim()) {
+        alert('Mohon masukkan catatan alasan revisi / penolakan.');
+        return;
+    }
+
+    const actionText = approved
+        ? 'Setujui hasil instalasi ini dan aktifkan pelanggan?'
+        : 'Tolak hasil instalasi dan minta perbaikan teknisi?';
+
+    if (!confirm(actionText)) return;
+
+    verifyForm.post(`/work-orders/${activeWoForVerify.value.id}/verify`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showVerifyModal.value = false;
+            activeWoForVerify.value = null;
+        },
+    });
+}
+
+// -------------------------------------------------------------
+// Modal Buat WO Manual
+// -------------------------------------------------------------
+const showCreateModal = ref(false);
+const createForm = useForm({
+    customer_id: '' as number | '',
+    notes: '',
+});
+
+function openCreateModal() {
+    createForm.reset();
+    showCreateModal.value = true;
+}
+
+function submitCreate() {
+    createForm.post('/work-orders', {
+        preserveScroll: true,
+        onSuccess: () => {
+            showCreateModal.value = false;
+        },
+    });
+}
+
+// Helpers
+function formatDateTime(val: string | null): string {
+    if (!val) return '-';
+    return new Date(val).toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function statusBadge(status: string) {
+    switch (status) {
+        case 'PENDING_SCHEDULE':
+            return { label: 'Menunggu Jadwal', class: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20' };
+        case 'SCHEDULED':
+            return { label: 'Terjadwal', class: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20' };
+        case 'IN_PROGRESS':
+            return { label: 'Sedang Dikerjakan', class: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20' };
+        case 'WAITING_VERIFICATION':
+            return { label: 'Menunggu Verifikasi', class: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/20' };
+        case 'REVISION_NEEDED':
+            return { label: 'Perlu Revisi', class: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/20' };
+        case 'COMPLETED':
+            return { label: 'Selesai', class: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' };
+        default:
+            return { label: status, class: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-400 border-zinc-500/20' };
+    }
+}
+</script>
+
+<template>
+    <Head title="Work Order Instalasi" />
+
+    <div class="flex flex-1 flex-col gap-6 p-4 md:p-6">
+        <!-- Header Banner with Glassmorphism & BLiP Accents -->
+        <div class="relative overflow-hidden rounded-2xl border border-border/80 bg-card p-6 shadow-xs">
+            <div class="pointer-events-none absolute -top-12 -right-12 size-56 rounded-full bg-gradient-to-br from-indigo-500/20 via-[#fb4f00]/15 to-transparent blur-3xl"></div>
+            <div class="pointer-events-none absolute bottom-0 left-0 h-1 w-full bg-gradient-to-r from-indigo-500 via-[#fb4f00] to-transparent"></div>
+
+            <div class="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-flex items-center gap-1.5 rounded-full border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-2.5 py-0.5 text-xs font-bold text-[#fb4f00]">
+                            <ClipboardList class="size-3.5" />
+                            Work Order Management
+                        </span>
+                        <span v-if="stats.waiting_verification > 0 && canApprove" class="inline-flex items-center gap-1 rounded-full bg-purple-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                            {{ stats.waiting_verification }} Menunggu Verifikasi
+                        </span>
+                        <span v-if="stats.pending_schedule > 0 && canManage" class="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                            {{ stats.pending_schedule }} Perlu Jadwal
+                        </span>
+                    </div>
+                    <h1 class="mt-2 text-2xl font-bold tracking-tight text-foreground md:text-3xl">
+                        Work Order Instalasi
+                    </h1>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                        Integrasi pendaftaran pelanggan baru, jadwal & penugasan teknisi, pengeluaran barang gudang, serta verifikasi hasil instalasi.
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition-all hover:border-[#fb4f00]/40 hover:bg-[#fb4f00]/5 active:scale-95"
+                        @click="applyFilters"
+                    >
+                        <RefreshCw class="size-3.5 text-muted-foreground" />
+                        <span>Refresh</span>
+                    </button>
+
+                    <button
+                        v-if="canManage"
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-4 py-2 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
+                        @click="openCreateModal"
+                    >
+                        <Plus class="size-4" />
+                        <span>Buat WO Manual</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Metric Stat Cards -->
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <button
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
+                :class="selectedStatus === '' && !myTasks ? 'border-[#fb4f00] bg-[#fb4f00]/5 ring-2 ring-[#fb4f00]/20' : 'border-border/80 bg-card'"
+                @click="selectedStatus = ''; myTasks = false; applyFilters()"
+            >
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-muted-foreground">Total WO</span>
+                    <ClipboardList class="size-4 text-muted-foreground" />
+                </div>
+                <p class="mt-2 text-2xl font-extrabold text-foreground">{{ stats.total }}</p>
+            </button>
+
+            <button
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
+                :class="selectedStatus === 'PENDING_SCHEDULE' ? 'border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/20' : 'border-border/80 bg-card'"
+                @click="selectedStatus = 'PENDING_SCHEDULE'; myTasks = false; applyFilters()"
+            >
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Butuh Jadwal</span>
+                    <Clock class="size-4 text-amber-500" />
+                </div>
+                <p class="mt-2 text-2xl font-extrabold text-amber-600 dark:text-amber-400">{{ stats.pending_schedule }}</p>
+            </button>
+
+            <button
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
+                :class="selectedStatus === 'SCHEDULED' ? 'border-blue-500 bg-blue-500/10 ring-2 ring-blue-500/20' : 'border-border/80 bg-card'"
+                @click="selectedStatus = 'SCHEDULED'; myTasks = false; applyFilters()"
+            >
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-blue-600 dark:text-blue-400">Terjadwal</span>
+                    <Calendar class="size-4 text-blue-500" />
+                </div>
+                <p class="mt-2 text-2xl font-extrabold text-blue-600 dark:text-blue-400">{{ stats.scheduled }}</p>
+            </button>
+
+            <button
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
+                :class="selectedStatus === 'IN_PROGRESS' ? 'border-indigo-500 bg-indigo-500/10 ring-2 ring-indigo-500/20' : 'border-border/80 bg-card'"
+                @click="selectedStatus = 'IN_PROGRESS'; myTasks = false; applyFilters()"
+            >
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">Dikerjakan</span>
+                    <Wrench class="size-4 text-indigo-500" />
+                </div>
+                <p class="mt-2 text-2xl font-extrabold text-indigo-600 dark:text-indigo-400">{{ stats.in_progress }}</p>
+            </button>
+
+            <button
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
+                :class="selectedStatus === 'WAITING_VERIFICATION' ? 'border-purple-500 bg-purple-500/10 ring-2 ring-purple-500/20' : 'border-border/80 bg-card'"
+                @click="selectedStatus = 'WAITING_VERIFICATION'; myTasks = false; applyFilters()"
+            >
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">Verifikasi</span>
+                    <ShieldCheck class="size-4 text-purple-500" />
+                </div>
+                <p class="mt-2 text-2xl font-extrabold text-purple-600 dark:text-purple-400">{{ stats.waiting_verification }}</p>
+            </button>
+
+            <button
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
+                :class="selectedStatus === 'COMPLETED' ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/20' : 'border-border/80 bg-card'"
+                @click="selectedStatus = 'COMPLETED'; myTasks = false; applyFilters()"
+            >
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Selesai</span>
+                    <CheckCircle2 class="size-4 text-emerald-500" />
+                </div>
+                <p class="mt-2 text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">{{ stats.completed }}</p>
+            </button>
+        </div>
+
+        <!-- Filter & Search Controls -->
+        <div class="flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+            <div class="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
+                <!-- Search Box -->
+                <div class="relative flex-1">
+                    <Search class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+                    <input
+                        v-model="search"
+                        type="text"
+                        placeholder="Cari No. WO, nama pelanggan, CID, catatan..."
+                        class="h-10 w-full rounded-xl border border-border bg-background pr-4 pl-9 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:border-[#fb4f00] focus:outline-none focus:ring-2 focus:ring-[#fb4f00]/20"
+                        @keydown.enter="applyFilters"
+                    />
+                </div>
+
+                <!-- Status Filter -->
+                <select
+                    v-model="selectedStatus"
+                    class="h-10 rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                    @change="applyFilters"
+                >
+                    <option value="">Semua Status</option>
+                    <option v-for="st in statuses" :key="st.value" :value="st.value">
+                        {{ st.label }}
+                    </option>
+                </select>
+
+                <!-- Technician Filter (Khusus SPV/Manager/Admin) -->
+                <select
+                    v-if="canManage"
+                    v-model="selectedTech"
+                    class="h-10 rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                    @change="applyFilters"
+                >
+                    <option value="">Semua Teknisi</option>
+                    <option v-for="t in technicians" :key="t.id" :value="String(t.id)">
+                        {{ t.name }}
+                    </option>
+                </select>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- Toggle Tugas Saya untuk Teknisi -->
+                <button
+                    v-if="isTeknisi"
+                    type="button"
+                    class="inline-flex h-10 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-all active:scale-95"
+                    :class="myTasks ? 'border-[#fb4f00] bg-[#fb4f00] text-white shadow-xs' : 'border-border bg-background text-foreground hover:border-[#fb4f00]/40'"
+                    @click="myTasks = !myTasks; applyFilters()"
+                >
+                    <UserCheck class="size-4" />
+                    <span>Tugas Saya ({{ stats.my_tasks_count }})</span>
+                </button>
+
+                <button
+                    type="button"
+                    class="inline-flex h-10 items-center gap-1 rounded-xl border border-border bg-background px-3 text-xs font-semibold text-muted-foreground hover:text-foreground"
+                    @click="resetFilters"
+                >
+                    Reset
+                </button>
+            </div>
+        </div>
+
+        <!-- Work Orders List / Cards -->
+        <div v-if="workOrders.data.length === 0" class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-card py-16 text-center">
+            <ClipboardList class="size-12 text-muted-foreground/40" />
+            <h3 class="mt-4 text-base font-bold text-foreground">Tidak Ada Work Order</h3>
+            <p class="mt-1 text-xs text-muted-foreground">Tidak ada data Work Order yang sesuai dengan filter pencarian.</p>
+        </div>
+
+        <div v-else class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div
+                v-for="wo in workOrders.data"
+                :key="wo.id"
+                class="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-xs transition-all duration-200 hover:border-[#fb4f00]/40 hover:shadow-md"
+            >
+                <div class="space-y-4">
+                    <!-- Card Top Header -->
+                    <div class="flex items-start justify-between gap-2 border-b border-border/60 pb-3">
+                        <div>
+                            <span class="font-mono text-xs font-bold text-foreground">{{ wo.wo_number }}</span>
+                            <p class="text-[10px] text-muted-foreground">Dibuat {{ formatDateTime(wo.created_at) }}</p>
+                        </div>
+                        <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold" :class="statusBadge(wo.status).class">
+                            <span class="size-1.5 rounded-full bg-current"></span>
+                            {{ statusBadge(wo.status).label }}
+                        </span>
+                    </div>
+
+                    <!-- Customer Info Box -->
+                    <div class="space-y-1.5 rounded-xl bg-muted/40 p-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-extrabold text-foreground">{{ wo.customer?.nama_pelanggan }}</span>
+                            <span class="rounded bg-background px-1.5 py-0.5 text-[10px] font-bold text-muted-foreground uppercase border border-border/60">
+                                {{ wo.customer?.tipe_pelanggan }}
+                            </span>
+                        </div>
+                        <p v-if="wo.customer?.cid" class="font-mono text-[11px] text-muted-foreground">CID: {{ wo.customer.cid }}</p>
+                        <p v-if="wo.customer?.alamat" class="flex items-start gap-1 text-[11px] text-muted-foreground line-clamp-2">
+                            <MapPin class="size-3.5 shrink-0 text-muted-foreground/80 mt-0.5" />
+                            <span>{{ wo.customer.alamat }}</span>
+                        </p>
+                        <p v-if="wo.customer?.kontak" class="flex items-center gap-1 text-[11px] text-muted-foreground">
+                            <Phone class="size-3.5 shrink-0 text-muted-foreground/80" />
+                            <span>{{ wo.customer.kontak }}</span>
+                        </p>
+                    </div>
+
+                    <!-- Scheduling & Assignment Details -->
+                    <div class="space-y-2 text-xs">
+                        <div class="flex items-center justify-between">
+                            <span class="text-muted-foreground">Teknisi:</span>
+                            <span v-if="wo.assigned_technician" class="font-bold text-foreground flex items-center gap-1">
+                                <User class="size-3 text-[#fb4f00]" />
+                                {{ wo.assigned_technician.name }}
+                            </span>
+                            <span v-else class="font-semibold text-amber-600 dark:text-amber-400">Belum Ditugaskan</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-muted-foreground">Jadwal:</span>
+                            <span class="font-semibold text-foreground">{{ formatDateTime(wo.scheduled_at) }}</span>
+                        </div>
+                        <div v-if="wo.notes" class="rounded-lg border border-border/60 bg-background p-2 text-[11px] text-muted-foreground">
+                            <strong>Catatan:</strong> {{ wo.notes }}
+                        </div>
+                    </div>
+
+                    <!-- Linked Stock Outgoing / Materials Badge -->
+                    <div v-if="wo.stock_transactions && wo.stock_transactions.length > 0" class="rounded-xl border border-border/80 bg-background/50 p-2.5">
+                        <div class="flex items-center justify-between text-[11px] font-bold text-foreground">
+                            <span class="flex items-center gap-1">
+                                <Package class="size-3 text-emerald-600" />
+                                Barang Keluar Gudang:
+                            </span>
+                            <span class="text-emerald-600 font-extrabold">{{ wo.stock_transactions.length }} Transaksi</span>
+                        </div>
+                    </div>
+
+                    <!-- Latest Report Status Banner if Available -->
+                    <div v-if="wo.latest_installation_report" class="rounded-xl border p-2.5 text-xs" :class="wo.latest_installation_report.verification_status === 'APPROVED' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : (wo.latest_installation_report.verification_status === 'REJECTED' ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300')">
+                        <div class="flex items-center justify-between font-bold">
+                            <span>Laporan Hasil Instalasi</span>
+                            <span class="uppercase text-[10px]">{{ wo.latest_installation_report.verification_status }}</span>
+                        </div>
+                        <p v-if="wo.latest_installation_report.technical_summary" class="mt-1 text-[11px] line-clamp-2">
+                            {{ wo.latest_installation_report.technical_summary }}
+                        </p>
+                        <p v-if="wo.latest_installation_report.verification_notes" class="mt-1 font-semibold text-[11px] text-rose-600 dark:text-rose-400">
+                            Catatan Revisi: {{ wo.latest_installation_report.verification_notes }}
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Card Actions by Role -->
+                <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                    <!-- SPV / Manager Actions -->
+                    <template v-if="canManage">
+                        <!-- Jadwalkan / Ganti Jadwal -->
+                        <button
+                            v-if="wo.status === 'PENDING_SCHEDULE' || wo.status === 'SCHEDULED' || wo.status === 'REVISION_NEEDED'"
+                            type="button"
+                            class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-blue-500 active:scale-95"
+                            @click="openScheduleModal(wo)"
+                        >
+                            <CalendarClock class="size-3.5" />
+                            <span>{{ wo.status === 'PENDING_SCHEDULE' ? 'Jadwalkan' : 'Ubah Jadwal' }}</span>
+                        </button>
+
+                        <!-- Verifikasi Laporan SPV/Manager -->
+                        <button
+                            v-if="wo.status === 'WAITING_VERIFICATION' && canApprove"
+                            type="button"
+                            class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-purple-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-purple-500 active:scale-95"
+                            @click="openVerifyModal(wo)"
+                        >
+                            <ShieldCheck class="size-3.5" />
+                            <span>Verifikasi Hasil</span>
+                        </button>
+                    </template>
+
+                    <!-- Teknisi Actions -->
+                    <template v-if="isTeknisi || canManage">
+                        <!-- Mulai Eksekusi -->
+                        <button
+                            v-if="wo.status === 'SCHEDULED'"
+                            type="button"
+                            class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-indigo-500 active:scale-95"
+                            @click="startWork(wo)"
+                        >
+                            <Wrench class="size-3.5" />
+                            <span>Mulai Eksekusi</span>
+                        </button>
+
+                        <!-- Isi / Kirim Form Penyelesaian -->
+                        <button
+                            v-if="wo.status === 'IN_PROGRESS' || wo.status === 'REVISION_NEEDED' || wo.status === 'SCHEDULED'"
+                            type="button"
+                            class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-500 active:scale-95"
+                            @click="openReportModal(wo)"
+                        >
+                            <CheckCircle2 class="size-3.5" />
+                            <span>{{ wo.status === 'REVISION_NEEDED' ? 'Revisi Laporan' : 'Lapor Selesai' }}</span>
+                        </button>
+                    </template>
+
+                    <!-- Keluar Barang Shortcut Link -->
+                    <Link
+                        v-if="wo.status !== 'COMPLETED' && wo.status !== 'CANCELLED'"
+                        href="/barang-keluar"
+                        class="inline-flex items-center justify-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:border-[#fb4f00]/40 hover:text-[#fb4f00] active:scale-95"
+                        title="Keluarkan Barang Dari Gudang"
+                    >
+                        <Package class="size-3.5" />
+                    </Link>
+                </div>
+            </div>
+        </div>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- MODAL: Penjadwalan & Penugasan Teknisi                             -->
+        <!-- ----------------------------------------------------------------- -->
+        <Teleport to="body">
+            <div v-if="showScheduleModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div class="flex items-center gap-2">
+                            <CalendarClock class="size-5 text-blue-600" />
+                            <h3 class="text-base font-bold text-foreground">Jadwal & Penugasan Teknisi</h3>
+                        </div>
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showScheduleModal = false">
+                            <X class="size-5" />
+                        </button>
+                    </div>
+
+                    <form class="mt-4 space-y-4" @submit.prevent="submitSchedule">
+                        <div class="rounded-xl bg-muted/40 p-3 text-xs">
+                            <p class="font-bold text-foreground">{{ activeWoForSchedule?.wo_number }}</p>
+                            <p class="text-muted-foreground">Pelanggan: {{ activeWoForSchedule?.customer?.nama_pelanggan }}</p>
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Pilih Teknisi Pelaksana *</label>
+                            <select
+                                v-model="scheduleForm.assigned_technician_id"
+                                required
+                                class="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            >
+                                <option value="" disabled>Pilih Teknisi...</option>
+                                <option v-for="t in technicians" :key="t.id" :value="t.id">
+                                    {{ t.name }} ({{ t.email }})
+                                </option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Tanggal & Waktu Instalasi *</label>
+                            <input
+                                v-model="scheduleForm.scheduled_at"
+                                type="datetime-local"
+                                required
+                                class="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Catatan / Instruksi Kerja</label>
+                            <textarea
+                                v-model="scheduleForm.notes"
+                                rows="3"
+                                placeholder="Masukkan instruksi khusus perangkat, akses lokasi, dll..."
+                                class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2">
+                            <button
+                                type="button"
+                                class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                @click="showScheduleModal = false"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="scheduleForm.processing"
+                                class="rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-500 disabled:opacity-50"
+                            >
+                                {{ scheduleForm.processing ? 'Menyimpan...' : 'Simpan Jadwal' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- MODAL: Form Penyelesaian Instalasi (Teknisi)                       -->
+        <!-- ----------------------------------------------------------------- -->
+        <Teleport to="body">
+            <div v-if="showReportModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div class="flex items-center gap-2">
+                            <CheckCircle2 class="size-5 text-emerald-600" />
+                            <div>
+                                <h3 class="text-base font-bold text-foreground">Form Penyelesaian Instalasi</h3>
+                                <p class="text-xs text-muted-foreground">{{ activeWoForReport?.wo_number }} - {{ activeWoForReport?.customer?.nama_pelanggan }}</p>
+                            </div>
+                        </div>
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showReportModal = false">
+                            <X class="size-5" />
+                        </button>
+                    </div>
+
+                    <form class="mt-4 space-y-4" @submit.prevent="submitReport">
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Waktu Selesai Aktual *</label>
+                            <input
+                                v-model="reportForm.actual_finished_at"
+                                type="datetime-local"
+                                required
+                                class="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Ringkasan Teknis & Hasil Uji *</label>
+                            <textarea
+                                v-model="reportForm.technical_summary"
+                                rows="3"
+                                required
+                                placeholder="Contoh: Redaman ODP -18 dBm, ping 12ms, speed test sesuai paket 50 Mbps, router ZTE F609 & Mikrotik terkonfigurasi normal."
+                                class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                        </div>
+
+                        <!-- Perangkat & Material Terpasang -->
+                        <div class="space-y-3 rounded-2xl border border-border/80 bg-muted/30 p-4">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-foreground">Perangkat & Material Terpasang</span>
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-lg bg-emerald-600/10 px-2.5 py-1 text-xs font-bold text-emerald-600 hover:bg-emerald-600/20"
+                                    @click="addMaterialLine"
+                                >
+                                    <Plus class="size-3.5" /> Tambah Item
+                                </button>
+                            </div>
+
+                            <div v-for="(line, idx) in reportForm.materials" :key="idx" class="space-y-2 rounded-xl border border-border/60 bg-background p-3">
+                                <div class="flex items-center gap-2">
+                                    <div class="flex-1">
+                                        <select
+                                            :value="line.item_id"
+                                            required
+                                            class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:border-[#fb4f00]"
+                                            @change="onItemSelect(idx, Number(($event.target as HTMLSelectElement).value))"
+                                        >
+                                            <option value="" disabled>Pilih Barang / Material...</option>
+                                            <option v-for="it in items" :key="it.id" :value="it.id">
+                                                {{ it.name }} ({{ it.type === 'serial' ? 'Serial' : 'Non-Serial' }})
+                                            </option>
+                                        </select>
+                                    </div>
+                                    <div class="w-24">
+                                        <input
+                                            v-model.number="line.quantity"
+                                            type="number"
+                                            min="0.1"
+                                            step="any"
+                                            required
+                                            placeholder="Qty"
+                                            class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                        />
+                                    </div>
+                                    <button
+                                        v-if="reportForm.materials.length > 1"
+                                        type="button"
+                                        class="rounded-lg p-2 text-rose-500 hover:bg-rose-500/10"
+                                        @click="removeMaterialLine(idx)"
+                                    >
+                                        <Trash2 class="size-3.5" />
+                                    </button>
+                                </div>
+
+                                <!-- SN input if serial item -->
+                                <div v-if="items.find(i => i.id === line.item_id)?.type === 'serial'" class="pt-1">
+                                    <label class="text-[10px] font-bold text-muted-foreground">Nomor Seri (Serial Number):</label>
+                                    <input
+                                        type="text"
+                                        :value="line.serial_numbers.join(', ')"
+                                        placeholder="Ketik SN (pisahkan koma jika lebih dari 1)"
+                                        class="mt-1 h-8 w-full rounded-lg border border-border bg-background px-2.5 font-mono text-xs text-foreground focus:border-[#fb4f00]"
+                                        @input="line.serial_numbers = ($event.target as HTMLInputElement).value.split(',').map(s => s.trim()).filter(Boolean)"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bukti Foto Pemasangan -->
+                        <div class="space-y-2">
+                            <label class="text-xs font-bold text-foreground">Bukti Foto Pemasangan</label>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label class="flex size-20 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/40 text-muted-foreground transition-all hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                    <Camera class="size-5" />
+                                    <span class="mt-1 text-[10px] font-bold">Foto</span>
+                                    <input type="file" accept="image/*" multiple class="hidden" @change="handlePhotoUpload" />
+                                </label>
+
+                                <div v-for="(photo, pIdx) in reportForm.attachments" :key="pIdx" class="relative size-20 overflow-hidden rounded-xl border border-border">
+                                    <img :src="photo" alt="Bukti" class="h-full w-full object-cover" />
+                                    <button
+                                        type="button"
+                                        class="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white hover:bg-rose-600"
+                                        @click="removePhoto(pIdx)"
+                                    >
+                                        <X class="size-3" />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
+                            <button
+                                type="button"
+                                class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                @click="showReportModal = false"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="reportForm.processing"
+                                class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 disabled:opacity-50"
+                            >
+                                {{ reportForm.processing ? 'Mengirim...' : 'Kirim Laporan Penyelesaian' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- MODAL: Verifikasi Penyelesaian (SPV / Manager)                     -->
+        <!-- ----------------------------------------------------------------- -->
+        <Teleport to="body">
+            <div v-if="showVerifyModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div class="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div class="flex items-center gap-2">
+                            <ShieldCheck class="size-5 text-purple-600" />
+                            <div>
+                                <h3 class="text-base font-bold text-foreground">Verifikasi Penyelesaian Instalasi</h3>
+                                <p class="text-xs text-muted-foreground">{{ activeWoForVerify?.wo_number }} - {{ activeWoForVerify?.customer?.nama_pelanggan }}</p>
+                            </div>
+                        </div>
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showVerifyModal = false">
+                            <X class="size-5" />
+                        </button>
+                    </div>
+
+                    <div class="mt-4 space-y-4">
+                        <!-- Review Detail -->
+                        <div class="rounded-xl bg-muted/40 p-3.5 space-y-2 text-xs">
+                            <div class="flex justify-between">
+                                <span class="text-muted-foreground">Pelanggan:</span>
+                                <span class="font-bold text-foreground">{{ activeWoForVerify?.customer?.nama_pelanggan }}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-muted-foreground">Teknisi Pelaksana:</span>
+                                <span class="font-bold text-foreground">{{ activeWoForVerify?.assigned_technician?.name }}</span>
+                            </div>
+                            <div class="flex justify-between">
+                                <span class="text-muted-foreground">Waktu Selesai:</span>
+                                <span class="font-semibold text-foreground">{{ formatDateTime(activeWoForVerify?.latest_installation_report?.actual_finished_at ?? null) }}</span>
+                            </div>
+                            <div class="border-t border-border/60 pt-2">
+                                <span class="font-bold text-foreground">Ringkasan Hasil Uji:</span>
+                                <p class="mt-0.5 text-muted-foreground whitespace-pre-wrap">{{ activeWoForVerify?.latest_installation_report?.technical_summary || '-' }}</p>
+                            </div>
+                        </div>
+
+                        <!-- Perangkat & Material Terpasang Review -->
+                        <div v-if="activeWoForVerify?.latest_installation_report?.materials && activeWoForVerify.latest_installation_report.materials.length > 0" class="rounded-xl border border-border/80 p-3">
+                            <p class="text-xs font-bold text-foreground mb-2">Material / Perangkat Terpasang:</p>
+                            <ul class="space-y-1.5 text-xs">
+                                <li v-for="(m, mIdx) in activeWoForVerify.latest_installation_report.materials" :key="mIdx" class="flex items-center justify-between border-b border-border/40 pb-1">
+                                    <span>{{ m.item_name }} ({{ m.quantity }} unit)</span>
+                                    <span v-if="m.serial_numbers && m.serial_numbers.length" class="font-mono text-[11px] text-[#fb4f00]">
+                                        SN: {{ m.serial_numbers.join(', ') }}
+                                    </span>
+                                </li>
+                            </ul>
+                        </div>
+
+                        <!-- Bukti Foto Preview -->
+                        <div v-if="activeWoForVerify?.latest_installation_report?.attachments && activeWoForVerify.latest_installation_report.attachments.length > 0" class="space-y-1.5">
+                            <p class="text-xs font-bold text-foreground">Foto Bukti Lapangan:</p>
+                            <div class="flex flex-wrap gap-2">
+                                <img
+                                    v-for="(att, aIdx) in activeWoForVerify.latest_installation_report.attachments"
+                                    :key="aIdx"
+                                    :src="att"
+                                    alt="Bukti Lapangan"
+                                    class="size-20 rounded-xl border border-border object-cover"
+                                />
+                            </div>
+                        </div>
+
+                        <!-- Notes input for revision / approval -->
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Catatan Verifikasi (Wajib jika revisi/tolak):</label>
+                            <textarea
+                                v-model="verifyForm.notes"
+                                rows="2"
+                                placeholder="Masukkan catatan atau instruksi perbaikan teknisi..."
+                                class="mt-1 w-full rounded-xl border border-border bg-background p-2.5 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                        </div>
+
+                        <!-- Action Buttons -->
+                        <div class="flex items-center justify-between gap-3 pt-3 border-t border-border/70">
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-600 hover:bg-rose-500/20 active:scale-95 dark:text-rose-400"
+                                @click="submitVerification(false)"
+                            >
+                                <ShieldAlert class="size-4" />
+                                <span>Minta Revisi / Tolak</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 active:scale-95"
+                                @click="submitVerification(true)"
+                            >
+                                <CheckCircle2 class="size-4" />
+                                <span>Setujui & Aktifkan Pelanggan</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- MODAL: Buat Work Order Manual                                     -->
+        <!-- ----------------------------------------------------------------- -->
+        <Teleport to="body">
+            <div v-if="showCreateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div class="flex items-center gap-2">
+                            <Plus class="size-5 text-[#fb4f00]" />
+                            <h3 class="text-base font-bold text-foreground">Terbitkan Work Order Baru</h3>
+                        </div>
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showCreateModal = false">
+                            <X class="size-5" />
+                        </button>
+                    </div>
+
+                    <form class="mt-4 space-y-4" @submit.prevent="submitCreate">
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Pilih Pelanggan *</label>
+                            <select
+                                v-model="createForm.customer_id"
+                                required
+                                class="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            >
+                                <option value="" disabled>Pilih Pelanggan...</option>
+                                <option v-for="c in customers" :key="c.id" :value="c.id">
+                                    {{ c.nama_pelanggan }} ({{ c.tipe_pelanggan }} - Status: {{ c.status }})
+                                </option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Catatan Work Order</label>
+                            <textarea
+                                v-model="createForm.notes"
+                                rows="3"
+                                placeholder="Tuliskan detail pekerjaan / kebutuhan instalasi..."
+                                class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
+                            <button
+                                type="button"
+                                class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                @click="showCreateModal = false"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="createForm.processing"
+                                class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#ff6b26] disabled:opacity-50"
+                            >
+                                {{ createForm.processing ? 'Membuat...' : 'Terbitkan Work Order' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </Teleport>
+    </div>
+</template>

@@ -4,6 +4,7 @@ namespace App\Enums;
 
 enum CustomerStatus: string
 {
+    case PendingInstalasi = 'Pending Instalasi';
     case Aktif = 'Aktif';
     case Suspend = 'Suspend';
     case NonAktif = 'Non Aktif';

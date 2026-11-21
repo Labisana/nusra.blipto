@@ -9,6 +9,7 @@ use App\Http\Controllers\Inventory\OutgoingTransactionController;
 use App\Http\Controllers\Inventory\ReportController;
 use App\Http\Controllers\Inventory\TransactionApprovalController;
 use App\Http\Controllers\Users\UserController;
+use App\Http\Controllers\WorkOrderController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => auth()->check()
@@ -69,6 +70,14 @@ Route::middleware(['auth'])->group(function () {
         ->only(['index', 'store', 'update', 'destroy'])
         ->parameters(['pelanggan' => 'customer'])
         ->names('customers');
+
+    // Work Orders (Alur Instalasi Pelanggan Baru & Lapangan)
+    Route::get('work-orders', [WorkOrderController::class, 'index'])->name('work-orders.index');
+    Route::post('work-orders', [WorkOrderController::class, 'store'])->name('work-orders.store');
+    Route::post('work-orders/{workOrder}/schedule', [WorkOrderController::class, 'schedule'])->name('work-orders.schedule');
+    Route::post('work-orders/{workOrder}/start', [WorkOrderController::class, 'start'])->name('work-orders.start');
+    Route::post('work-orders/{workOrder}/report', [WorkOrderController::class, 'report'])->name('work-orders.report');
+    Route::post('work-orders/{workOrder}/verify', [WorkOrderController::class, 'verify'])->name('work-orders.verify');
 
     Route::resource('bts-bsc', BtsBscController::class)
         ->only(['index', 'store', 'update', 'destroy'])

@@ -55,6 +55,13 @@ class CustomerResource extends JsonResource
             'jumlah_ap' => $this->jumlah_ap,
             'merk_ap' => $this->merk_ap,
             'tipe_ap' => $this->tipe_ap,
+            'latest_work_order' => $this->whenLoaded('latestWorkOrder', fn () => $this->latestWorkOrder ? [
+                'id' => $this->latestWorkOrder->id,
+                'wo_number' => $this->latestWorkOrder->wo_number,
+                'status' => $this->latestWorkOrder->status->value,
+                'status_label' => $this->latestWorkOrder->status->label(),
+                'badge_class' => $this->latestWorkOrder->status->badgeClass(),
+            ] : null),
         ];
     }
 }

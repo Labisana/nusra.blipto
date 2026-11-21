@@ -38,6 +38,7 @@ abstract class StockTransactionRequest extends FormRequest
                 Rule::requiredIf(fn (): bool => $this->activityRequiresCustomer()),
                 Rule::exists('customers', 'id'),
             ],
+            'work_order_id' => ['nullable', 'integer', Rule::exists('work_orders', 'id')],
             'transaction_date' => ['required', 'date'],
             'reference' => ['nullable', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:1000'],

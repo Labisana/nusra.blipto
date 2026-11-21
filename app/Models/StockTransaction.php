@@ -42,6 +42,7 @@ class StockTransaction extends Model
         'activity',
         'status',
         'customer_id',
+        'work_order_id',
         'transaction_date',
         'note',
         'user_id',
@@ -86,6 +87,11 @@ class StockTransaction extends Model
     public function approvedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function workOrder(): BelongsTo
+    {
+        return $this->belongsTo(WorkOrder::class);
     }
 
     public function isPending(): bool

@@ -7,6 +7,7 @@ import {
     ArrowUpFromLine,
     Check,
     CheckCircle2,
+    ClipboardList,
     Clock,
     Copy,
     Filter,
@@ -35,9 +36,11 @@ defineOptions({
 
 const props = defineProps<{
     pending: StockTransaction[];
+    pendingWorkOrders?: any[];
     history: StockTransaction[];
     stats: {
         pending_total: number;
+        pending_wo_total?: number;
         pending_in: number;
         pending_out: number;
         approved_today: number;
@@ -357,6 +360,33 @@ function openWhatsApp(t: StockTransaction) {
                     Ditolak hari ini: {{ stats.rejected_today }} transaksi
                 </p>
             </div>
+        </div>
+
+        <!-- Pending Work Order Installation Verification Alert -->
+        <div
+            v-if="pendingWorkOrders && pendingWorkOrders.length > 0"
+            class="flex flex-col items-start justify-between gap-3 rounded-2xl border border-purple-500/40 bg-purple-500/10 p-4 shadow-xs sm:flex-row sm:items-center"
+        >
+            <div class="flex items-center gap-3">
+                <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-purple-500/20 text-purple-600 dark:text-purple-400">
+                    <ClipboardList class="size-5" />
+                </div>
+                <div>
+                    <h3 class="text-sm font-bold text-foreground">
+                        {{ pendingWorkOrders.length }} Laporan Penyelesaian Instalasi Menunggu Verifikasi
+                    </h3>
+                    <p class="text-xs text-muted-foreground">
+                        Teknisi telah menyelesaikan instalasi pelanggan baru dan mengirimkan form bukti pemasangan serta SN perangkat.
+                    </p>
+                </div>
+            </div>
+            <Link
+                href="/work-orders?status=WAITING_VERIFICATION"
+                class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-500 active:scale-95"
+            >
+                <ShieldCheck class="size-4" />
+                <span>Buka Verifikasi Work Order</span>
+            </Link>
         </div>
 
         <!-- Controls: Tabs, Filters, and Search -->

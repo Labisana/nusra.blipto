@@ -36,6 +36,7 @@ class StockTransactionService
                 'activity' => $activity,
                 'status' => $status,
                 'customer_id' => $this->resolveCustomerId($activity, $data['customer_id'] ?? null),
+                'work_order_id' => $data['work_order_id'] ?? null,
                 'transaction_date' => $data['transaction_date'],
                 'note' => $data['note'] ?? null,
                 'user_id' => $user->id,
@@ -121,6 +122,7 @@ class StockTransactionService
                 'reference' => $this->resolveReference($transaction->direction, $data, $transaction),
                 'activity' => $activity,
                 'customer_id' => $this->resolveCustomerId($activity, $data['customer_id'] ?? null),
+                'work_order_id' => $data['work_order_id'] ?? null,
                 'transaction_date' => $data['transaction_date'],
                 'note' => $data['note'] ?? null,
             ])->save();
@@ -439,6 +441,6 @@ class StockTransactionService
      */
     protected function defaultRelations(): array
     {
-        return ['customer:id,nama_pelanggan,cid,tipe_pelanggan', 'user:id,name', 'approvedBy:id,name', 'items.item', 'items.serialNumbers'];
+        return ['customer:id,nama_pelanggan,cid,tipe_pelanggan', 'workOrder:id,wo_number,status', 'user:id,name', 'approvedBy:id,name', 'items.item', 'items.serialNumbers'];
     }
 }

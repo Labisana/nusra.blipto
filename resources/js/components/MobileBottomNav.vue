@@ -4,6 +4,7 @@ import {
     ArrowDownToLine,
     ArrowUpFromLine,
     Boxes,
+    ClipboardList,
     FileSpreadsheet,
     LayoutGrid,
     Plus,
@@ -370,6 +371,15 @@ function closeQuickActions() {
                     class="mt-4 flex items-center justify-around border-t border-border/60 pt-3 text-xs text-muted-foreground"
                 >
                     <Link
+                        href="/work-orders"
+                        class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
+                        @click="closeQuickActions"
+                    >
+                        <ClipboardList class="size-3.5 text-muted-foreground" />
+                        <span>Work Order</span>
+                    </Link>
+                    <span class="text-border">•</span>
+                    <Link
                         href="/pelanggan"
                         class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
                         @click="closeQuickActions"
@@ -379,7 +389,7 @@ function closeQuickActions() {
                     </Link>
                     <span class="text-border">•</span>
                     <Link
-                        href="/bts"
+                        href="/bts-bsc"
                         class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
                         @click="closeQuickActions"
                     >

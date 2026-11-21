@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\StockTransaction;
+use App\Models\WorkOrder;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -59,7 +60,7 @@ class HandleInertiaRequests extends Middleware
                 'whatsapp_report' => fn (): ?array => $request->session()->get('whatsapp_report'),
             ],
             'pending_approvals_count' => fn (): int => $user && $user->canApprove()
-                ? StockTransaction::query()->pending()->count()
+                ? StockTransaction::query()->pending()->count() + WorkOrder::query()->waitingVerification()->count()
                 : 0,
             'pending_approvals' => fn (): array => $user && $user->canApprove()
                 ? StockTransaction::query()

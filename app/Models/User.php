@@ -106,6 +106,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->role->canApprove();
     }
 
+    public function assignedWorkOrders(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(WorkOrder::class, 'assigned_technician_id');
+    }
+
     /**
      * @param  Builder<$this>  $query
      * @return Builder<$this>

@@ -4,6 +4,7 @@ import {
     ArrowDownToLine,
     ArrowUpFromLine,
     Boxes,
+    ClipboardList,
     FileBarChart2,
     LayoutGrid,
     RadioTower,
@@ -83,6 +84,12 @@ const mainNavItems = computed<NavItem[]>(() => {
         title: 'Pelanggan',
         href: '/pelanggan',
         icon: Users,
+    });
+
+    items.push({
+        title: 'Work Order',
+        href: '/work-orders',
+        icon: ClipboardList,
     });
 
     if (canApprove.value) {

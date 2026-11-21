@@ -11,8 +11,10 @@ use App\Http\Resources\BtsBscResource;
 use App\Http\Resources\CustomerResource;
 use App\Models\BtsBsc;
 use App\Models\Customer;
+use App\Services\WorkOrderService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -23,7 +25,7 @@ class CustomerController extends Controller
         $search = $request->string('q')->toString();
 
         $customers = Customer::query()
-            ->with('btsBsc')
+            ->with(['btsBsc', 'latestWorkOrder'])
             ->search($search)
             ->orderBy('nama_pelanggan')
             ->get();
@@ -41,13 +43,36 @@ class CustomerController extends Controller
         ]);
     }
 
-    public function store(StoreCustomerRequest $request): RedirectResponse
+    public function store(StoreCustomerRequest $request, WorkOrderService $workOrderService): RedirectResponse
     {
-        $customer = Customer::query()->create($request->validated());
+        $data = $request->validated();
+        $autoCreateWo = $request->boolean('auto_create_wo', true);
+        $woNotes = $request->input('wo_notes');
+
+        // Hilangkan kolom non-customer dari array
+        unset($data['auto_create_wo'], $data['wo_notes']);
+
+        $result = DB::transaction(function () use ($data, $autoCreateWo, $woNotes, $request, $workOrderService) {
+            $customer = Customer::query()->create($data);
+
+            $wo = null;
+            if ($autoCreateWo || $customer->status === CustomerStatus::PendingInstalasi) {
+                $wo = $workOrderService->createForCustomer($customer, $woNotes, $request->user());
+            }
+
+            return ['customer' => $customer, 'wo' => $wo];
+        });
+
+        $customer = $result['customer'];
+        $wo = $result['wo'];
+
+        $message = $wo
+            ? "Pelanggan {$customer->nama_pelanggan} berhasil ditambahkan dan Work Order {$wo->wo_number} telah dibuat."
+            : "Pelanggan {$customer->nama_pelanggan} berhasil ditambahkan.";
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => "Pelanggan {$customer->nama_pelanggan} berhasil ditambahkan.",
+            'message' => $message,
         ]);
     }
 
