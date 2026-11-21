@@ -39,6 +39,7 @@ class InstallationReport extends Model
         'technical_summary',
         'attachments',
         'materials',
+        'network_details',
         'verification_status',
         'verification_notes',
         'verified_by',
@@ -56,6 +57,7 @@ class InstallationReport extends Model
             'verified_at' => 'datetime',
             'attachments' => 'array',
             'materials' => 'array',
+            'network_details' => 'array',
             'verification_status' => InstallationReportStatus::class,
         ];
     }

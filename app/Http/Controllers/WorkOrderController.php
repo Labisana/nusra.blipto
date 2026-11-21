@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\Role;
 use App\Enums\WorkOrderStatus;
+use App\Models\BtsBsc;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\User;
@@ -80,6 +81,7 @@ class WorkOrderController extends Controller
             'technicians' => $technicians,
             'customers' => $customers,
             'items' => $items,
+            'btsOptions' => BtsBsc::query()->orderBy('nama')->get(['id', 'nama', 'status']),
             'statuses' => WorkOrderStatus::options(),
             'filters' => [
                 'status' => $status,
@@ -150,6 +152,17 @@ class WorkOrderController extends Controller
             'materials.*.item_name' => ['required', 'string'],
             'materials.*.quantity' => ['required', 'numeric', 'min:0.01'],
             'materials.*.serial_numbers' => ['nullable', 'array'],
+            'network_details' => ['nullable', 'array'],
+            'network_details.bts_bsc_id' => ['nullable', 'integer', 'exists:bts_bsc,id'],
+            'network_details.jenis_router' => ['nullable', 'string', 'max:100'],
+            'network_details.onu_ont' => ['nullable', 'string', 'max:100'],
+            'network_details.odp' => ['nullable', 'string', 'max:100'],
+            'network_details.pon_port' => ['nullable', 'string', 'max:100'],
+            'network_details.radio_station' => ['nullable', 'string', 'max:100'],
+            'network_details.ap_sektor' => ['nullable', 'string', 'max:100'],
+            'network_details.jumlah_ap' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'network_details.merk_ap' => ['nullable', 'string', 'max:100'],
+            'network_details.tipe_ap' => ['nullable', 'string', 'max:100'],
         ]);
 
         $service->submitInstallationReport($workOrder, $validated, $request->user());

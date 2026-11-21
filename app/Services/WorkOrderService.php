@@ -108,6 +108,7 @@ class WorkOrderService
                 'technical_summary' => $data['technical_summary'] ?? null,
                 'attachments' => $data['attachments'] ?? [],
                 'materials' => $data['materials'] ?? [],
+                'network_details' => $data['network_details'] ?? [],
                 'verification_status' => InstallationReportStatus::Pending,
             ]);
 
@@ -163,6 +164,26 @@ class WorkOrderService
                                         'issued_at' => now(),
                                     ]);
                             }
+                        }
+                    }
+
+                    // Mengikat parameter perangkat & jaringan terpasang dari teknisi ke customer
+                    if (is_array($report->network_details) && count($report->network_details) > 0) {
+                        $networkUpdate = array_filter([
+                            'bts_bsc_id' => $report->network_details['bts_bsc_id'] ?? null,
+                            'jenis_router' => $report->network_details['jenis_router'] ?? null,
+                            'onu_ont' => $report->network_details['onu_ont'] ?? null,
+                            'odp' => $report->network_details['odp'] ?? null,
+                            'pon_port' => $report->network_details['pon_port'] ?? null,
+                            'radio_station' => $report->network_details['radio_station'] ?? null,
+                            'ap_sektor' => $report->network_details['ap_sektor'] ?? null,
+                            'jumlah_ap' => filled($report->network_details['jumlah_ap'] ?? null) ? (int) $report->network_details['jumlah_ap'] : null,
+                            'merk_ap' => $report->network_details['merk_ap'] ?? null,
+                            'tipe_ap' => $report->network_details['tipe_ap'] ?? null,
+                        ], fn ($val): bool => !is_null($val) && $val !== '');
+
+                        if (count($networkUpdate) > 0) {
+                            $wo->customer->update($networkUpdate);
                         }
                     }
                 }

@@ -3,11 +3,14 @@ import { Head, router, useForm } from '@inertiajs/vue3';
 import {
     ChevronDown,
     ChevronUp,
+    Info,
+    Lock,
     Pencil,
     Plus,
     Search,
     Trash2,
     UserRound,
+    Wrench,
     X,
 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
@@ -1053,11 +1056,46 @@ function destroy(customer: CustomerRow) {
                         </div>
 
                         <div>
-                            <h3 class="mb-2 text-sm font-medium">
-                                Perangkat & Jaringan
-                            </h3>
+                            <div class="mb-2 flex items-center justify-between">
+                                <h3 class="text-sm font-medium flex items-center gap-1.5">
+                                    <span>Perangkat & Jaringan</span>
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                                        <Wrench class="size-3" /> Diisi oleh Teknisi
+                                    </span>
+                                </h3>
+                                <span v-if="!editingId" class="inline-flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                                    <Lock class="size-3" /> Dikunci saat pendaftaran
+                                </span>
+                            </div>
+
+                            <!-- Alert Box Info Kunci Input -->
+                            <div
+                                v-if="!editingId"
+                                class="mb-3 rounded-xl border border-blue-500/30 bg-blue-500/10 p-3.5 text-xs text-blue-700 dark:text-blue-300"
+                            >
+                                <div class="flex items-start gap-2.5">
+                                    <Lock class="mt-0.5 size-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                                    <div class="space-y-1">
+                                        <p class="font-bold">Bagian ini dikunci untuk pendaftaran pelanggan baru</p>
+                                        <p class="text-[11px] leading-relaxed text-blue-800/80 dark:text-blue-200/80">
+                                            Sesuai SOP, parameter teknis jaringan & perangkat (BTS/BSC, Router, ONT/ONU, ODP, PON Port, Radio Station, AP Sektor, Jumlah/Merk/Tipe AP) <strong>tidak diisi oleh Admin</strong>. Data ini akan diinput secara aktual oleh <strong>Tim Teknis saat instalasi di lapangan</strong> melalui Work Order dan otomatis disinkronkan ke data pelanggan setelah diverifikasi SPV/Manager.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                            <div
+                                v-else
+                                class="mb-3 rounded-xl border border-border/80 bg-muted/40 p-3 text-xs text-muted-foreground"
+                            >
+                                <div class="flex items-center gap-2">
+                                    <Info class="size-4 shrink-0 text-foreground" />
+                                    <span>Data di bawah ini tersinkronisasi otomatis dari laporan instalasi lapangan oleh Tim Teknis (Work Order).</span>
+                                </div>
+                            </div>
+
                             <div
                                 class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                                :class="{ 'opacity-60 pointer-events-none': !editingId }"
                             >
                                 <div class="grid gap-1">
                                     <label
@@ -1066,10 +1104,11 @@ function destroy(customer: CustomerRow) {
                                     >
                                     <select
                                         v-model="form.bts_bsc_id"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     >
                                         <option :value="null">
-                                            Pilih BTS/BSC...
+                                            {{ !editingId ? 'Akan dipilih teknisi saat instalasi...' : 'Pilih BTS/BSC...' }}
                                         </option>
                                         <option
                                             v-for="b in btsOptions"
@@ -1082,13 +1121,7 @@ function destroy(customer: CustomerRow) {
                                     <p
                                         class="text-[11px] text-muted-foreground"
                                     >
-                                        Data diambil dari menu Data BTS/BSC.
-                                    </p>
-                                    <p
-                                        v-if="form.errors.bts_bsc_id"
-                                        class="text-xs text-destructive"
-                                    >
-                                        {{ form.errors.bts_bsc_id }}
+                                        Data BTS/BSC tujuan site.
                                     </p>
                                 </div>
                                 <div class="grid gap-1">
@@ -1099,7 +1132,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.jenis_router"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div class="grid gap-1">
@@ -1110,7 +1145,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.onu_ont"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div class="grid gap-1">
@@ -1121,7 +1158,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.odp"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div class="grid gap-1">
@@ -1132,7 +1171,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.pon_port"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div class="grid gap-1">
@@ -1143,7 +1184,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.radio_station"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div class="grid gap-1">
@@ -1154,7 +1197,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.ap_sektor"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div class="grid gap-1">
@@ -1166,14 +1211,10 @@ function destroy(customer: CustomerRow) {
                                         v-model="form.jumlah_ap"
                                         type="number"
                                         min="0"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
-                                    <p
-                                        v-if="form.errors.jumlah_ap"
-                                        class="text-xs text-destructive"
-                                    >
-                                        {{ form.errors.jumlah_ap }}
-                                    </p>
                                 </div>
                                 <div class="grid gap-1">
                                     <label
@@ -1183,7 +1224,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.merk_ap"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                                 <div
@@ -1196,7 +1239,9 @@ function destroy(customer: CustomerRow) {
                                     <input
                                         v-model="form.tipe_ap"
                                         type="text"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm"
+                                        :disabled="!editingId"
+                                        :placeholder="!editingId ? 'Diisi oleh teknisi...' : ''"
+                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
                             </div>

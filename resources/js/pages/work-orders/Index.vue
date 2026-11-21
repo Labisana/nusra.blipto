@@ -13,6 +13,7 @@ import {
     Package,
     Phone,
     Plus,
+    Radio,
     RefreshCw,
     Search,
     ShieldAlert,
@@ -68,6 +69,19 @@ type MaterialLine = {
     serial_numbers: string[];
 };
 
+type NetworkDetails = {
+    bts_bsc_id?: number | null;
+    jenis_router?: string | null;
+    onu_ont?: string | null;
+    odp?: string | null;
+    pon_port?: string | null;
+    radio_station?: string | null;
+    ap_sektor?: string | null;
+    jumlah_ap?: number | null;
+    merk_ap?: string | null;
+    tipe_ap?: string | null;
+};
+
 type InstallationReport = {
     id: number;
     submitted_by: number;
@@ -77,6 +91,7 @@ type InstallationReport = {
     technical_summary: string | null;
     attachments: string[] | null;
     materials: MaterialLine[] | null;
+    network_details?: NetworkDetails | null;
     verification_status: 'PENDING' | 'APPROVED' | 'REJECTED';
     verification_notes: string | null;
     verified_by?: { id: number; name: string };
@@ -121,6 +136,7 @@ const props = defineProps<{
     technicians: Technician[];
     customers: Customer[];
     items: ItemOption[];
+    btsOptions: { id: number; nama: string; status: string }[];
     statuses: { value: string; label: string }[];
     filters: {
         status: string | null;
@@ -204,6 +220,18 @@ const reportForm = useForm({
     technical_summary: '',
     attachments: [] as string[],
     materials: [] as MaterialLine[],
+    network_details: {
+        bts_bsc_id: null as number | null,
+        jenis_router: '',
+        onu_ont: '',
+        odp: '',
+        pon_port: '',
+        radio_station: '',
+        ap_sektor: '',
+        jumlah_ap: null as number | null,
+        merk_ap: '',
+        tipe_ap: '',
+    },
 });
 
 function openReportModal(wo: WorkOrderRow) {
@@ -215,6 +243,20 @@ function openReportModal(wo: WorkOrderRow) {
     reportForm.technical_summary = existing?.technical_summary ?? '';
     reportForm.attachments = existing?.attachments ?? [];
     reportForm.materials = existing?.materials ?? [createMaterialLine()];
+
+    const net = existing?.network_details;
+    reportForm.network_details = {
+        bts_bsc_id: net?.bts_bsc_id ?? null,
+        jenis_router: net?.jenis_router ?? '',
+        onu_ont: net?.onu_ont ?? '',
+        odp: net?.odp ?? '',
+        pon_port: net?.pon_port ?? '',
+        radio_station: net?.radio_station ?? '',
+        ap_sektor: net?.ap_sektor ?? '',
+        jumlah_ap: net?.jumlah_ap ?? null,
+        merk_ap: net?.merk_ap ?? '',
+        tipe_ap: net?.tipe_ap ?? '',
+    };
     showReportModal.value = true;
 }
 
@@ -843,6 +885,119 @@ function statusBadge(status: string) {
                             ></textarea>
                         </div>
 
+                        <!-- Data Perangkat & Jaringan Terpasang di Lokasi Pelanggan -->
+                        <div class="space-y-3 rounded-2xl border border-blue-500/30 bg-blue-500/5 p-4">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-1.5">
+                                    <Radio class="size-4 text-blue-600 dark:text-blue-400" />
+                                    <span class="text-xs font-bold text-foreground">Data Perangkat & Jaringan Terpasang di Lokasi</span>
+                                </div>
+                                <span class="rounded-full bg-blue-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                                    Sinkronisasi ke Pelanggan
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-muted-foreground">
+                                Data teknis berikut diisi oleh Teknisi saat instalasi dan akan disinkronkan langsung ke data master pelanggan setelah diverifikasi SPV/Manager.
+                            </p>
+
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 pt-1">
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">BTS/BSC</label>
+                                    <select
+                                        v-model="reportForm.network_details.bts_bsc_id"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:border-[#fb4f00]"
+                                    >
+                                        <option :value="null">Pilih BTS/BSC tujuan...</option>
+                                        <option v-for="b in btsOptions" :key="b.id" :value="b.id">
+                                            {{ b.nama }} ({{ b.status }})
+                                        </option>
+                                    </select>
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">Jenis Router</label>
+                                    <input
+                                        v-model="reportForm.network_details.jenis_router"
+                                        type="text"
+                                        placeholder="Contoh: Mikrotik RB750Gr3 / ZTE"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">ONU / ONT</label>
+                                    <input
+                                        v-model="reportForm.network_details.onu_ont"
+                                        type="text"
+                                        placeholder="Contoh: ZTE F609 / Huawei HG8245"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">ODP</label>
+                                    <input
+                                        v-model="reportForm.network_details.odp"
+                                        type="text"
+                                        placeholder="Contoh: ODP-DPS-01/12"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">PON Port</label>
+                                    <input
+                                        v-model="reportForm.network_details.pon_port"
+                                        type="text"
+                                        placeholder="Contoh: Port 3"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">Radio Station</label>
+                                    <input
+                                        v-model="reportForm.network_details.radio_station"
+                                        type="text"
+                                        placeholder="Contoh: LHG 5 / PowerBeam"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">AP Sektor</label>
+                                    <input
+                                        v-model="reportForm.network_details.ap_sektor"
+                                        type="text"
+                                        placeholder="Contoh: Sektor Utara / AP-01"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">Jumlah AP</label>
+                                    <input
+                                        v-model.number="reportForm.network_details.jumlah_ap"
+                                        type="number"
+                                        min="0"
+                                        placeholder="Contoh: 1"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-medium text-foreground">Merk AP</label>
+                                    <input
+                                        v-model="reportForm.network_details.merk_ap"
+                                        type="text"
+                                        placeholder="Contoh: Ruijie / Ubiquiti"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                                <div class="grid gap-1 sm:col-span-2 lg:col-span-3">
+                                    <label class="text-xs font-medium text-foreground">Tipe AP</label>
+                                    <input
+                                        v-model="reportForm.network_details.tipe_ap"
+                                        type="text"
+                                        placeholder="Contoh: Reyee RG-RAP2200(E) / UniFi U6-Lite"
+                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Perangkat & Material Terpasang -->
                         <div class="space-y-3 rounded-2xl border border-border/80 bg-muted/30 p-4">
                             <div class="flex items-center justify-between">
@@ -987,6 +1142,61 @@ function statusBadge(status: string) {
                             <div class="border-t border-border/60 pt-2">
                                 <span class="font-bold text-foreground">Ringkasan Hasil Uji:</span>
                                 <p class="mt-0.5 text-muted-foreground whitespace-pre-wrap">{{ activeWoForVerify?.latest_installation_report?.technical_summary || '-' }}</p>
+                            </div>
+                        </div>
+
+                        <!-- Data Perangkat & Jaringan Review -->
+                        <div v-if="activeWoForVerify?.latest_installation_report?.network_details" class="rounded-xl border border-blue-500/30 bg-blue-500/5 p-3.5 space-y-2">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-1.5">
+                                    <Radio class="size-4 text-blue-600 dark:text-blue-400" />
+                                    <span class="text-xs font-bold text-foreground">Data Perangkat & Jaringan Terpasang (Laporan Teknisi)</span>
+                                </div>
+                                <span class="text-[10px] font-semibold text-blue-600 dark:text-blue-400">Sinkron ke Master Pelanggan</span>
+                            </div>
+                            <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.bts_bsc_id" class="flex justify-between">
+                                    <span class="text-muted-foreground">BTS/BSC:</span>
+                                    <span class="font-medium text-foreground">
+                                        {{ btsOptions.find(b => b.id === activeWoForVerify?.latest_installation_report?.network_details?.bts_bsc_id)?.nama || 'ID ' + activeWoForVerify.latest_installation_report.network_details.bts_bsc_id }}
+                                    </span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.jenis_router" class="flex justify-between">
+                                    <span class="text-muted-foreground">Router:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.jenis_router }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.onu_ont" class="flex justify-between">
+                                    <span class="text-muted-foreground">ONU/ONT:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.onu_ont }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.odp" class="flex justify-between">
+                                    <span class="text-muted-foreground">ODP:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.odp }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.pon_port" class="flex justify-between">
+                                    <span class="text-muted-foreground">PON Port:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.pon_port }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.radio_station" class="flex justify-between">
+                                    <span class="text-muted-foreground">Radio Station:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.radio_station }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.ap_sektor" class="flex justify-between">
+                                    <span class="text-muted-foreground">AP Sektor:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.ap_sektor }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.jumlah_ap" class="flex justify-between">
+                                    <span class="text-muted-foreground">Jumlah AP:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.jumlah_ap }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.merk_ap" class="flex justify-between">
+                                    <span class="text-muted-foreground">Merk AP:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.merk_ap }}</span>
+                                </div>
+                                <div v-if="activeWoForVerify.latest_installation_report.network_details.tipe_ap" class="flex justify-between">
+                                    <span class="text-muted-foreground">Tipe AP:</span>
+                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.tipe_ap }}</span>
+                                </div>
                             </div>
                         </div>
 

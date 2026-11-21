@@ -52,6 +52,15 @@ class CustomerController extends Controller
         // Hilangkan kolom non-customer dari array
         unset($data['auto_create_wo'], $data['wo_notes']);
 
+        // Data teknis perangkat & jaringan dikunci saat pendaftaran awal (diisi oleh teknisi saat instalasi WO)
+        $networkFields = [
+            'bts_bsc_id', 'jenis_router', 'onu_ont', 'odp', 'pon_port',
+            'radio_station', 'ap_sektor', 'jumlah_ap', 'merk_ap', 'tipe_ap',
+        ];
+        foreach ($networkFields as $field) {
+            unset($data[$field]);
+        }
+
         $result = DB::transaction(function () use ($data, $autoCreateWo, $woNotes, $request, $workOrderService) {
             $customer = Customer::query()->create($data);
 
