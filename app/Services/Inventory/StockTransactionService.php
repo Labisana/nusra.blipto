@@ -11,6 +11,7 @@ use App\Models\SerialNumber;
 use App\Models\StockTransaction;
 use App\Models\StockTransactionItem;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -45,6 +46,17 @@ class StockTransactionService
             ]);
 
             $this->applyLines($transaction, $data['items'] ?? []);
+
+            $module = $direction === TransactionDirection::Out ? 'barang_keluar' : 'barang_masuk';
+            ActivityLogger::log(
+                'CREATE',
+                $module,
+                "Membuat transaksi " . ($direction === TransactionDirection::Out ? 'Barang Keluar' : 'Barang Masuk') . " {$transaction->reference} ({$activity->label()})",
+                $transaction,
+                $transaction->reference,
+                ['direction' => $direction->value, 'activity' => $activity->value, 'items_count' => count($data['items'] ?? [])],
+                $user,
+            );
 
             return $transaction->load($this->defaultRelations());
         }, 3);
@@ -83,6 +95,17 @@ class StockTransactionService
                 'rejection_note' => null,
             ]);
 
+            $module = $transaction->direction === TransactionDirection::Out ? 'barang_keluar' : 'barang_masuk';
+            ActivityLogger::log(
+                'APPROVE',
+                $module,
+                "Menyetujui transaksi {$transaction->reference}",
+                $transaction,
+                $transaction->reference,
+                ['status' => 'approved'],
+                $approver,
+            );
+
             return $transaction->refresh()->load($this->defaultRelations());
         }, 3);
     }
@@ -102,6 +125,17 @@ class StockTransactionService
                 'approved_at' => now(),
                 'rejection_note' => $reason,
             ]);
+
+            $module = $transaction->direction === TransactionDirection::Out ? 'barang_keluar' : 'barang_masuk';
+            ActivityLogger::log(
+                'REJECT',
+                $module,
+                "Menolak transaksi {$transaction->reference}" . ($reason ? ": {$reason}" : ''),
+                $transaction,
+                $transaction->reference,
+                ['reason' => $reason],
+                $approver,
+            );
 
             return $transaction->refresh()->load($this->defaultRelations());
         }, 3);
@@ -136,8 +170,18 @@ class StockTransactionService
     public function delete(StockTransaction $transaction): void
     {
         DB::transaction(function () use ($transaction): void {
+            $ref = $transaction->reference;
+            $module = $transaction->direction === TransactionDirection::Out ? 'barang_keluar' : 'barang_masuk';
             $this->revertLines($transaction);
             $transaction->delete();
+
+            ActivityLogger::log(
+                'DELETE',
+                $module,
+                "Menghapus transaksi {$ref}",
+                null,
+                $ref,
+            );
         }, 3);
     }
 

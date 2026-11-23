@@ -8,6 +8,7 @@ use App\Http\Requests\Users\StoreUserRequest;
 use App\Http\Requests\Users\UpdateUserRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -46,6 +47,16 @@ class UserController extends Controller
 
         $user->markEmailAsVerified();
 
+        ActivityLogger::log(
+            'CREATE',
+            'pengguna',
+            "Menambahkan pengguna baru {$user->name} ({$user->email}, Role: {$user->role->value})",
+            $user,
+            $user->email,
+            ['role' => $user->role->value],
+            $request->user(),
+        );
+
         return back()->with('toast', [
             'type' => 'success',
             'message' => "Pengguna {$user->name} berhasil ditambahkan.",
@@ -75,6 +86,16 @@ class UserController extends Controller
 
         $user->save();
 
+        ActivityLogger::log(
+            'UPDATE',
+            'pengguna',
+            "Memperbarui data pengguna {$user->name} ({$user->email}, Role: {$user->role->value})",
+            $user,
+            $user->email,
+            ['role' => $user->role->value],
+            $request->user(),
+        );
+
         return back()->with('toast', [
             'type' => 'success',
             'message' => "Pengguna {$user->name} berhasil diperbarui.",
@@ -92,7 +113,19 @@ class UserController extends Controller
             ]);
         }
 
+        $deletedName = $user->name;
+        $deletedEmail = $user->email;
         $user->delete();
+
+        ActivityLogger::log(
+            'DELETE',
+            'pengguna',
+            "Menghapus akun pengguna {$deletedName} ({$deletedEmail})",
+            null,
+            $deletedEmail,
+            null,
+            $request->user(),
+        );
 
         return back()->with('toast', [
             'type' => 'success',

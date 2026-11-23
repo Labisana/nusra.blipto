@@ -14,6 +14,7 @@ type SharedProps = {
             can_view_reports: boolean;
             can_manage_users: boolean;
             can_approve: boolean;
+            can_view_activity_logs: boolean;
         } | null;
     };
 };
@@ -49,6 +50,11 @@ export function useRole() {
             user.value?.can_approve ??
             (role.value === 'manager' || role.value === 'spv'),
     );
+    const canViewActivityLogs = computed(
+        () =>
+            user.value?.can_view_activity_logs ??
+            (role.value === 'manager' || role.value === 'spv'),
+    );
 
     return {
         role,
@@ -61,5 +67,6 @@ export function useRole() {
         canViewReports,
         canManageUsers,
         canApprove,
+        canViewActivityLogs,
     };
 }

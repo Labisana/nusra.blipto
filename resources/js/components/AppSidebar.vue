@@ -8,6 +8,7 @@ import {
     FileBarChart2,
     LayoutGrid,
     RadioTower,
+    ScrollText,
     ShieldCheck,
     UserCog,
     Users,
@@ -32,7 +33,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 import type { NavItem } from '@/types';
 
-const { canViewReports, canManage, canManageUsers, canApprove } = useRole();
+const { canViewReports, canManage, canManageUsers, canApprove, canViewActivityLogs } = useRole();
 const { isMobile, setOpenMobile } = useSidebar();
 const page = usePage();
 
@@ -121,6 +122,14 @@ const mainNavItems = computed<NavItem[]>(() => {
             title: 'Pengguna',
             href: '/pengguna',
             icon: UserCog,
+        });
+    }
+
+    if (canViewActivityLogs.value) {
+        items.push({
+            title: 'Log Aktivitas',
+            href: '/log-aktivitas',
+            icon: ScrollText,
         });
     }
 

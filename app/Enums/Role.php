@@ -52,6 +52,14 @@ enum Role: string
     }
 
     /**
+     * Khusus Manager dan SPV yang dapat melihat Log Aktivitas sistem.
+     */
+    public function canViewActivityLogs(): bool
+    {
+        return $this === self::Manager || $this === self::Spv;
+    }
+
+    /**
      * @return array<int, array{value: string, label: string}>
      */
     public static function options(): array

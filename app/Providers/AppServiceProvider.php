@@ -57,5 +57,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('manage-users', fn (User $user): bool => $user->canManageUsers());
 
         Gate::define('approve-transactions', fn (User $user): bool => $user->canApprove());
+
+        Gate::define('view-activity-logs', fn (User $user): bool => $user->canViewActivityLogs());
     }
 }

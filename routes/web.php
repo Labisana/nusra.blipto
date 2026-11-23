@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Inventory\BtsBscController;
 use App\Http\Controllers\Inventory\CustomerController;
 use App\Http\Controllers\Inventory\IncomingTransactionController;
@@ -78,6 +79,11 @@ Route::middleware(['auth'])->group(function () {
     Route::post('work-orders/{workOrder}/start', [WorkOrderController::class, 'start'])->name('work-orders.start');
     Route::post('work-orders/{workOrder}/report', [WorkOrderController::class, 'report'])->name('work-orders.report');
     Route::post('work-orders/{workOrder}/verify', [WorkOrderController::class, 'verify'])->name('work-orders.verify');
+
+    // Log Aktivitas (Hanya SPV & Manager)
+    Route::get('log-aktivitas', [ActivityLogController::class, 'index'])
+        ->middleware('can:view-activity-logs')
+        ->name('activity-logs.index');
 
     Route::resource('bts-bsc', BtsBscController::class)
         ->only(['index', 'store', 'update', 'destroy'])

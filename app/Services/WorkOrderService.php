@@ -10,6 +10,7 @@ use App\Models\InstallationReport;
 use App\Models\SerialNumber;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\ActivityLogger;
 use Illuminate\Support\Facades\DB;
 
 class WorkOrderService
@@ -25,13 +26,25 @@ class WorkOrderService
                 $customer->update(['status' => CustomerStatus::PendingInstalasi]);
             }
 
-            return WorkOrder::query()->create([
+            $wo = WorkOrder::query()->create([
                 'wo_number' => WorkOrder::generateWoNumber(),
                 'customer_id' => $customer->id,
                 'status' => WorkOrderStatus::PendingSchedule,
                 'notes' => $notes ?: "Instalasi pelanggan baru: {$customer->nama_pelanggan} ({$customer->tipe_pelanggan->value})",
                 'created_by' => $creator?->id,
             ]);
+
+            ActivityLogger::log(
+                'CREATE',
+                'work_order',
+                "Menerbitkan Work Order baru {$wo->wo_number} untuk pelanggan {$customer->nama_pelanggan}",
+                $wo,
+                $wo->wo_number,
+                ['customer' => $customer->nama_pelanggan, 'tipe' => $customer->tipe_pelanggan->value],
+                $creator,
+            );
+
+            return $wo;
         });
     }
 
@@ -51,13 +64,24 @@ class WorkOrderService
             'Hanya SPV atau Manager yang memiliki wewenang untuk mengatur jadwal instalasi.',
         );
 
-        return DB::transaction(function () use ($wo, $technicianId, $scheduledAt, $notes): WorkOrder {
+        return DB::transaction(function () use ($wo, $technicianId, $scheduledAt, $notes, $scheduler): WorkOrder {
             $wo->update([
                 'assigned_technician_id' => $technicianId,
                 'scheduled_at' => $scheduledAt,
                 'status' => WorkOrderStatus::Scheduled,
                 'notes' => $notes ?: $wo->notes,
             ]);
+
+            $tech = User::find($technicianId);
+            ActivityLogger::log(
+                'SCHEDULE',
+                'work_order',
+                "Menjadwalkan Work Order {$wo->wo_number} pada {$scheduledAt} (Teknisi: " . ($tech?->name ?? "-") . ")",
+                $wo,
+                $wo->wo_number,
+                ['technician' => $tech?->name, 'scheduled_at' => $scheduledAt],
+                $scheduler,
+            );
 
             return $wo->fresh(['customer', 'assignedTechnician', 'creator']);
         });
@@ -80,6 +104,16 @@ class WorkOrderService
             'started_at' => $wo->started_at ?? now(),
             'status' => WorkOrderStatus::InProgress,
         ]);
+
+        ActivityLogger::log(
+            'START',
+            'work_order',
+            "Teknisi memulai pelaksanaan instalasi Work Order {$wo->wo_number}",
+            $wo,
+            $wo->wo_number,
+            null,
+            $technician,
+        );
 
         return $wo->fresh();
     }
@@ -115,6 +149,16 @@ class WorkOrderService
             $wo->update([
                 'status' => WorkOrderStatus::WaitingVerification,
             ]);
+
+            ActivityLogger::log(
+                'SUBMIT_REPORT',
+                'work_order',
+                "Teknisi mengirim form laporan instalasi {$wo->wo_number} (menunggu verifikasi SPV/Manager)",
+                $report,
+                $wo->wo_number,
+                ['technical_summary' => $data['technical_summary'] ?? null],
+                $technician,
+            );
 
             return $report;
         });
@@ -197,6 +241,16 @@ class WorkOrderService
                 $wo->customer->update([
                     'status' => CustomerStatus::Aktif,
                 ]);
+
+                ActivityLogger::log(
+                    'APPROVE',
+                    'work_order',
+                    "Menyetujui verifikasi instalasi {$wo->wo_number} & mengaktifkan status pelanggan {$wo->customer->name}",
+                    $wo,
+                    $wo->wo_number,
+                    ['notes' => $notes, 'customer_id' => $wo->customer_id],
+                    $verifier,
+                );
             } else {
                 abort_if(
                     empty(trim((string) $notes)),
@@ -217,6 +271,16 @@ class WorkOrderService
                     'status' => WorkOrderStatus::RevisionNeeded,
                     'notes' => $notes,
                 ]);
+
+                ActivityLogger::log(
+                    'REJECT',
+                    'work_order',
+                    "Menolak / meminta revisi hasil instalasi {$wo->wo_number}: {$notes}",
+                    $wo,
+                    $wo->wo_number,
+                    ['notes' => $notes],
+                    $verifier,
+                );
             }
 
             return $wo->fresh(['customer', 'assignedTechnician', 'installationReports.submitter', 'installationReports.verifier']);

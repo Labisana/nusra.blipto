@@ -10,6 +10,7 @@ use App\Http\Resources\ItemResource;
 use App\Http\Resources\SerialNumberResource;
 use App\Models\Item;
 use App\Models\SerialNumber;
+use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -50,6 +51,16 @@ class ItemController extends Controller
             'min_stock' => $request->integer('min_stock'),
         ]);
 
+        ActivityLogger::log(
+            'CREATE',
+            'stok',
+            "Menambahkan master barang {$item->name} ({$item->code})",
+            $item,
+            $item->code,
+            ['type' => $item->type->value ?? (string) $item->type, 'min_stock' => $item->min_stock],
+            $request->user(),
+        );
+
         return back()->with('toast', [
             'type' => 'success',
             'message' => "Barang {$item->name} berhasil ditambahkan.",
@@ -62,6 +73,16 @@ class ItemController extends Controller
             ...$request->validated(),
             'min_stock' => $request->integer('min_stock'),
         ]);
+
+        ActivityLogger::log(
+            'UPDATE',
+            'stok',
+            "Memperbarui master barang {$item->name} ({$item->code})",
+            $item,
+            $item->code,
+            null,
+            $request->user(),
+        );
 
         return back()->with('toast', [
             'type' => 'success',
@@ -80,7 +101,19 @@ class ItemController extends Controller
             ]);
         }
 
+        $itemName = $item->name;
+        $itemCode = $item->code;
         $item->delete();
+
+        ActivityLogger::log(
+            'DELETE',
+            'stok',
+            "Menghapus master barang {$itemName} ({$itemCode})",
+            null,
+            $itemCode,
+            null,
+            $request->user(),
+        );
 
         return back()->with('toast', [
             'type' => 'success',

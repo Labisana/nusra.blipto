@@ -9,6 +9,7 @@ import {
     LayoutGrid,
     Plus,
     RadioTower,
+    ScrollText,
     ShieldCheck,
     Users,
     X,
@@ -18,7 +19,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 
 const page = usePage();
-const { canViewReports, canManage, canApprove } = useRole();
+const { canViewReports, canManage, canApprove, canViewActivityLogs } = useRole();
 const showQuickActions = ref(false);
 
 const currentUrl = computed(() => page.url);
@@ -396,6 +397,17 @@ function closeQuickActions() {
                         <RadioTower class="size-3.5 text-muted-foreground" />
                         <span>BTS & BSC</span>
                     </Link>
+                    <template v-if="canViewActivityLogs">
+                        <span class="text-border">•</span>
+                        <Link
+                            href="/log-aktivitas"
+                            class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
+                            @click="closeQuickActions"
+                        >
+                            <ScrollText class="size-3.5 text-muted-foreground" />
+                            <span>Log</span>
+                        </Link>
+                    </template>
                 </div>
             </div>
         </div>

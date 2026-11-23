@@ -12,6 +12,7 @@ use App\Http\Resources\CustomerResource;
 use App\Models\BtsBsc;
 use App\Models\Customer;
 use App\Services\WorkOrderService;
+use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -75,6 +76,20 @@ class CustomerController extends Controller
         $customer = $result['customer'];
         $wo = $result['wo'];
 
+        ActivityLogger::log(
+            'CREATE',
+            'pelanggan',
+            "Menambahkan pelanggan baru {$customer->nama_pelanggan} ({$customer->customer_id})",
+            $customer,
+            $customer->customer_id,
+            [
+                'status' => $customer->status->value ?? (string) $customer->status,
+                'paket' => $customer->paket_layanan,
+                'wo_number' => $wo?->wo_number,
+            ],
+            $request->user(),
+        );
+
         $message = $wo
             ? "Pelanggan {$customer->nama_pelanggan} berhasil ditambahkan dan Work Order {$wo->wo_number} telah dibuat."
             : "Pelanggan {$customer->nama_pelanggan} berhasil ditambahkan.";
@@ -88,6 +103,16 @@ class CustomerController extends Controller
     public function update(UpdateCustomerRequest $request, Customer $customer): RedirectResponse
     {
         $customer->update($request->validated());
+
+        ActivityLogger::log(
+            'UPDATE',
+            'pelanggan',
+            "Memperbarui data pelanggan {$customer->nama_pelanggan} ({$customer->customer_id})",
+            $customer,
+            $customer->customer_id,
+            null,
+            $request->user(),
+        );
 
         return back()->with('toast', [
             'type' => 'success',
@@ -106,7 +131,19 @@ class CustomerController extends Controller
             ]);
         }
 
+        $customerName = $customer->nama_pelanggan;
+        $customerId = $customer->customer_id;
         $customer->delete();
+
+        ActivityLogger::log(
+            'DELETE',
+            'pelanggan',
+            "Menghapus data pelanggan {$customerName} ({$customerId})",
+            null,
+            $customerId,
+            null,
+            $request->user(),
+        );
 
         return back()->with('toast', [
             'type' => 'success',

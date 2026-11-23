@@ -53,6 +53,7 @@ class HandleInertiaRequests extends Middleware
                     'can_view_reports' => $user->canViewReports(),
                     'can_manage_users' => $user->canManageUsers(),
                     'can_approve' => $user->canApprove(),
+                    'can_view_activity_logs' => $user->canViewActivityLogs(),
                 ] : null,
             ],
             'flash' => [
