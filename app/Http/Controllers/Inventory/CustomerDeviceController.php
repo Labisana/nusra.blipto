@@ -8,7 +8,7 @@ use App\Models\CustomerDevice;
 use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response as HttpResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -126,7 +126,7 @@ class CustomerDeviceController extends Controller
     /**
      * Ekspor Rekap Tahunan ke Format CSV / Excel.
      */
-    public function export(Request $request): HttpResponse
+    public function export(Request $request): StreamedResponse
     {
         $year = $request->input('year', date('Y'));
         $category = $request->input('category', 'semua');

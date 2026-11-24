@@ -93,9 +93,6 @@ type CustomerRow = {
     pon_port: string | null;
     radio_station: string | null;
     ap_sektor: string | null;
-    jumlah_ap: number | null;
-    merk_ap: string | null;
-    tipe_ap: string | null;
     latest_work_order?: {
         id: number;
         wo_number: string;
@@ -144,9 +141,6 @@ type CustomerForm = {
     pon_port: string;
     radio_station: string;
     ap_sektor: string;
-    jumlah_ap: number | string;
-    merk_ap: string;
-    tipe_ap: string;
 };
 
 const props = defineProps<{
@@ -160,6 +154,7 @@ const { roleLabel, canManage } = useRole();
 const expanded = ref<number | null>(null);
 const showForm = ref(false);
 const editingId = ref<number | null>(null);
+const editingCustomer = ref<CustomerRow | null>(null);
 const search = ref(props.filters.q ?? '');
 
 function visitByKlasifikasi(klasifikasi: string | null | undefined): string {
@@ -188,12 +183,12 @@ const form = useForm<CustomerForm>({
     pic: '',
     kontak: '',
     email: '',
-    lastmile: '',
+    lastmile: 'FO',
     produk: '',
     bandwidth_main: '',
     bandwidth_2nd: '',
     bandwidth_3rd: '',
-    service: '',
+    service: 'MANAGE SERVICE',
     aplikasi: '',
     main_link: '',
     backup_link: '',
@@ -206,9 +201,6 @@ const form = useForm<CustomerForm>({
     pon_port: '',
     radio_station: '',
     ap_sektor: '',
-    jumlah_ap: '',
-    merk_ap: '',
-    tipe_ap: '',
 });
 
 watch(
@@ -253,10 +245,66 @@ const detailFields: { key: keyof CustomerRow; label: string }[] = [
     { key: 'pon_port', label: 'PON Port' },
     { key: 'radio_station', label: 'Radio Station' },
     { key: 'ap_sektor', label: 'AP Sektor' },
-    { key: 'jumlah_ap', label: 'Jml AP' },
-    { key: 'merk_ap', label: 'Merk AP' },
-    { key: 'tipe_ap', label: 'Tipe AP' },
 ];
+
+function getDetailFields(c: CustomerRow) {
+    const isFo = c.lastmile?.toUpperCase() === 'FO';
+    const isWireless = c.lastmile?.toUpperCase() === 'WIRELESS';
+
+    return detailFields.filter((field) => {
+        if (isFo && (field.key === 'radio_station' || field.key === 'ap_sektor')) {
+            return false;
+        }
+        if (isWireless && (field.key === 'onu_ont' || field.key === 'odp' || field.key === 'pon_port')) {
+            return false;
+        }
+        return true;
+    });
+}
+
+function onLastmileChange() {
+    if (form.lastmile === 'FO') {
+        form.radio_station = '';
+        form.ap_sektor = '';
+        if (editingCustomer.value && !form.onu_ont) {
+            form.onu_ont = getActiveOnt(editingCustomer.value);
+        }
+    } else if (form.lastmile === 'WIRELESS') {
+        form.onu_ont = '';
+        form.odp = '';
+        form.pon_port = '';
+        if (editingCustomer.value && !form.radio_station) {
+            form.radio_station = getActiveRadio(editingCustomer.value);
+        }
+    }
+}
+
+function getActiveRouter(c: CustomerRow): string {
+    const dev = c.devices?.find(d => d.category === 'aktif' && /router|mikrotik/i.test(d.jenis_perangkat + ' ' + (d.tipe_model ?? '')));
+    if (!dev) return '';
+    const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
+    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat}${sn}`.trim();
+}
+
+function getActiveOnt(c: CustomerRow): string {
+    const dev = c.devices?.find(d => d.category === 'aktif' && /ont|onu|modem/i.test(d.jenis_perangkat + ' ' + (d.tipe_model ?? '')));
+    if (!dev) return '';
+    const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
+    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat}${sn}`.trim();
+}
+
+function getActiveRadio(c: CustomerRow): string {
+    const dev = c.devices?.find(d => d.category === 'aktif' && /radio|wireless|cpe|antena|dish|powerbeam|lhg/i.test(d.jenis_perangkat + ' ' + (d.tipe_model ?? '')));
+    if (!dev) return '';
+    const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
+    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat}${sn}`.trim();
+}
+
+function getPassiveOdp(c: CustomerRow): string {
+    const dev = c.devices?.find(d => d.category === 'pasif' && /odp/i.test(d.jenis_perangkat + ' ' + (d.lokasi_titik ?? '')));
+    if (!dev) return '';
+    return dev.lokasi_titik ?? dev.jenis_perangkat;
+}
 
 const filtered = computed(() => {
     const term = search.value.trim().toLowerCase();
@@ -290,6 +338,27 @@ function detailValue(customer: CustomerRow, key: keyof CustomerRow): string {
         return customer.bts_bsc?.nama ?? '-';
     }
 
+    // 1.3: Gunakan relasi dengan perangkat aktif dan pasif untuk mengisi data tampilan
+    if (key === 'onu_ont') {
+        const ontDev = getActiveOnt(customer);
+        if (ontDev) return ontDev;
+    }
+
+    if (key === 'radio_station') {
+        const radDev = getActiveRadio(customer);
+        if (radDev) return radDev;
+    }
+
+    if (key === 'jenis_router') {
+        const routerDev = getActiveRouter(customer);
+        if (routerDev) return routerDev;
+    }
+
+    if (key === 'odp') {
+        const odpDev = getPassiveOdp(customer);
+        if (odpDev) return odpDev;
+    }
+
     const value = customer[key];
 
     if (value === null || value === undefined || value === '') {
@@ -306,6 +375,7 @@ function toggle(id: number) {
 function openAdd() {
     if (!canManage.value) return;
     editingId.value = null;
+    editingCustomer.value = null;
     form.reset();
     form.clearErrors();
     form.tipe_pelanggan = 'Busol';
@@ -314,6 +384,8 @@ function openAdd() {
     form.wo_notes = '';
     form.klasifikasi_pelanggan = '';
     form.visit = '/3Bulan';
+    form.lastmile = 'FO';
+    form.service = 'MANAGE SERVICE';
     showForm.value = true;
 }
 
@@ -321,6 +393,7 @@ function openEdit(customer: CustomerRow) {
     if (!canManage.value) return;
 
     editingId.value = customer.id;
+    editingCustomer.value = customer;
     form.clearErrors();
     form.nama_pelanggan = customer.nama_pelanggan;
     form.tipe_pelanggan = customer.tipe_pelanggan;
@@ -337,12 +410,12 @@ function openEdit(customer: CustomerRow) {
     form.pic = customer.pic ?? '';
     form.kontak = customer.kontak ?? '';
     form.email = customer.email ?? '';
-    form.lastmile = customer.lastmile ?? '';
+    form.lastmile = customer.lastmile === 'WIRELESS' ? 'WIRELESS' : 'FO';
     form.produk = customer.produk ?? '';
     form.bandwidth_main = customer.bandwidth_main ?? '';
     form.bandwidth_2nd = customer.bandwidth_2nd ?? '';
     form.bandwidth_3rd = customer.bandwidth_3rd ?? '';
-    form.service = customer.service ?? '';
+    form.service = customer.service === 'NON MANAGE SERVICE' ? 'NON MANAGE SERVICE' : 'MANAGE SERVICE';
     form.aplikasi = customer.aplikasi ?? '';
     form.main_link = customer.main_link ?? '';
     form.backup_link = customer.backup_link ?? '';
@@ -355,21 +428,31 @@ function openEdit(customer: CustomerRow) {
     form.pon_port = customer.pon_port ?? '';
     form.radio_station = customer.radio_station ?? '';
     form.ap_sektor = customer.ap_sektor ?? '';
-    form.jumlah_ap = customer.jumlah_ap ?? '';
-    form.merk_ap = customer.merk_ap ?? '';
-    form.tipe_ap = customer.tipe_ap ?? '';
     showForm.value = true;
 }
 
 function closeForm() {
     showForm.value = false;
+    editingId.value = null;
+    editingCustomer.value = null;
 }
 
 function submit() {
+    if (form.lastmile === 'FO') {
+        form.radio_station = '';
+        form.ap_sektor = '';
+    } else if (form.lastmile === 'WIRELESS') {
+        form.onu_ont = '';
+        form.odp = '';
+        form.pon_port = '';
+    }
+
     const options = {
         preserveScroll: true,
         onSuccess: () => {
             showForm.value = false;
+            editingId.value = null;
+            editingCustomer.value = null;
             form.reset();
         },
     };
@@ -960,7 +1043,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                             class="grid grid-cols-1 gap-x-3 gap-y-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
                         >
                             <div
-                                v-for="field in detailFields"
+                                v-for="field in getDetailFields(c)"
                                 :key="field.key"
                                 class="min-w-0 rounded-xl border border-border/80 bg-background/80 p-3 shadow-2xs"
                             >
@@ -1325,22 +1408,27 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                         class="text-xs font-medium text-muted-foreground"
                                         >Lastmile</label
                                     >
-                                    <input
+                                    <select
                                         v-model="form.lastmile"
-                                        type="text"
                                         class="rounded-md border bg-background px-3 py-2 text-sm"
-                                    />
+                                        @change="onLastmileChange"
+                                    >
+                                        <option value="FO">FO</option>
+                                        <option value="WIRELESS">WIRELESS</option>
+                                    </select>
                                 </div>
                                 <div class="grid gap-1">
                                     <label
                                         class="text-xs font-medium text-muted-foreground"
                                         >Service</label
                                     >
-                                    <input
+                                    <select
                                         v-model="form.service"
-                                        type="text"
                                         class="rounded-md border bg-background px-3 py-2 text-sm"
-                                    />
+                                    >
+                                        <option value="MANAGE SERVICE">MANAGE SERVICE</option>
+                                        <option value="NON MANAGE SERVICE">NON MANAGE SERVICE</option>
+                                    </select>
                                 </div>
                                 <div class="grid gap-1">
                                     <label
@@ -1498,10 +1586,17 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                     </p>
                                 </div>
                                 <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >Jenis Router</label
-                                    >
+                                    <div class="flex items-center justify-between">
+                                        <label class="text-xs font-medium text-muted-foreground">Jenis Router</label>
+                                        <button
+                                            v-if="editingCustomer && getActiveRouter(editingCustomer)"
+                                            type="button"
+                                            class="text-[10px] font-semibold text-emerald-600 hover:underline"
+                                            @click="form.jenis_router = getActiveRouter(editingCustomer)"
+                                        >
+                                            + Dari Perangkat
+                                        </button>
+                                    </div>
                                     <input
                                         v-model="form.jenis_router"
                                         type="text"
@@ -1510,113 +1605,94 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                         class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
                                     />
                                 </div>
-                                <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >ONU/ONT</label
-                                    >
-                                    <input
-                                        v-model="form.onu_ont"
-                                        type="text"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >ODP</label
-                                    >
-                                    <input
-                                        v-model="form.odp"
-                                        type="text"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >PON Port</label
-                                    >
-                                    <input
-                                        v-model="form.pon_port"
-                                        type="text"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >Radio Station</label
-                                    >
-                                    <input
-                                        v-model="form.radio_station"
-                                        type="text"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >AP Sektor</label
-                                    >
-                                    <input
-                                        v-model="form.ap_sektor"
-                                        type="text"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >Jml AP</label
-                                    >
-                                    <input
-                                        v-model="form.jumlah_ap"
-                                        type="number"
-                                        min="0"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >Merk AP</label
-                                    >
-                                    <input
-                                        v-model="form.merk_ap"
-                                        type="text"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
-                                <div
-                                    class="grid gap-1 sm:col-span-2 lg:col-span-1"
-                                >
-                                    <label
-                                        class="text-xs font-medium text-muted-foreground"
-                                        >Tipe AP</label
-                                    >
-                                    <input
-                                        v-model="form.tipe_ap"
-                                        type="text"
-                                        :disabled="!editingId"
-                                        :placeholder="!editingId ? 'Diisi oleh teknisi...' : ''"
-                                        class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
-                                    />
-                                </div>
+
+                                <!-- KHUSUS LASTMILE FO: Tampilkan ONU/ONT, ODP, PON Port (Radio Station & AP Sektor Dihilangkan) -->
+                                <template v-if="form.lastmile === 'FO' || (!form.lastmile && !editingId)">
+                                    <div class="grid gap-1">
+                                        <div class="flex items-center justify-between">
+                                            <label class="text-xs font-medium text-muted-foreground">ONU/ONT</label>
+                                            <button
+                                                v-if="editingCustomer && getActiveOnt(editingCustomer)"
+                                                type="button"
+                                                class="text-[10px] font-semibold text-emerald-600 hover:underline"
+                                                @click="form.onu_ont = getActiveOnt(editingCustomer)"
+                                            >
+                                                + Dari Perangkat
+                                            </button>
+                                        </div>
+                                        <input
+                                            v-model="form.onu_ont"
+                                            type="text"
+                                            :disabled="!editingId"
+                                            :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                            class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
+                                        />
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <div class="flex items-center justify-between">
+                                            <label class="text-xs font-medium text-muted-foreground">ODP</label>
+                                            <button
+                                                v-if="editingCustomer && getPassiveOdp(editingCustomer)"
+                                                type="button"
+                                                class="text-[10px] font-semibold text-sky-600 hover:underline"
+                                                @click="form.odp = getPassiveOdp(editingCustomer)"
+                                            >
+                                                + Dari Perangkat
+                                            </button>
+                                        </div>
+                                        <input
+                                            v-model="form.odp"
+                                            type="text"
+                                            :disabled="!editingId"
+                                            :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                            class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
+                                        />
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-xs font-medium text-muted-foreground">PON Port</label>
+                                        <input
+                                            v-model="form.pon_port"
+                                            type="text"
+                                            :disabled="!editingId"
+                                            :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                            class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
+                                        />
+                                    </div>
+                                </template>
+
+                                <!-- KHUSUS LASTMILE WIRELESS: Tampilkan Radio Station & AP Sektor (ONU/ONT, ODP, PON Port Dihilangkan) -->
+                                <template v-if="form.lastmile === 'WIRELESS'">
+                                    <div class="grid gap-1">
+                                        <div class="flex items-center justify-between">
+                                            <label class="text-xs font-medium text-muted-foreground">Radio Station</label>
+                                            <button
+                                                v-if="editingCustomer && getActiveRadio(editingCustomer)"
+                                                type="button"
+                                                class="text-[10px] font-semibold text-emerald-600 hover:underline"
+                                                @click="form.radio_station = getActiveRadio(editingCustomer)"
+                                            >
+                                                + Dari Perangkat
+                                            </button>
+                                        </div>
+                                        <input
+                                            v-model="form.radio_station"
+                                            type="text"
+                                            :disabled="!editingId"
+                                            :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                            class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
+                                        />
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-xs font-medium text-muted-foreground">AP Sektor</label>
+                                        <input
+                                            v-model="form.ap_sektor"
+                                            type="text"
+                                            :disabled="!editingId"
+                                            :placeholder="!editingId ? 'Diisi oleh teknisi saat instalasi...' : ''"
+                                            class="rounded-md border bg-background px-3 py-2 text-sm disabled:bg-muted/50 disabled:cursor-not-allowed"
+                                        />
+                                    </div>
+                                </template>
                             </div>
                         </div>
                     </div>

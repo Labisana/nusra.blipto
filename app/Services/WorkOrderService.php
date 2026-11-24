@@ -258,30 +258,44 @@ class WorkOrderService
 
                     // Mengikat parameter perangkat & jaringan terpasang dari teknisi ke customer
                     if (is_array($report->network_details) && count($report->network_details) > 0) {
-                        $networkUpdate = array_filter([
+                        $isFo = strtoupper((string) ($wo->customer->lastmile ?? '')) === 'FO';
+                        $isWireless = strtoupper((string) ($wo->customer->lastmile ?? '')) === 'WIRELESS';
+
+                        $networkUpdate = [
                             'bts_bsc_id' => $report->network_details['bts_bsc_id'] ?? null,
                             'jenis_router' => $report->network_details['jenis_router'] ?? null,
-                            'onu_ont' => $report->network_details['onu_ont'] ?? null,
-                            'odp' => $report->network_details['odp'] ?? null,
-                            'pon_port' => $report->network_details['pon_port'] ?? null,
-                            'radio_station' => $report->network_details['radio_station'] ?? null,
-                            'ap_sektor' => $report->network_details['ap_sektor'] ?? null,
-                            'jumlah_ap' => filled($report->network_details['jumlah_ap'] ?? null) ? (int) $report->network_details['jumlah_ap'] : null,
-                            'merk_ap' => $report->network_details['merk_ap'] ?? null,
-                            'tipe_ap' => $report->network_details['tipe_ap'] ?? null,
-                        ], fn ($val): bool => !is_null($val) && $val !== '');
+                        ];
 
-                        if (count($networkUpdate) > 0) {
-                            $wo->customer->update($networkUpdate);
+                        if ($isFo) {
+                            $networkUpdate['onu_ont'] = $report->network_details['onu_ont'] ?? null;
+                            $networkUpdate['odp'] = $report->network_details['odp'] ?? null;
+                            $networkUpdate['pon_port'] = $report->network_details['pon_port'] ?? null;
+                            $networkUpdate['radio_station'] = null;
+                            $networkUpdate['ap_sektor'] = null;
+                        } elseif ($isWireless) {
+                            $networkUpdate['radio_station'] = $report->network_details['radio_station'] ?? null;
+                            $networkUpdate['ap_sektor'] = $report->network_details['ap_sektor'] ?? null;
+                            $networkUpdate['onu_ont'] = null;
+                            $networkUpdate['odp'] = null;
+                            $networkUpdate['pon_port'] = null;
+                        } else {
+                            $networkUpdate['onu_ont'] = $report->network_details['onu_ont'] ?? null;
+                            $networkUpdate['odp'] = $report->network_details['odp'] ?? null;
+                            $networkUpdate['pon_port'] = $report->network_details['pon_port'] ?? null;
+                            $networkUpdate['radio_station'] = $report->network_details['radio_station'] ?? null;
+                            $networkUpdate['ap_sektor'] = $report->network_details['ap_sektor'] ?? null;
                         }
 
-                        // Catat ONT/ONU aktif jika ada
-                        if (!empty($report->network_details['onu_ont'])) {
+                        $wo->customer->update($networkUpdate);
+
+                        // 1.3: Catat perangkat aktif hasil instalasi ke rekap pelanggan
+                        // Catat ONT/ONU aktif jika ada (FO)
+                        if (!empty($networkUpdate['onu_ont'])) {
                             CustomerDevice::query()->firstOrCreate(
                                 [
                                     'customer_id' => $wo->customer_id,
                                     'jenis_perangkat' => 'ONT/ONU',
-                                    'tipe_model' => $report->network_details['onu_ont'],
+                                    'tipe_model' => $networkUpdate['onu_ont'],
                                 ],
                                 [
                                     'category' => 'aktif',
@@ -292,18 +306,40 @@ class WorkOrderService
                                     'tanggal_pasang' => $report->actual_finished_at ?? now(),
                                     'kondisi' => 'Baik',
                                     'status' => 'Terpasang',
-                                    'keterangan' => 'Terpasang di lokasi pelanggan (PON: ' . ($report->network_details['pon_port'] ?? '-') . ')',
+                                    'keterangan' => 'Terpasang di lokasi pelanggan (PON: ' . ($report->network_details['pon_port'] ?? '-') . ', ODP: ' . ($report->network_details['odp'] ?? '-') . ')',
+                                ]
+                            );
+                        }
+
+                        // Catat Radio Station aktif jika ada (Wireless)
+                        if (!empty($networkUpdate['radio_station'])) {
+                            CustomerDevice::query()->firstOrCreate(
+                                [
+                                    'customer_id' => $wo->customer_id,
+                                    'jenis_perangkat' => 'Radio Station',
+                                    'tipe_model' => $networkUpdate['radio_station'],
+                                ],
+                                [
+                                    'category' => 'aktif',
+                                    'merk' => 'Ubiquiti / Mikrotik',
+                                    'jumlah' => 1,
+                                    'satuan' => 'Unit',
+                                    'tahun_pasang' => (int) date('Y'),
+                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                    'kondisi' => 'Baik',
+                                    'status' => 'Terpasang',
+                                    'keterangan' => 'Wireless Radio CPE (Sektor: ' . ($report->network_details['ap_sektor'] ?? '-') . ')',
                                 ]
                             );
                         }
 
                         // Catat Router aktif jika ada
-                        if (!empty($report->network_details['jenis_router'])) {
+                        if (!empty($networkUpdate['jenis_router'])) {
                             CustomerDevice::query()->firstOrCreate(
                                 [
                                     'customer_id' => $wo->customer_id,
                                     'jenis_perangkat' => 'Router',
-                                    'tipe_model' => $report->network_details['jenis_router'],
+                                    'tipe_model' => $networkUpdate['jenis_router'],
                                 ],
                                 [
                                     'category' => 'aktif',
@@ -315,29 +351,6 @@ class WorkOrderService
                                     'kondisi' => 'Baik',
                                     'status' => 'Terpasang',
                                     'keterangan' => 'Router Gateway / Main Link',
-                                ]
-                            );
-                        }
-
-                        // Catat Access Point aktif jika ada
-                        if (!empty($report->network_details['tipe_ap']) || !empty($report->network_details['merk_ap'])) {
-                            $apModel = trim(($report->network_details['merk_ap'] ?? '') . ' ' . ($report->network_details['tipe_ap'] ?? ''));
-                            CustomerDevice::query()->firstOrCreate(
-                                [
-                                    'customer_id' => $wo->customer_id,
-                                    'jenis_perangkat' => 'Access Point',
-                                    'tipe_model' => $apModel,
-                                ],
-                                [
-                                    'category' => 'aktif',
-                                    'merk' => $report->network_details['merk_ap'] ?? 'Ruijie',
-                                    'jumlah' => filled($report->network_details['jumlah_ap'] ?? null) ? (int) $report->network_details['jumlah_ap'] : 1,
-                                    'satuan' => 'Unit',
-                                    'tahun_pasang' => (int) date('Y'),
-                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
-                                    'kondisi' => 'Baik',
-                                    'status' => 'Terpasang',
-                                    'keterangan' => 'Access Point WiFi Pelanggan',
                                 ]
                             );
                         }

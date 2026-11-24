@@ -48,9 +48,6 @@ use Illuminate\Support\Carbon;
  * @property string|null $pon_port
  * @property string|null $radio_station
  * @property string|null $ap_sektor
- * @property int|null $jumlah_ap
- * @property string|null $merk_ap
- * @property string|null $tipe_ap
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read BtsBsc|null $btsBsc
@@ -96,9 +93,6 @@ class Customer extends Model
         'pon_port',
         'radio_station',
         'ap_sektor',
-        'jumlah_ap',
-        'merk_ap',
-        'tipe_ap',
     ];
 
     /**
@@ -109,7 +103,6 @@ class Customer extends Model
         return [
             'tipe_pelanggan' => CustomerType::class,
             'status' => CustomerStatus::class,
-            'jumlah_ap' => 'integer',
         ];
     }
 
@@ -117,6 +110,16 @@ class Customer extends Model
     {
         static::saving(function (Customer $customer): void {
             $customer->visit = $customer->visitForClassification();
+
+            // Aturan Lastmile FO vs WIRELESS
+            if ($customer->lastmile === 'FO') {
+                $customer->radio_station = null;
+                $customer->ap_sektor = null;
+            } elseif ($customer->lastmile === 'WIRELESS') {
+                $customer->onu_ont = null;
+                $customer->odp = null;
+                $customer->pon_port = null;
+            }
         });
     }
 

@@ -42,6 +42,7 @@ type Customer = {
     nama_pelanggan: string;
     cid: string | null;
     tipe_pelanggan: string;
+    lastmile?: string | null;
     alamat: string | null;
     kontak: string | null;
     status: string;
@@ -77,9 +78,6 @@ type NetworkDetails = {
     pon_port?: string | null;
     radio_station?: string | null;
     ap_sektor?: string | null;
-    jumlah_ap?: number | null;
-    merk_ap?: string | null;
-    tipe_ap?: string | null;
 };
 
 type InstallationReport = {
@@ -228,9 +226,6 @@ const reportForm = useForm({
         pon_port: '',
         radio_station: '',
         ap_sektor: '',
-        jumlah_ap: null as number | null,
-        merk_ap: '',
-        tipe_ap: '',
     },
 });
 
@@ -253,9 +248,6 @@ function openReportModal(wo: WorkOrderRow) {
         pon_port: net?.pon_port ?? '',
         radio_station: net?.radio_station ?? '',
         ap_sektor: net?.ap_sektor ?? '',
-        jumlah_ap: net?.jumlah_ap ?? null,
-        merk_ap: net?.merk_ap ?? '',
-        tipe_ap: net?.tipe_ap ?? '',
     };
     showReportModal.value = true;
 }
@@ -922,79 +914,58 @@ function statusBadge(status: string) {
                                         class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
                                     />
                                 </div>
-                                <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">ONU / ONT</label>
-                                    <input
-                                        v-model="reportForm.network_details.onu_ont"
-                                        type="text"
-                                        placeholder="Contoh: ZTE F609 / Huawei HG8245"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">ODP</label>
-                                    <input
-                                        v-model="reportForm.network_details.odp"
-                                        type="text"
-                                        placeholder="Contoh: ODP-DPS-01/12"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">PON Port</label>
-                                    <input
-                                        v-model="reportForm.network_details.pon_port"
-                                        type="text"
-                                        placeholder="Contoh: Port 3"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">Radio Station</label>
-                                    <input
-                                        v-model="reportForm.network_details.radio_station"
-                                        type="text"
-                                        placeholder="Contoh: LHG 5 / PowerBeam"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">AP Sektor</label>
-                                    <input
-                                        v-model="reportForm.network_details.ap_sektor"
-                                        type="text"
-                                        placeholder="Contoh: Sektor Utara / AP-01"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">Jumlah AP</label>
-                                    <input
-                                        v-model.number="reportForm.network_details.jumlah_ap"
-                                        type="number"
-                                        min="0"
-                                        placeholder="Contoh: 1"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
-                                <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">Merk AP</label>
-                                    <input
-                                        v-model="reportForm.network_details.merk_ap"
-                                        type="text"
-                                        placeholder="Contoh: Ruijie / Ubiquiti"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
-                                <div class="grid gap-1 sm:col-span-2 lg:col-span-3">
-                                    <label class="text-xs font-medium text-foreground">Tipe AP</label>
-                                    <input
-                                        v-model="reportForm.network_details.tipe_ap"
-                                        type="text"
-                                        placeholder="Contoh: Reyee RG-RAP2200(E) / UniFi U6-Lite"
-                                        class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
-                                    />
-                                </div>
+                                <!-- KHUSUS LASTMILE FO: Tampilkan ONU/ONT, ODP, PON Port (Radio Station & AP Sektor Dihilangkan) -->
+                                <template v-if="activeWoForReport?.customer?.lastmile?.toUpperCase() === 'FO' || (!activeWoForReport?.customer?.lastmile)">
+                                    <div class="grid gap-1">
+                                        <label class="text-xs font-medium text-foreground">ONU / ONT</label>
+                                        <input
+                                            v-model="reportForm.network_details.onu_ont"
+                                            type="text"
+                                            placeholder="Contoh: ZTE F609 / Huawei HG8245"
+                                            class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                        />
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-xs font-medium text-foreground">ODP</label>
+                                        <input
+                                            v-model="reportForm.network_details.odp"
+                                            type="text"
+                                            placeholder="Contoh: ODP-DPS-01/12"
+                                            class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                        />
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-xs font-medium text-foreground">PON Port</label>
+                                        <input
+                                            v-model="reportForm.network_details.pon_port"
+                                            type="text"
+                                            placeholder="Contoh: Port 3"
+                                            class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                        />
+                                    </div>
+                                </template>
+
+                                <!-- KHUSUS LASTMILE WIRELESS: Tampilkan Radio Station & AP Sektor (ONU/ONT, ODP, PON Port Dihilangkan) -->
+                                <template v-if="activeWoForReport?.customer?.lastmile?.toUpperCase() === 'WIRELESS'">
+                                    <div class="grid gap-1">
+                                        <label class="text-xs font-medium text-foreground">Radio Station</label>
+                                        <input
+                                            v-model="reportForm.network_details.radio_station"
+                                            type="text"
+                                            placeholder="Contoh: LHG 5 / PowerBeam"
+                                            class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                        />
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-xs font-medium text-foreground">AP Sektor</label>
+                                        <input
+                                            v-model="reportForm.network_details.ap_sektor"
+                                            type="text"
+                                            placeholder="Contoh: Sektor Utara / AP-01"
+                                            class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
+                                        />
+                                    </div>
+                                </template>
                             </div>
                         </div>
 
@@ -1173,38 +1144,34 @@ function statusBadge(status: string) {
                                     <span class="text-muted-foreground">Router:</span>
                                     <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.jenis_router }}</span>
                                 </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.onu_ont" class="flex justify-between">
-                                    <span class="text-muted-foreground">ONU/ONT:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.onu_ont }}</span>
-                                </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.odp" class="flex justify-between">
-                                    <span class="text-muted-foreground">ODP:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.odp }}</span>
-                                </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.pon_port" class="flex justify-between">
-                                    <span class="text-muted-foreground">PON Port:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.pon_port }}</span>
-                                </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.radio_station" class="flex justify-between">
-                                    <span class="text-muted-foreground">Radio Station:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.radio_station }}</span>
-                                </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.ap_sektor" class="flex justify-between">
-                                    <span class="text-muted-foreground">AP Sektor:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.ap_sektor }}</span>
-                                </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.jumlah_ap" class="flex justify-between">
-                                    <span class="text-muted-foreground">Jumlah AP:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.jumlah_ap }}</span>
-                                </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.merk_ap" class="flex justify-between">
-                                    <span class="text-muted-foreground">Merk AP:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.merk_ap }}</span>
-                                </div>
-                                <div v-if="activeWoForVerify.latest_installation_report.network_details.tipe_ap" class="flex justify-between">
-                                    <span class="text-muted-foreground">Tipe AP:</span>
-                                    <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.tipe_ap }}</span>
-                                </div>
+
+                                <!-- Review Parameter FO -->
+                                <template v-if="activeWoForVerify.customer?.lastmile?.toUpperCase() === 'FO' || (!activeWoForVerify.customer?.lastmile)">
+                                    <div v-if="activeWoForVerify.latest_installation_report.network_details.onu_ont" class="flex justify-between">
+                                        <span class="text-muted-foreground">ONU/ONT:</span>
+                                        <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.onu_ont }}</span>
+                                    </div>
+                                    <div v-if="activeWoForVerify.latest_installation_report.network_details.odp" class="flex justify-between">
+                                        <span class="text-muted-foreground">ODP:</span>
+                                        <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.odp }}</span>
+                                    </div>
+                                    <div v-if="activeWoForVerify.latest_installation_report.network_details.pon_port" class="flex justify-between">
+                                        <span class="text-muted-foreground">PON Port:</span>
+                                        <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.pon_port }}</span>
+                                    </div>
+                                </template>
+
+                                <!-- Review Parameter Wireless -->
+                                <template v-if="activeWoForVerify.customer?.lastmile?.toUpperCase() === 'WIRELESS'">
+                                    <div v-if="activeWoForVerify.latest_installation_report.network_details.radio_station" class="flex justify-between">
+                                        <span class="text-muted-foreground">Radio Station:</span>
+                                        <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.radio_station }}</span>
+                                    </div>
+                                    <div v-if="activeWoForVerify.latest_installation_report.network_details.ap_sektor" class="flex justify-between">
+                                        <span class="text-muted-foreground">AP Sektor:</span>
+                                        <span class="font-medium text-foreground">{{ activeWoForVerify.latest_installation_report.network_details.ap_sektor }}</span>
+                                    </div>
+                                </template>
                             </div>
                         </div>
 

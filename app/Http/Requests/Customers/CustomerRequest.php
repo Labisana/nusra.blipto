@@ -20,7 +20,6 @@ abstract class CustomerRequest extends FormRequest
             'status' => ['required', Rule::in(CustomerStatus::values())],
             'bts_bsc_id' => ['nullable', 'integer', Rule::exists('bts_bsc', 'id')],
             'email' => ['nullable', 'email', 'max:255'],
-            'jumlah_ap' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'cabang' => ['nullable', 'string', 'max:255'],
             'item' => ['nullable', 'string', 'max:255'],
             'cid' => ['nullable', 'string', 'max:100'],
@@ -31,12 +30,12 @@ abstract class CustomerRequest extends FormRequest
             'koordinat' => ['nullable', 'string', 'max:100'],
             'pic' => ['nullable', 'string', 'max:255'],
             'kontak' => ['nullable', 'string', 'max:100'],
-            'lastmile' => ['nullable', 'string', 'max:255'],
+            'lastmile' => ['nullable', 'string', Rule::in(['FO', 'WIRELESS'])],
             'produk' => ['nullable', 'string', 'max:255'],
             'bandwidth_main' => ['nullable', 'string', 'max:100'],
             'bandwidth_2nd' => ['nullable', 'string', 'max:100'],
             'bandwidth_3rd' => ['nullable', 'string', 'max:100'],
-            'service' => ['nullable', 'string', 'max:255'],
+            'service' => ['nullable', 'string', Rule::in(['MANAGE SERVICE', 'NON MANAGE SERVICE'])],
             'aplikasi' => ['nullable', 'string', 'max:1000'],
             'main_link' => ['nullable', 'string', 'max:255'],
             'backup_link' => ['nullable', 'string', 'max:255'],
@@ -48,8 +47,6 @@ abstract class CustomerRequest extends FormRequest
             'pon_port' => ['nullable', 'string', 'max:100'],
             'radio_station' => ['nullable', 'string', 'max:255'],
             'ap_sektor' => ['nullable', 'string', 'max:255'],
-            'merk_ap' => ['nullable', 'string', 'max:255'],
-            'tipe_ap' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

@@ -52,9 +52,6 @@ class CustomerResource extends JsonResource
             'pon_port' => $this->pon_port,
             'radio_station' => $this->radio_station,
             'ap_sektor' => $this->ap_sektor,
-            'jumlah_ap' => $this->jumlah_ap,
-            'merk_ap' => $this->merk_ap,
-            'tipe_ap' => $this->tipe_ap,
             'latest_work_order' => $this->whenLoaded('latestWorkOrder', fn () => $this->latestWorkOrder ? [
                 'id' => $this->latestWorkOrder->id,
                 'wo_number' => $this->latestWorkOrder->wo_number,
