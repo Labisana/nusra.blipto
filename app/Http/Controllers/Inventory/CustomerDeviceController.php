@@ -228,13 +228,19 @@ class CustomerDeviceController extends Controller
             'spesifikasi' => ['nullable', 'string', 'max:255'],
             'jumlah' => ['required', 'numeric', 'min:0.01'],
             'satuan' => ['required', 'string', 'max:30'],
-            'tahun_pasang' => ['required', 'integer', 'min:2000', 'max:2099'],
+            'tahun_pasang' => ['nullable', 'integer', 'min:2000', 'max:2099'],
             'tanggal_pasang' => ['nullable', 'date'],
             'kondisi' => ['required', 'string', 'max:50'],
             'status' => ['required', 'string', 'max:50'],
             'lokasi_titik' => ['nullable', 'string', 'max:150'],
             'keterangan' => ['nullable', 'string'],
         ]);
+
+        if (filled($validated['tanggal_pasang'] ?? null)) {
+            $validated['tahun_pasang'] = (int) \Carbon\Carbon::parse($validated['tanggal_pasang'])->format('Y');
+        } elseif (empty($validated['tahun_pasang'] ?? null)) {
+            $validated['tahun_pasang'] = (int) date('Y');
+        }
 
         $device = $customer->devices()->create($validated);
 
@@ -271,13 +277,19 @@ class CustomerDeviceController extends Controller
             'spesifikasi' => ['nullable', 'string', 'max:255'],
             'jumlah' => ['required', 'numeric', 'min:0.01'],
             'satuan' => ['required', 'string', 'max:30'],
-            'tahun_pasang' => ['required', 'integer', 'min:2000', 'max:2099'],
+            'tahun_pasang' => ['nullable', 'integer', 'min:2000', 'max:2099'],
             'tanggal_pasang' => ['nullable', 'date'],
             'kondisi' => ['required', 'string', 'max:50'],
             'status' => ['required', 'string', 'max:50'],
             'lokasi_titik' => ['nullable', 'string', 'max:150'],
             'keterangan' => ['nullable', 'string'],
         ]);
+
+        if (filled($validated['tanggal_pasang'] ?? null)) {
+            $validated['tahun_pasang'] = (int) \Carbon\Carbon::parse($validated['tanggal_pasang'])->format('Y');
+        } elseif (empty($validated['tahun_pasang'] ?? null)) {
+            $validated['tahun_pasang'] = (int) date('Y');
+        }
 
         $device->update($validated);
 

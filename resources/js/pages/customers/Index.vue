@@ -422,6 +422,19 @@ const deviceForm = useForm({
     keterangan: '',
 });
 
+// Otomatis mengekstrak tahun pasang ketika tanggal pasang dipilih/diubah
+watch(
+    () => deviceForm.tanggal_pasang,
+    (newDate) => {
+        if (newDate) {
+            const yr = new Date(newDate).getFullYear();
+            if (!isNaN(yr) && yr >= 2000) {
+                deviceForm.tahun_pasang = yr;
+            }
+        }
+    },
+);
+
 function openAddDevice(customer: CustomerRow) {
     if (!canManage.value) return;
     targetCustomer.value = customer;
@@ -1775,25 +1788,27 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                             </div>
                         </div>
 
-                        <!-- Parameter Rekap Tahunan: Tahun & Tanggal Pasang -->
+                        <!-- Parameter Rekap Tahunan: Tanggal Pasang & Tahun Pasang (Otomatis) -->
                         <div class="grid grid-cols-2 gap-2">
                             <div class="grid gap-1">
-                                <label class="font-bold text-[#fb4f00]">Tahun Pasang <span class="text-destructive">*</span></label>
-                                <input
-                                    v-model="deviceForm.tahun_pasang"
-                                    type="number"
-                                    min="2000"
-                                    max="2099"
-                                    required
-                                    class="rounded-xl border border-[#fb4f00]/40 bg-background px-3 py-2 font-bold text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                                />
-                            </div>
-                            <div class="grid gap-1">
-                                <label class="font-medium text-muted-foreground">Tanggal Pasang</label>
+                                <label class="font-bold text-[#fb4f00]">Tanggal Pasang <span class="text-destructive">*</span></label>
                                 <input
                                     v-model="deviceForm.tanggal_pasang"
                                     type="date"
+                                    required
                                     class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                />
+                            </div>
+                            <div class="grid gap-1">
+                                <label class="font-medium text-muted-foreground flex items-center justify-between">
+                                    <span>Tahun Pasang</span>
+                                    <span class="text-[10px] text-emerald-600 font-semibold">(Otomatis)</span>
+                                </label>
+                                <input
+                                    :value="deviceForm.tahun_pasang"
+                                    type="number"
+                                    readonly
+                                    class="rounded-xl border border-border bg-muted/50 px-3 py-2 font-bold text-xs text-foreground cursor-not-allowed"
                                 />
                             </div>
                         </div>

@@ -65,6 +65,17 @@ class CustomerDevice extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::saving(function (CustomerDevice $device): void {
+            if (filled($device->tanggal_pasang)) {
+                $device->tahun_pasang = (int) Carbon::parse($device->tanggal_pasang)->format('Y');
+            } elseif (empty($device->tahun_pasang)) {
+                $device->tahun_pasang = (int) date('Y');
+            }
+        });
+    }
+
     /**
      * @return BelongsTo<Customer, $this>
      */

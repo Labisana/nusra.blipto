@@ -91,4 +91,22 @@ class CustomerDeviceTest extends TestCase
             'category' => 'aktif',
         ]);
     }
+
+    public function test_tahun_pasang_is_auto_derived_from_tanggal_pasang(): void
+    {
+        $customer = Customer::factory()->create();
+
+        $device = CustomerDevice::create([
+            'customer_id' => $customer->id,
+            'category' => 'aktif',
+            'jenis_perangkat' => 'ONT/ONU',
+            'jumlah' => 1,
+            'satuan' => 'Unit',
+            'tanggal_pasang' => '2025-08-20',
+            'kondisi' => 'Baik',
+            'status' => 'Terpasang',
+        ]);
+
+        $this->assertEquals(2025, $device->fresh()->tahun_pasang);
+    }
 }
