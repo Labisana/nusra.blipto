@@ -318,6 +318,29 @@ class WorkOrderService
                                 ]
                             );
                         }
+
+                        // Catat Access Point aktif jika ada
+                        if (!empty($report->network_details['tipe_ap']) || !empty($report->network_details['merk_ap'])) {
+                            $apModel = trim(($report->network_details['merk_ap'] ?? '') . ' ' . ($report->network_details['tipe_ap'] ?? ''));
+                            CustomerDevice::query()->firstOrCreate(
+                                [
+                                    'customer_id' => $wo->customer_id,
+                                    'jenis_perangkat' => 'Access Point',
+                                    'tipe_model' => $apModel,
+                                ],
+                                [
+                                    'category' => 'aktif',
+                                    'merk' => $report->network_details['merk_ap'] ?? 'Ruijie',
+                                    'jumlah' => filled($report->network_details['jumlah_ap'] ?? null) ? (int) $report->network_details['jumlah_ap'] : 1,
+                                    'satuan' => 'Unit',
+                                    'tahun_pasang' => (int) date('Y'),
+                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                    'kondisi' => 'Baik',
+                                    'status' => 'Terpasang',
+                                    'keterangan' => 'Access Point WiFi Pelanggan',
+                                ]
+                            );
+                        }
                     }
                 }
 

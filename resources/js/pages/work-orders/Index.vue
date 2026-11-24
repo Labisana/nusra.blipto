@@ -1001,7 +1001,12 @@ function statusBadge(status: string) {
                         <!-- Perangkat & Material Terpasang -->
                         <div class="space-y-3 rounded-2xl border border-border/80 bg-muted/30 p-4">
                             <div class="flex items-center justify-between">
-                                <span class="text-xs font-bold text-foreground">Perangkat & Material Terpasang</span>
+                                <div>
+                                    <span class="text-xs font-bold text-foreground">Perangkat & Material Terpasang</span>
+                                    <p class="text-[11px] text-muted-foreground mt-0.5">
+                                        Input seluruh perangkat yang dipasang. Item bertipe Serial otomatis masuk <strong>Perangkat Aktif</strong>, item Non-Serial otomatis masuk <strong>Perangkat Pasif</strong> pada rekap pelanggan.
+                                    </p>
+                                </div>
                                 <button
                                     type="button"
                                     class="inline-flex items-center gap-1 rounded-lg bg-emerald-600/10 px-2.5 py-1 text-xs font-bold text-emerald-600 hover:bg-emerald-600/20"
@@ -1022,7 +1027,7 @@ function statusBadge(status: string) {
                                         >
                                             <option value="" disabled>Pilih Barang / Material...</option>
                                             <option v-for="it in items" :key="it.id" :value="it.id">
-                                                {{ it.name }} ({{ it.type === 'serial' ? 'Serial' : 'Non-Serial' }})
+                                                {{ it.name }} ({{ it.type === 'serial' ? 'Perangkat Aktif (Serial)' : 'Perangkat Pasif' }})
                                             </option>
                                         </select>
                                     </div>
@@ -1049,11 +1054,14 @@ function statusBadge(status: string) {
 
                                 <!-- SN input if serial item -->
                                 <div v-if="items.find(i => i.id === line.item_id)?.type === 'serial'" class="pt-1">
-                                    <label class="text-[10px] font-bold text-muted-foreground">Nomor Seri (Serial Number):</label>
+                                    <div class="flex items-center justify-between">
+                                        <label class="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Nomor Seri / Serial Number (Wajib):</label>
+                                        <span class="text-[10px] text-muted-foreground">Otomatis masuk Rekap Perangkat Aktif</span>
+                                    </div>
                                     <input
                                         type="text"
                                         :value="line.serial_numbers.join(', ')"
-                                        placeholder="Ketik SN (pisahkan koma jika lebih dari 1)"
+                                        placeholder="Ketik SN (pisahkan koma jika lebih dari 1, contoh: SN-12345, SN-67890)"
                                         class="mt-1 h-8 w-full rounded-lg border border-border bg-background px-2.5 font-mono text-xs text-foreground focus:border-[#fb4f00]"
                                         @input="line.serial_numbers = ($event.target as HTMLInputElement).value.split(',').map(s => s.trim()).filter(Boolean)"
                                     />
@@ -1201,16 +1209,41 @@ function statusBadge(status: string) {
                         </div>
 
                         <!-- Perangkat & Material Terpasang Review -->
-                        <div v-if="activeWoForVerify?.latest_installation_report?.materials && activeWoForVerify.latest_installation_report.materials.length > 0" class="rounded-xl border border-border/80 p-3">
-                            <p class="text-xs font-bold text-foreground mb-2">Material / Perangkat Terpasang:</p>
-                            <ul class="space-y-1.5 text-xs">
-                                <li v-for="(m, mIdx) in activeWoForVerify.latest_installation_report.materials" :key="mIdx" class="flex items-center justify-between border-b border-border/40 pb-1">
-                                    <span>{{ m.item_name }} ({{ m.quantity }} unit)</span>
-                                    <span v-if="m.serial_numbers && m.serial_numbers.length" class="font-mono text-[11px] text-[#fb4f00]">
-                                        SN: {{ m.serial_numbers.join(', ') }}
-                                    </span>
-                                </li>
-                            </ul>
+                        <div v-if="activeWoForVerify?.latest_installation_report?.materials && activeWoForVerify.latest_installation_report.materials.length > 0" class="rounded-xl border border-border/80 p-3 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <p class="text-xs font-bold text-foreground">Perangkat & Material yang Dilaporkan:</p>
+                                <span class="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                                    Otomatis Rekap Tahunan
+                                </span>
+                            </div>
+
+                            <!-- List Active Devices (with SN) -->
+                            <div v-if="activeWoForVerify.latest_installation_report.materials.filter(m => m.serial_numbers && m.serial_numbers.length > 0).length > 0" class="space-y-1.5">
+                                <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">● Perangkat Aktif (Serial):</span>
+                                <ul class="space-y-1 text-xs">
+                                    <li v-for="(m, mIdx) in activeWoForVerify.latest_installation_report.materials.filter(m => m.serial_numbers && m.serial_numbers.length > 0)" :key="mIdx" class="flex items-center justify-between rounded-lg bg-emerald-500/5 px-2.5 py-1.5">
+                                        <span class="font-medium text-foreground">{{ m.item_name }} ({{ m.quantity }} unit)</span>
+                                        <span class="font-mono text-[11px] text-[#fb4f00] font-semibold">
+                                            SN: {{ m.serial_numbers.join(', ') }}
+                                        </span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <!-- List Passive Devices (no SN) -->
+                            <div v-if="activeWoForVerify.latest_installation_report.materials.filter(m => !m.serial_numbers || m.serial_numbers.length === 0).length > 0" class="space-y-1.5">
+                                <span class="text-[11px] font-semibold text-sky-600 dark:text-sky-400">● Perangkat Pasif (Material):</span>
+                                <ul class="space-y-1 text-xs">
+                                    <li v-for="(m, mIdx) in activeWoForVerify.latest_installation_report.materials.filter(m => !m.serial_numbers || m.serial_numbers.length === 0)" :key="mIdx" class="flex items-center justify-between rounded-lg bg-sky-500/5 px-2.5 py-1.5">
+                                        <span class="font-medium text-foreground">{{ m.item_name }}</span>
+                                        <span class="text-muted-foreground font-semibold">{{ m.quantity }} unit</span>
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <div class="rounded-lg bg-muted/60 p-2 text-[10px] text-muted-foreground">
+                                ℹ️ Persetujuan ini akan mengubah status pelanggan menjadi <strong>Aktif</strong> dan otomatis mendaftarkan item di atas ke <strong>Rekap Perangkat Pelanggan</strong> tahun berjalan.
+                            </div>
                         </div>
 
                         <!-- Bukti Foto Preview -->

@@ -218,6 +218,12 @@ class CustomerDeviceController extends Controller
     {
         abort_unless($request->user()->canManage(), 403, 'Anda tidak memiliki hak akses untuk menambah perangkat.');
 
+        abort_if(
+            $customer->status === \App\Enums\CustomerStatus::PendingInstalasi,
+            422,
+            'Input data perangkat untuk pelanggan baru wajib mengikuti alur penyelesaian Work Order instalasi oleh teknisi lapangan.',
+        );
+
         $validated = $request->validate([
             'category' => ['required', 'in:aktif,pasif'],
             'jenis_perangkat' => ['required', 'string', 'max:100'],

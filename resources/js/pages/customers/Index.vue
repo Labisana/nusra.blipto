@@ -2,6 +2,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
     Activity,
+    AlertTriangle,
     Boxes,
     ChevronDown,
     ChevronUp,
@@ -437,6 +438,12 @@ watch(
 
 function openAddDevice(customer: CustomerRow) {
     if (!canManage.value) return;
+
+    if (customer.status === 'Pending Instalasi') {
+        alert('Input data perangkat untuk pelanggan baru wajib mengikuti alur pengisian Work Order instalasi oleh tim teknis.');
+        return;
+    }
+
     targetCustomer.value = customer;
     deviceEditingId.value = null;
     deviceForm.reset();
@@ -757,14 +764,23 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                         </div>
 
                         <div class="flex items-center gap-2">
-                            <button
-                                v-if="getCustomerTab(c.id) === 'perangkat'"
-                                class="inline-flex items-center gap-1.5 rounded-xl bg-primary/10 border border-primary/20 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
-                                :disabled="!canManage"
-                                @click.stop="openAddDevice(c)"
-                            >
-                                <Plus class="size-3.5" /> Tambah Perangkat
-                            </button>
+                            <template v-if="getCustomerTab(c.id) === 'perangkat'">
+                                <Link
+                                    v-if="c.status === 'Pending Instalasi'"
+                                    :href="`/work-orders?search=${encodeURIComponent(c.nama_pelanggan || c.id)}`"
+                                    class="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 transition-colors hover:bg-amber-500/20"
+                                >
+                                    <Wrench class="size-3.5" /> Input via Work Order
+                                </Link>
+                                <button
+                                    v-else
+                                    class="inline-flex items-center gap-1.5 rounded-xl bg-primary/10 border border-primary/20 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+                                    :disabled="!canManage"
+                                    @click.stop="openAddDevice(c)"
+                                >
+                                    <Plus class="size-3.5" /> Tambah Perangkat
+                                </button>
+                            </template>
                             <button
                                 class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium transition-colors hover:border-[#fb4f00]/40 hover:text-[#fb4f00] disabled:opacity-40"
                                 :disabled="!canManage"
@@ -784,6 +800,29 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
 
                     <!-- TAB 1: PERANGKAT AKTIF & PASIF (REKAP TAHUNAN) -->
                     <div v-if="getCustomerTab(c.id) === 'perangkat'" class="space-y-4">
+                        <!-- Rule Work Order Notice for Pending Installation -->
+                        <div v-if="c.status === 'Pending Instalasi'" class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200">
+                            <div class="flex items-start gap-2.5">
+                                <AlertTriangle class="size-4 shrink-0 text-amber-600 mt-0.5" />
+                                <div class="flex-1 space-y-1">
+                                    <p class="font-bold">Aturan Input Perangkat Pelanggan Baru (Pending Instalasi)</p>
+                                    <p class="text-[11px] leading-relaxed text-muted-foreground">
+                                        Data perangkat aktif (ONT, Router, AP) dan perangkat pasif (Kabel FO, Roset, Patch Cord, UTP) wajib diinput melalui
+                                        <strong>Form Penyelesaian Work Order</strong> oleh teknisi lapangan. Setelah diverifikasi & disetujui SPV/Manager,
+                                        perangkat akan otomatis tercatat ke rekap tahunan perangkat pelanggan ini.
+                                    </p>
+                                    <div class="pt-1.5">
+                                        <Link
+                                            :href="`/work-orders?search=${encodeURIComponent(c.nama_pelanggan || c.id)}`"
+                                            class="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-amber-700"
+                                        >
+                                            <Wrench class="size-3.5" />
+                                            Buka Work Order Terkait
+                                        </Link>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                         <!-- Sub-section: Perangkat Aktif -->
                         <div class="rounded-xl border border-border/80 bg-background/80 p-4 shadow-2xs">
                             <div class="mb-3 flex items-center justify-between">
