@@ -15,6 +15,7 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             BtsBscSeeder::class,
             CustomerSeeder::class,
+            CustomerDeviceSeeder::class,
             ItemSeeder::class,
             StockTransactionSeeder::class,
             ActivityLogSeeder::class,

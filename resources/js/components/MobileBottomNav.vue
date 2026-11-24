@@ -390,6 +390,15 @@ function closeQuickActions() {
                     </Link>
                     <span class="text-border">•</span>
                     <Link
+                        href="/pelanggan/rekap-perangkat"
+                        class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
+                        @click="closeQuickActions"
+                    >
+                        <Boxes class="size-3.5 text-muted-foreground" />
+                        <span>Rekap Perangkat</span>
+                    </Link>
+                    <span class="text-border">•</span>
+                    <Link
                         href="/bts-bsc"
                         class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
                         @click="closeQuickActions"

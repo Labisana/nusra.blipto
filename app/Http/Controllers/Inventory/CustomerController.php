@@ -26,7 +26,7 @@ class CustomerController extends Controller
         $search = $request->string('q')->toString();
 
         $customers = Customer::query()
-            ->with(['btsBsc', 'latestWorkOrder'])
+            ->with(['btsBsc', 'latestWorkOrder', 'devices'])
             ->search($search)
             ->orderBy('nama_pelanggan')
             ->get();

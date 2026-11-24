@@ -165,6 +165,30 @@ class Customer extends Model
     }
 
     /**
+     * @return HasMany<CustomerDevice, $this>
+     */
+    public function devices(): HasMany
+    {
+        return $this->hasMany(CustomerDevice::class);
+    }
+
+    /**
+     * @return HasMany<CustomerDevice, $this>
+     */
+    public function activeDevices(): HasMany
+    {
+        return $this->hasMany(CustomerDevice::class)->where('category', 'aktif');
+    }
+
+    /**
+     * @return HasMany<CustomerDevice, $this>
+     */
+    public function passiveDevices(): HasMany
+    {
+        return $this->hasMany(CustomerDevice::class)->where('category', 'pasif');
+    }
+
+    /**
      * @param  Builder<$this>  $query
      * @return Builder<$this>
      */

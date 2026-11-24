@@ -62,6 +62,27 @@ class CustomerResource extends JsonResource
                 'status_label' => $this->latestWorkOrder->status->label(),
                 'badge_class' => $this->latestWorkOrder->status->badgeClass(),
             ] : null),
+            'devices' => $this->whenLoaded('devices', fn () => $this->devices->map(fn ($d) => [
+                'id' => $d->id,
+                'customer_id' => $d->customer_id,
+                'category' => $d->category,
+                'jenis_perangkat' => $d->jenis_perangkat,
+                'merk' => $d->merk,
+                'tipe_model' => $d->tipe_model,
+                'serial_number' => $d->serial_number,
+                'mac_address' => $d->mac_address,
+                'spesifikasi' => $d->spesifikasi,
+                'jumlah' => (float) $d->jumlah,
+                'satuan' => $d->satuan,
+                'tahun_pasang' => (int) $d->tahun_pasang,
+                'tanggal_pasang' => $d->tanggal_pasang?->format('Y-m-d'),
+                'kondisi' => $d->kondisi,
+                'status' => $d->status,
+                'lokasi_titik' => $d->lokasi_titik,
+                'keterangan' => $d->keterangan,
+            ])),
+            'active_devices_count' => $this->whenLoaded('devices', fn () => $this->devices->where('category', 'aktif')->count()),
+            'passive_devices_count' => $this->whenLoaded('devices', fn () => $this->devices->where('category', 'pasif')->count()),
         ];
     }
 }

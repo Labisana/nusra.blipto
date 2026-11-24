@@ -6,7 +6,9 @@ use App\Enums\CustomerStatus;
 use App\Enums\InstallationReportStatus;
 use App\Enums\WorkOrderStatus;
 use App\Models\Customer;
+use App\Models\CustomerDevice;
 use App\Models\InstallationReport;
+use App\Models\Item;
 use App\Models\SerialNumber;
 use App\Models\User;
 use App\Models\WorkOrder;
@@ -195,11 +197,16 @@ class WorkOrderService
                         'verified_at' => now(),
                     ]);
 
-                    // Mengikat Serial Number yang terpasang ke customer
+                    // Mengikat Serial Number yang terpasang ke customer dan mendaftarkan perangkat aktif/pasif pelanggan
                     if (is_array($report->materials)) {
                         foreach ($report->materials as $material) {
+                            $item = !empty($material['item_id']) ? Item::find($material['item_id']) : null;
                             $serials = $material['serial_numbers'] ?? [];
-                            if (is_array($serials) && count($serials) > 0) {
+                            $qty = (float) ($material['quantity'] ?? 1);
+                            $itemName = $material['item_name'] ?? ($item?->name ?? 'Material');
+                            $isSerial = ($item && $item->isSerial()) || (is_array($serials) && count($serials) > 0);
+
+                            if ($isSerial && is_array($serials) && count($serials) > 0) {
                                 SerialNumber::query()
                                     ->whereIn('serial_number', $serials)
                                     ->update([
@@ -207,6 +214,44 @@ class WorkOrderService
                                         'status' => 'issued',
                                         'issued_at' => now(),
                                     ]);
+
+                                foreach ($serials as $sn) {
+                                    CustomerDevice::query()->updateOrCreate(
+                                        [
+                                            'customer_id' => $wo->customer_id,
+                                            'serial_number' => $sn,
+                                        ],
+                                        [
+                                            'category' => 'aktif',
+                                            'jenis_perangkat' => $itemName,
+                                            'merk' => $item?->name ?? $itemName,
+                                            'tipe_model' => $item?->sku ?? null,
+                                            'jumlah' => 1,
+                                            'satuan' => 'Unit',
+                                            'tahun_pasang' => (int) date('Y'),
+                                            'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                            'kondisi' => 'Baik',
+                                            'status' => 'Terpasang',
+                                            'keterangan' => "Pemasangan instalasi via WO {$wo->wo_number}",
+                                        ]
+                                    );
+                                }
+                            } else {
+                                // Material pasif (Drop Core FO, Patch Cord, Roset, UTP, etc.)
+                                CustomerDevice::query()->create([
+                                    'customer_id' => $wo->customer_id,
+                                    'category' => 'pasif',
+                                    'jenis_perangkat' => $itemName,
+                                    'tipe_model' => $item?->sku ?? null,
+                                    'spesifikasi' => $item?->unit ?? null,
+                                    'jumlah' => $qty > 0 ? $qty : 1,
+                                    'satuan' => $item?->unit ?? 'Pcs',
+                                    'tahun_pasang' => (int) date('Y'),
+                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                    'kondisi' => 'Baik',
+                                    'status' => 'Terpasang',
+                                    'keterangan' => "Material terpasang via WO {$wo->wo_number}",
+                                ]);
                             }
                         }
                     }
@@ -228,6 +273,50 @@ class WorkOrderService
 
                         if (count($networkUpdate) > 0) {
                             $wo->customer->update($networkUpdate);
+                        }
+
+                        // Catat ONT/ONU aktif jika ada
+                        if (!empty($report->network_details['onu_ont'])) {
+                            CustomerDevice::query()->firstOrCreate(
+                                [
+                                    'customer_id' => $wo->customer_id,
+                                    'jenis_perangkat' => 'ONT/ONU',
+                                    'tipe_model' => $report->network_details['onu_ont'],
+                                ],
+                                [
+                                    'category' => 'aktif',
+                                    'merk' => 'ZTE / Huawei',
+                                    'jumlah' => 1,
+                                    'satuan' => 'Unit',
+                                    'tahun_pasang' => (int) date('Y'),
+                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                    'kondisi' => 'Baik',
+                                    'status' => 'Terpasang',
+                                    'keterangan' => 'Terpasang di lokasi pelanggan (PON: ' . ($report->network_details['pon_port'] ?? '-') . ')',
+                                ]
+                            );
+                        }
+
+                        // Catat Router aktif jika ada
+                        if (!empty($report->network_details['jenis_router'])) {
+                            CustomerDevice::query()->firstOrCreate(
+                                [
+                                    'customer_id' => $wo->customer_id,
+                                    'jenis_perangkat' => 'Router',
+                                    'tipe_model' => $report->network_details['jenis_router'],
+                                ],
+                                [
+                                    'category' => 'aktif',
+                                    'merk' => 'Mikrotik',
+                                    'jumlah' => 1,
+                                    'satuan' => 'Unit',
+                                    'tahun_pasang' => (int) date('Y'),
+                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                    'kondisi' => 'Baik',
+                                    'status' => 'Terpasang',
+                                    'keterangan' => 'Router Gateway / Main Link',
+                                ]
+                            );
                         }
                     }
                 }

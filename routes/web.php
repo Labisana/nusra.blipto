@@ -4,6 +4,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Inventory\BtsBscController;
 use App\Http\Controllers\Inventory\CustomerController;
+use App\Http\Controllers\Inventory\CustomerDeviceController;
 use App\Http\Controllers\Inventory\IncomingTransactionController;
 use App\Http\Controllers\Inventory\ItemController;
 use App\Http\Controllers\Inventory\OutgoingTransactionController;
@@ -65,6 +66,13 @@ Route::middleware(['auth'])->group(function () {
     Route::get('laporan/export', [ReportController::class, 'export'])
         ->middleware('can:view-reports')
         ->name('inventory.reports.export');
+
+    // Rekap Tahunan Perangkat Pelanggan (Aktif & Pasif)
+    Route::get('pelanggan/rekap-perangkat', [CustomerDeviceController::class, 'rekap'])->name('customers.devices.rekap');
+    Route::get('pelanggan/rekap-perangkat/export', [CustomerDeviceController::class, 'export'])->name('customers.devices.export');
+    Route::post('pelanggan/{customer}/perangkat', [CustomerDeviceController::class, 'store'])->name('customers.devices.store');
+    Route::put('pelanggan/{customer}/perangkat/{device}', [CustomerDeviceController::class, 'update'])->name('customers.devices.update');
+    Route::delete('pelanggan/{customer}/perangkat/{device}', [CustomerDeviceController::class, 'destroy'])->name('customers.devices.destroy');
 
     // Data master
     Route::resource('pelanggan', CustomerController::class)

@@ -93,6 +93,18 @@ const mainNavItems = computed<NavItem[]>(() => {
         title: 'Pelanggan',
         href: '/pelanggan',
         icon: Users,
+        items: [
+            {
+                title: 'Data Pelanggan',
+                href: '/pelanggan',
+                icon: Users,
+            },
+            {
+                title: 'Rekap Perangkat',
+                href: '/pelanggan/rekap-perangkat',
+                icon: Boxes,
+            },
+        ],
     });
 
     items.push({
