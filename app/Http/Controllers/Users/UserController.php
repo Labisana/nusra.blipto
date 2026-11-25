@@ -41,6 +41,7 @@ class UserController extends Controller
         $user = User::query()->create([
             'name' => $data['name'],
             'email' => $data['email'],
+            'phone' => $data['phone'] ?? null,
             'role' => $data['role'],
             'password' => $data['password'],
         ]);
@@ -77,6 +78,7 @@ class UserController extends Controller
         $user->fill([
             'name' => $data['name'],
             'email' => $data['email'],
+            'phone' => $data['phone'] ?? null,
             'role' => $data['role'],
         ]);
 

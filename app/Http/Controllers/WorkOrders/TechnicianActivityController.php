@@ -100,6 +100,7 @@ class TechnicianActivityController extends Controller
                     'email' => $wo->assignedTechnician->email,
                 ] : null,
                 'team_technicians' => $wo->team_technicians,
+                'warehouse_outgoing_items' => $wo->warehouse_outgoing_items,
                 'latest_installation_report' => $wo->latestInstallationReport ? [
                     'id' => $wo->latestInstallationReport->id,
                     'actual_finished_at' => $wo->latestInstallationReport->actual_finished_at,

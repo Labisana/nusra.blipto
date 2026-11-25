@@ -16,8 +16,8 @@ import PasskeyVerify from '@/components/PasskeyVerify.vue';
 
 defineOptions({
     layout: {
-        title: 'Log in to your account',
-        description: 'Enter your email and password below to log in',
+        title: 'Masuk ke Akun Anda',
+        description: 'Masukkan email, nama, atau no. HP dan password untuk masuk',
     },
 });
 
@@ -27,6 +27,7 @@ type DemoAccount = {
     description: string;
     name: string;
     email: string;
+    phone?: string;
     password: string;
 };
 
@@ -65,17 +66,17 @@ function useDemoAccount(account: DemoAccount) {
     >
         <div class="grid gap-6">
             <div class="grid gap-2">
-                <Label for="email">Email address</Label>
+                <Label for="email">Email / Nama Pengguna / No. HP</Label>
                 <Input
                     id="email"
                     v-model="email"
-                    type="email"
+                    type="text"
                     name="email"
                     required
                     v-focus
                     :tabindex="1"
-                    autocomplete="email"
-                    placeholder="email@example.com"
+                    autocomplete="username"
+                    placeholder="Masukkan email, nama, atau no. HP"
                 />
                 <InputError :message="errors.email" />
             </div>
@@ -172,10 +173,11 @@ function useDemoAccount(account: DemoAccount) {
                             >{{ account.description }}</span
                         >
                     </div>
-                    <span
-                        class="mt-1 block truncate font-mono text-xs font-medium text-foreground"
-                        >{{ account.email }}</span
-                    >
+                    <div class="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-foreground">
+                        <span class="font-bold">{{ account.name }}</span>
+                        <span class="text-muted-foreground font-mono text-[11px]">{{ account.email }}</span>
+                        <span v-if="account.phone" class="text-muted-foreground font-mono text-[11px]">/ HP: {{ account.phone }}</span>
+                    </div>
                 </div>
                 <div
                     class="flex shrink-0 items-center gap-1 rounded-md bg-[#fb4f00]/10 px-2 py-1 text-xs font-semibold text-[#fb4f00] transition-colors group-hover:bg-[#fb4f00] group-hover:text-white"

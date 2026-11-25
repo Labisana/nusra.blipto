@@ -20,7 +20,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 
 const page = usePage();
-const { canViewReports, canManage, canApprove, canViewActivityLogs, isSpv } = useRole();
+const { canViewReports, canManage, canApprove, canViewActivityLogs, isSpv, isTeknisi } = useRole();
 const showQuickActions = ref(false);
 
 const currentUrl = computed(() => page.url);
@@ -389,15 +389,17 @@ function closeQuickActions() {
                         <Users class="size-3.5 text-muted-foreground" />
                         <span>Pelanggan</span>
                     </Link>
-                    <span class="text-border">•</span>
-                    <Link
-                        href="/pelanggan/rekap-perangkat"
-                        class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
-                        @click="closeQuickActions"
-                    >
-                        <Boxes class="size-3.5 text-muted-foreground" />
-                        <span>Rekap Perangkat</span>
-                    </Link>
+                    <template v-if="!isTeknisi">
+                        <span class="text-border">•</span>
+                        <Link
+                            href="/pelanggan/rekap-perangkat"
+                            class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
+                            @click="closeQuickActions"
+                        >
+                            <Boxes class="size-3.5 text-muted-foreground" />
+                            <span>Rekap Perangkat</span>
+                        </Link>
+                    </template>
                     <span class="text-border">•</span>
                     <Link
                         href="/bts-bsc"

@@ -22,6 +22,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property int $id
  * @property string $name
  * @property string $email
+ * @property string|null $phone
  * @property Role $role
  * @property Carbon|null $email_verified_at
  * @property string $password
@@ -33,7 +34,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $updated_at
  * @property-read Collection<int, StockTransaction> $stockTransactions
  */
-#[Fillable(['name', 'email', 'password', 'role'])]
+#[Fillable(['name', 'email', 'phone', 'password', 'role'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
@@ -126,7 +127,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             filled($term),
             fn (Builder $query): Builder => $query->where(function (Builder $query) use ($term): void {
                 $query->where('name', 'like', "%{$term}%")
-                    ->orWhere('email', 'like', "%{$term}%");
+                    ->orWhere('email', 'like', "%{$term}%")
+                    ->orWhere('phone', 'like', "%{$term}%");
             }),
         );
     }

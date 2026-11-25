@@ -5,8 +5,10 @@ namespace App\Providers;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Enums\Role;
+use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -30,9 +32,43 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->configureAuthentication();
         $this->configureActions();
         $this->configureViews();
         $this->configureRateLimiting();
+    }
+
+    /**
+     * Mengizinkan login menggunakan Email, Nama Pengguna, atau Nomor HP.
+     */
+    private function configureAuthentication(): void
+    {
+        Fortify::authenticateUsing(function (Request $request): ?User {
+            $login = trim((string) $request->input(Fortify::username()));
+            if ($login === '') {
+                return null;
+            }
+
+            $lowerLogin = Str::lower($login);
+            $cleanPhone = preg_replace('/[^0-9+]/', '', $login);
+
+            $user = User::query()
+                ->where(function ($query) use ($login, $lowerLogin, $cleanPhone) {
+                    $query->whereRaw('LOWER(email) = ?', [$lowerLogin])
+                        ->orWhereRaw('LOWER(name) = ?', [$lowerLogin])
+                        ->when($cleanPhone, function ($sub) use ($login, $cleanPhone) {
+                            $sub->orWhere('phone', $login)
+                                ->orWhere('phone', $cleanPhone);
+                        });
+                })
+                ->first();
+
+            if ($user && Hash::check($request->password, $user->password)) {
+                return $user;
+            }
+
+            return null;
+        });
     }
 
     /**
@@ -96,6 +132,7 @@ class FortifyServiceProvider extends ServiceProvider
                 'description' => 'Akses penuh',
                 'name' => 'Supervisor Gudang',
                 'email' => 'spv@nusra.test',
+                'phone' => '081234567802',
                 'password' => 'password',
             ],
             [
@@ -104,6 +141,7 @@ class FortifyServiceProvider extends ServiceProvider
                 'description' => 'Kelola data & transaksi',
                 'name' => 'Admin Gudang',
                 'email' => 'admin@nusra.test',
+                'phone' => '081234567803',
                 'password' => 'password',
             ],
             [
@@ -112,6 +150,7 @@ class FortifyServiceProvider extends ServiceProvider
                 'description' => 'Input transaksi',
                 'name' => 'Teknisi Lapangan',
                 'email' => 'teknisi@nusra.test',
+                'phone' => '081234567804',
                 'password' => 'password',
             ],
         ];

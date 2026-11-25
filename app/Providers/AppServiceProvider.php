@@ -61,5 +61,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-activity-logs', fn (User $user): bool => $user->canViewActivityLogs());
 
         Gate::define('view-spv-recap', fn (User $user): bool => $user->isSpv());
+
+        Gate::define('view-device-recap', fn (User $user): bool => ! $user->isTeknisi());
     }
 }

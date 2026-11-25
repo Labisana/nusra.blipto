@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Enums\TransactionDirection;
 use App\Enums\WorkOrderStatus;
+use App\Models\StockTransaction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -49,16 +51,18 @@ class WorkOrder extends Model
     /**
      * @return array<string, string>
      */
-    protected function casts(): array
-    {
-        return [
-            'status' => WorkOrderStatus::class,
-            'scheduled_at' => 'datetime',
-            'started_at' => 'datetime',
-            'completed_at' => 'datetime',
-            'team_technician_ids' => 'array',
-        ];
-    }
+    protected $casts = [
+        'status' => WorkOrderStatus::class,
+        'scheduled_at' => 'datetime',
+        'started_at' => 'datetime',
+        'completed_at' => 'datetime',
+        'team_technician_ids' => 'array',
+    ];
+
+    protected $appends = [
+        'team_technicians',
+        'warehouse_outgoing_items',
+    ];
 
     public function customer(): BelongsTo
     {
@@ -115,8 +119,6 @@ class WorkOrder extends Model
         return $query->where('status', WorkOrderStatus::Completed);
     }
 
-    protected $appends = ['team_technicians'];
-
     public function scopeForTechnician(Builder $query, int $technicianId): Builder
     {
         return $query->where(function (Builder $q) use ($technicianId) {
@@ -135,6 +137,59 @@ class WorkOrder extends Model
             ->whereIn('id', $this->team_technician_ids)
             ->get(['id', 'name', 'email'])
             ->toArray();
+    }
+
+    /**
+     * Data perangkat & material yang dikeluarkan dari Gudang untuk WO ini atau pelanggan ini.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getWarehouseOutgoingItemsAttribute(): array
+    {
+        $woTransactions = $this->relationLoaded('stockTransactions')
+            ? $this->stockTransactions
+            : $this->stockTransactions()->with(['items.item', 'items.serialNumbers'])->get();
+
+        $customerTransactions = collect();
+        if ($this->customer_id) {
+            $customerTransactions = StockTransaction::query()
+                ->where('customer_id', $this->customer_id)
+                ->where('direction', TransactionDirection::Out)
+                ->with(['items.item', 'items.serialNumbers'])
+                ->get();
+        }
+
+        $allTransactions = $woTransactions->concat($customerTransactions)->unique('id');
+
+        $itemsList = [];
+        foreach ($allTransactions as $tx) {
+            if ($tx->direction !== TransactionDirection::Out && ($tx->direction->value ?? '') !== 'out') {
+                continue;
+            }
+
+            foreach ($tx->items as $txItem) {
+                $item = $txItem->item;
+                if (! $item) {
+                    continue;
+                }
+
+                $serials = $txItem->relationLoaded('serialNumbers') && $txItem->serialNumbers->isNotEmpty()
+                    ? $txItem->serialNumbers->pluck('serial_number')->all()
+                    : ($txItem->serials_json ?? []);
+
+                $itemsList[] = [
+                    'transaction_id' => $tx->id,
+                    'reference' => $tx->reference,
+                    'item_id' => $item->id,
+                    'item_name' => $item->name,
+                    'item_type' => $item->type->value ?? ($item->isSerial() ? 'serial' : 'non_serial'),
+                    'quantity' => (float) $txItem->quantity,
+                    'serial_numbers' => $serials,
+                ];
+            }
+        }
+
+        return $itemsList;
     }
 
     /**

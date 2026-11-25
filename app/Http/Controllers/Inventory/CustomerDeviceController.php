@@ -20,6 +20,8 @@ class CustomerDeviceController extends Controller
      */
     public function rekap(Request $request): Response
     {
+        abort_if($request->user()->isTeknisi(), 403, 'Akses menu rekap perangkat tidak diizinkan untuk teknisi.');
+
         $year = $request->input('year', date('Y'));
         $category = $request->input('category', 'semua');
         $status = $request->input('status', 'semua');
@@ -128,6 +130,8 @@ class CustomerDeviceController extends Controller
      */
     public function export(Request $request): StreamedResponse
     {
+        abort_if($request->user()->isTeknisi(), 403, 'Akses menu rekap perangkat tidak diizinkan untuk teknisi.');
+
         $year = $request->input('year', date('Y'));
         $category = $request->input('category', 'semua');
         $cabang = $request->input('cabang', 'semua');

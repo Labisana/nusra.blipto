@@ -98,6 +98,16 @@ type InstallationReport = {
     verified_at: string | null;
 };
 
+type WarehouseItem = {
+    transaction_id: number;
+    reference: string;
+    item_id: number;
+    item_name: string;
+    item_type: 'serial' | 'non_serial';
+    quantity: number;
+    serial_numbers: string[];
+};
+
 type WorkOrderRow = {
     id: number;
     wo_number: string;
@@ -116,6 +126,7 @@ type WorkOrderRow = {
     creator?: { id: number; name: string };
     latest_installation_report?: InstallationReport | null;
     stock_transactions?: any[];
+    warehouse_outgoing_items?: WarehouseItem[];
 };
 
 const props = defineProps<{
@@ -249,6 +260,94 @@ const reportForm = useForm({
     },
 });
 
+const warehouseOutgoingItems = computed<WarehouseItem[]>(() => {
+    return activeWoForReport.value?.warehouse_outgoing_items ?? [];
+});
+
+const warehouseRouters = computed(() => {
+    return warehouseOutgoingItems.value.filter(i =>
+        /router|mikrotik|rb\d|tenda|cisco|totolink/i.test(i.item_name) ||
+        !/onu|ont|modem|gpon|kabel|dropcore|fiber|patchcord|sfp|radio|litebeam|powerbeam/i.test(i.item_name)
+    );
+});
+
+const warehouseOnus = computed(() => {
+    return warehouseOutgoingItems.value.filter(i =>
+        /onu|ont|modem|gpon|epon|zte|huawei|fiberhome/i.test(i.item_name)
+    );
+});
+
+const warehouseRadios = computed(() => {
+    return warehouseOutgoingItems.value.filter(i =>
+        /radio|ubiquiti|ubnt|litebeam|powerbeam|groove|basebox|airmax|mimosa/i.test(i.item_name)
+    );
+});
+
+function autoAddMaterialIfMissing(wItem: WarehouseItem) {
+    const exists = reportForm.materials.some(m => m.item_id === wItem.item_id || m.item_name === wItem.item_name);
+    if (!exists) {
+        if (reportForm.materials.length === 1 && !reportForm.materials[0].item_id) {
+            reportForm.materials[0] = {
+                item_id: wItem.item_id,
+                item_name: wItem.item_name,
+                quantity: wItem.quantity || 1,
+                serial_numbers: wItem.serial_numbers ? [...wItem.serial_numbers] : [],
+            };
+        } else {
+            reportForm.materials.push({
+                item_id: wItem.item_id,
+                item_name: wItem.item_name,
+                quantity: wItem.quantity || 1,
+                serial_numbers: wItem.serial_numbers ? [...wItem.serial_numbers] : [],
+            });
+        }
+    } else {
+        const line = reportForm.materials.find(m => m.item_id === wItem.item_id || m.item_name === wItem.item_name);
+        if (line && (!line.serial_numbers || line.serial_numbers.length === 0) && wItem.serial_numbers?.length) {
+            line.serial_numbers = [...wItem.serial_numbers];
+        }
+    }
+}
+
+function selectRouterFromWarehouse(item: WarehouseItem) {
+    reportForm.network_details.jenis_router = item.item_name;
+    autoAddMaterialIfMissing(item);
+}
+
+function selectOnuFromWarehouse(item: WarehouseItem) {
+    reportForm.network_details.onu_ont = item.item_name;
+    autoAddMaterialIfMissing(item);
+}
+
+function selectRadioFromWarehouse(item: WarehouseItem) {
+    reportForm.network_details.radio_station = item.item_name;
+    autoAddMaterialIfMissing(item);
+}
+
+function autoSyncAllWarehouseItems() {
+    const outgoing = warehouseOutgoingItems.value;
+    if (!outgoing || outgoing.length === 0) return;
+
+    const routerCandidate = outgoing.find(i => /router|mikrotik|rb\d|tenda|cisco|totolink/i.test(i.item_name));
+    if (routerCandidate) {
+        reportForm.network_details.jenis_router = routerCandidate.item_name;
+    }
+
+    const onuCandidate = outgoing.find(i => /onu|ont|modem|gpon|epon|zte|huawei|fiberhome/i.test(i.item_name));
+    if (onuCandidate) {
+        reportForm.network_details.onu_ont = onuCandidate.item_name;
+    }
+
+    const radioCandidate = outgoing.find(i => /radio|ubiquiti|ubnt|litebeam|powerbeam|groove|basebox|airmax/i.test(i.item_name));
+    if (radioCandidate) {
+        reportForm.network_details.radio_station = radioCandidate.item_name;
+    }
+
+    for (const w of outgoing) {
+        autoAddMaterialIfMissing(w);
+    }
+}
+
 function openReportModal(wo: WorkOrderRow) {
     activeWoForReport.value = wo;
     const existing = wo.latest_installation_report;
@@ -269,6 +368,31 @@ function openReportModal(wo: WorkOrderRow) {
         radio_station: net?.radio_station ?? '',
         ap_sektor: net?.ap_sektor ?? '',
     };
+
+    // Jika belum pernah lapor dan ada barang keluar yang dibawa teknisi dari Gudang, pre-populate
+    if (!existing && wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0) {
+        const outgoing = wo.warehouse_outgoing_items;
+        const routerCandidate = outgoing.find(i => /router|mikrotik|rb\d|tenda|cisco|totolink/i.test(i.item_name));
+        if (routerCandidate) {
+            reportForm.network_details.jenis_router = routerCandidate.item_name;
+        }
+        const onuCandidate = outgoing.find(i => /onu|ont|modem|gpon|epon|zte|huawei|fiberhome/i.test(i.item_name));
+        if (onuCandidate) {
+            reportForm.network_details.onu_ont = onuCandidate.item_name;
+        }
+        const radioCandidate = outgoing.find(i => /radio|ubiquiti|ubnt|litebeam|powerbeam|groove|basebox|airmax/i.test(i.item_name));
+        if (radioCandidate) {
+            reportForm.network_details.radio_station = radioCandidate.item_name;
+        }
+
+        reportForm.materials = outgoing.map(w => ({
+            item_id: w.item_id,
+            item_name: w.item_name,
+            quantity: w.quantity || 1,
+            serial_numbers: w.serial_numbers ? [...w.serial_numbers] : [],
+        }));
+    }
+
     showReportModal.value = true;
 }
 
@@ -948,8 +1072,37 @@ function statusBadge(status: string) {
                                 </span>
                             </div>
                             <p class="text-[11px] text-muted-foreground">
-                                Data teknis berikut diisi oleh Teknisi saat instalasi dan akan disinkronkan langsung ke data master pelanggan setelah diverifikasi SPV/Manager.
+                                Data teknis berikut diisi oleh Teknisi saat instalasi dan disinkronkan dengan data perangkat yang dikeluarkan dari Gudang serta master pelanggan.
                             </p>
+
+                            <!-- Kotak Deteksi Barang Gudang yang Dibawa Teknisi -->
+                            <div v-if="warehouseOutgoingItems.length > 0" class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs">
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center gap-1.5 font-bold text-emerald-800 dark:text-emerald-300">
+                                        <Package class="size-4" />
+                                        <span>Perangkat dari Gudang ({{ warehouseOutgoingItems.length }} Item Terdeteksi)</span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-2xs hover:bg-emerald-500 active:scale-95 transition-all"
+                                        @click="autoSyncAllWarehouseItems"
+                                    >
+                                        ⚡ Sinkronkan Semua ke Form
+                                    </button>
+                                </div>
+                                <div class="mt-2 flex flex-wrap gap-1.5">
+                                    <span
+                                        v-for="(wItem, wIdx) in warehouseOutgoingItems"
+                                        :key="wIdx"
+                                        class="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-0.5 text-[11px]"
+                                    >
+                                        <span class="font-bold text-foreground">{{ wItem.item_name }}</span>
+                                        <span v-if="wItem.serial_numbers.length" class="text-muted-foreground font-mono text-[10px]">
+                                            (SN: {{ wItem.serial_numbers.join(', ') }})
+                                        </span>
+                                    </span>
+                                </div>
+                            </div>
 
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 pt-1">
                                 <div class="grid gap-1">
@@ -965,24 +1118,64 @@ function statusBadge(status: string) {
                                     </select>
                                 </div>
                                 <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">Jenis Router</label>
+                                    <div class="flex items-center justify-between">
+                                        <label class="text-xs font-medium text-foreground">Jenis Router</label>
+                                        <span v-if="warehouseRouters.length > 0" class="text-[10px] text-emerald-600 font-semibold">Bawaan Gudang:</span>
+                                    </div>
                                     <input
                                         v-model="reportForm.network_details.jenis_router"
                                         type="text"
+                                        list="warehouse-routers-list"
                                         placeholder="Contoh: Mikrotik RB750Gr3 / ZTE"
                                         class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
                                     />
+                                    <datalist id="warehouse-routers-list">
+                                        <option v-for="r in warehouseRouters" :key="r.item_id" :value="r.item_name" />
+                                    </datalist>
+                                    <div v-if="warehouseRouters.length > 0" class="flex flex-wrap gap-1 pt-0.5">
+                                        <button
+                                            v-for="r in warehouseRouters"
+                                            :key="r.item_id"
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300 border border-blue-500/20 hover:bg-blue-500/20"
+                                            @click="selectRouterFromWarehouse(r)"
+                                            :title="r.serial_numbers.length ? 'SN: ' + r.serial_numbers.join(', ') : 'Gunakan Router ini'"
+                                        >
+                                            <Package class="size-2.5" />
+                                            <span>{{ r.item_name }}</span>
+                                        </button>
+                                    </div>
                                 </div>
                                 <!-- KHUSUS LASTMILE FO: Tampilkan ONU/ONT, ODP, PON Port (Radio Station & AP Sektor Dihilangkan) -->
                                 <template v-if="activeWoForReport?.customer?.lastmile?.toUpperCase() === 'FO' || (!activeWoForReport?.customer?.lastmile)">
                                     <div class="grid gap-1">
-                                        <label class="text-xs font-medium text-foreground">ONU / ONT</label>
+                                        <div class="flex items-center justify-between">
+                                            <label class="text-xs font-medium text-foreground">ONU / ONT</label>
+                                            <span v-if="warehouseOnus.length > 0" class="text-[10px] text-emerald-600 font-semibold">Bawaan Gudang:</span>
+                                        </div>
                                         <input
                                             v-model="reportForm.network_details.onu_ont"
                                             type="text"
+                                            list="warehouse-onus-list"
                                             placeholder="Contoh: ZTE F609 / Huawei HG8245"
                                             class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
                                         />
+                                        <datalist id="warehouse-onus-list">
+                                            <option v-for="o in warehouseOnus" :key="o.item_id" :value="o.item_name" />
+                                        </datalist>
+                                        <div v-if="warehouseOnus.length > 0" class="flex flex-wrap gap-1 pt-0.5">
+                                            <button
+                                                v-for="o in warehouseOnus"
+                                                :key="o.item_id"
+                                                type="button"
+                                                class="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 hover:bg-emerald-500/20"
+                                                @click="selectOnuFromWarehouse(o)"
+                                                :title="o.serial_numbers.length ? 'SN: ' + o.serial_numbers.join(', ') : 'Gunakan ONT ini'"
+                                            >
+                                                <Package class="size-2.5" />
+                                                <span>{{ o.item_name }}</span>
+                                            </button>
+                                        </div>
                                     </div>
                                     <div class="grid gap-1">
                                         <label class="text-xs font-medium text-foreground">ODP</label>
@@ -1007,13 +1200,33 @@ function statusBadge(status: string) {
                                 <!-- KHUSUS LASTMILE WIRELESS: Tampilkan Radio Station & AP Sektor (ONU/ONT, ODP, PON Port Dihilangkan) -->
                                 <template v-if="activeWoForReport?.customer?.lastmile?.toUpperCase() === 'WIRELESS'">
                                     <div class="grid gap-1">
-                                        <label class="text-xs font-medium text-foreground">Radio Station</label>
+                                        <div class="flex items-center justify-between">
+                                            <label class="text-xs font-medium text-foreground">Radio Station</label>
+                                            <span v-if="warehouseRadios.length > 0" class="text-[10px] text-amber-600 font-semibold">Bawaan Gudang:</span>
+                                        </div>
                                         <input
                                             v-model="reportForm.network_details.radio_station"
                                             type="text"
+                                            list="warehouse-radios-list"
                                             placeholder="Contoh: LHG 5 / PowerBeam"
                                             class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
                                         />
+                                        <datalist id="warehouse-radios-list">
+                                            <option v-for="rad in warehouseRadios" :key="rad.item_id" :value="rad.item_name" />
+                                        </datalist>
+                                        <div v-if="warehouseRadios.length > 0" class="flex flex-wrap gap-1 pt-0.5">
+                                            <button
+                                                v-for="rad in warehouseRadios"
+                                                :key="rad.item_id"
+                                                type="button"
+                                                class="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300 border border-amber-500/20 hover:bg-amber-500/20"
+                                                @click="selectRadioFromWarehouse(rad)"
+                                                :title="rad.serial_numbers.length ? 'SN: ' + rad.serial_numbers.join(', ') : 'Gunakan Radio ini'"
+                                            >
+                                                <Radio class="size-2.5" />
+                                                <span>{{ rad.item_name }}</span>
+                                            </button>
+                                        </div>
                                     </div>
                                     <div class="grid gap-1">
                                         <label class="text-xs font-medium text-foreground">AP Sektor</label>

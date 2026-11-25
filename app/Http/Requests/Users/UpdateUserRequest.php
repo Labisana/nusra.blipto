@@ -34,6 +34,12 @@ class UpdateUserRequest extends FormRequest
                 'max:255',
                 Rule::unique('users', 'email')->ignore($user instanceof User ? $user->id : null),
             ],
+            'phone' => [
+                'nullable',
+                'string',
+                'max:30',
+                Rule::unique('users', 'phone')->ignore($user instanceof User ? $user->id : null),
+            ],
             'role' => ['required', Rule::enum(Role::class)],
             'password' => ['nullable', 'string', Password::defaults()],
         ];

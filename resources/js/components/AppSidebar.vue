@@ -34,7 +34,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 import type { NavItem } from '@/types';
 
-const { canViewReports, canManage, canManageUsers, canApprove, canViewActivityLogs, isSpv } = useRole();
+const { canViewReports, canManage, canManageUsers, canApprove, canViewActivityLogs, isSpv, isTeknisi } = useRole();
 const { isMobile, setOpenMobile } = useSidebar();
 const page = usePage();
 
@@ -90,22 +90,27 @@ const mainNavItems = computed<NavItem[]>(() => {
         items: gudangSubItems,
     });
 
+    const pelangganSubItems = [
+        {
+            title: 'Data Pelanggan',
+            href: '/pelanggan',
+            icon: Users,
+        },
+    ];
+
+    if (!isTeknisi.value) {
+        pelangganSubItems.push({
+            title: 'Rekap Perangkat',
+            href: '/pelanggan/rekap-perangkat',
+            icon: Boxes,
+        });
+    }
+
     items.push({
         title: 'Pelanggan',
         href: '/pelanggan',
         icon: Users,
-        items: [
-            {
-                title: 'Data Pelanggan',
-                href: '/pelanggan',
-                icon: Users,
-            },
-            {
-                title: 'Rekap Perangkat',
-                href: '/pelanggan/rekap-perangkat',
-                icon: Boxes,
-            },
-        ],
+        items: pelangganSubItems,
     });
 
     items.push({

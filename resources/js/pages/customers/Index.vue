@@ -150,7 +150,7 @@ const props = defineProps<{
     options: { statuses: string[]; types: string[] };
 }>();
 
-const { roleLabel, canManage } = useRole();
+const { roleLabel, canManage, isTeknisi } = useRole();
 const expanded = ref<number | null>(null);
 const showForm = ref(false);
 const editingId = ref<number | null>(null);
@@ -625,6 +625,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
                 <Link
+                    v-if="!isTeknisi"
                     href="/pelanggan/rekap-perangkat"
                     class="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground shadow-2xs transition-all hover:bg-muted active:scale-95"
                 >

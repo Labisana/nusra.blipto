@@ -68,9 +68,11 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('can:view-reports')
         ->name('inventory.reports.export');
 
-    // Rekap Tahunan Perangkat Pelanggan (Aktif & Pasif)
-    Route::get('pelanggan/rekap-perangkat', [CustomerDeviceController::class, 'rekap'])->name('customers.devices.rekap');
-    Route::get('pelanggan/rekap-perangkat/export', [CustomerDeviceController::class, 'export'])->name('customers.devices.export');
+    // Rekap Tahunan Perangkat Pelanggan (Aktif & Pasif - Dikecualikan untuk Teknisi)
+    Route::middleware('can:view-device-recap')->group(function () {
+        Route::get('pelanggan/rekap-perangkat', [CustomerDeviceController::class, 'rekap'])->name('customers.devices.rekap');
+        Route::get('pelanggan/rekap-perangkat/export', [CustomerDeviceController::class, 'export'])->name('customers.devices.export');
+    });
     Route::post('pelanggan/{customer}/perangkat', [CustomerDeviceController::class, 'store'])->name('customers.devices.store');
     Route::put('pelanggan/{customer}/perangkat/{device}', [CustomerDeviceController::class, 'update'])->name('customers.devices.update');
     Route::delete('pelanggan/{customer}/perangkat/{device}', [CustomerDeviceController::class, 'destroy'])->name('customers.devices.destroy');
