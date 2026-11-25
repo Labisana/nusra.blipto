@@ -4,6 +4,7 @@ import {
     ArrowDownToLine,
     ArrowUpFromLine,
     Boxes,
+    CalendarCheck2,
     ClipboardList,
     FileSpreadsheet,
     LayoutGrid,
@@ -19,7 +20,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 
 const page = usePage();
-const { canViewReports, canManage, canApprove, canViewActivityLogs } = useRole();
+const { canViewReports, canManage, canApprove, canViewActivityLogs, isSpv } = useRole();
 const showQuickActions = ref(false);
 
 const currentUrl = computed(() => page.url);
@@ -415,6 +416,17 @@ function closeQuickActions() {
                         >
                             <ScrollText class="size-3.5 text-muted-foreground" />
                             <span>Log</span>
+                        </Link>
+                    </template>
+                    <template v-if="isSpv">
+                        <span class="text-border">•</span>
+                        <Link
+                            href="/work-orders/rekap-kegiatan"
+                            class="flex items-center gap-1.5 py-1 font-medium text-purple-600 dark:text-purple-400 hover:text-foreground active:scale-95"
+                            @click="closeQuickActions"
+                        >
+                            <CalendarCheck2 class="size-3.5" />
+                            <span>Rekap Kegiatan (SPV)</span>
                         </Link>
                     </template>
                 </div>

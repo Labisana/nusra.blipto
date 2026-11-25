@@ -10,6 +10,8 @@ use Tests\TestCase;
 
 class ActivityLogTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_spv_and_manager_can_access_activity_logs(): void
     {
         $spv = User::factory()->create(['role' => Role::Spv]);

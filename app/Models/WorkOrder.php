@@ -37,6 +37,7 @@ class WorkOrder extends Model
         'wo_number',
         'customer_id',
         'assigned_technician_id',
+        'team_technician_ids',
         'scheduled_at',
         'started_at',
         'completed_at',
@@ -55,6 +56,7 @@ class WorkOrder extends Model
             'scheduled_at' => 'datetime',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'team_technician_ids' => 'array',
         ];
     }
 
@@ -113,9 +115,26 @@ class WorkOrder extends Model
         return $query->where('status', WorkOrderStatus::Completed);
     }
 
+    protected $appends = ['team_technicians'];
+
     public function scopeForTechnician(Builder $query, int $technicianId): Builder
     {
-        return $query->where('assigned_technician_id', $technicianId);
+        return $query->where(function (Builder $q) use ($technicianId) {
+            $q->where('assigned_technician_id', $technicianId)
+                ->orWhereJsonContains('team_technician_ids', $technicianId);
+        });
+    }
+
+    public function getTeamTechniciansAttribute(): array
+    {
+        if (empty($this->team_technician_ids)) {
+            return [];
+        }
+
+        return User::query()
+            ->whereIn('id', $this->team_technician_ids)
+            ->get(['id', 'name', 'email'])
+            ->toArray();
     }
 
     /**

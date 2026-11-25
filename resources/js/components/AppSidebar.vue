@@ -4,6 +4,7 @@ import {
     ArrowDownToLine,
     ArrowUpFromLine,
     Boxes,
+    CalendarCheck2,
     ClipboardList,
     FileBarChart2,
     LayoutGrid,
@@ -33,7 +34,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 import type { NavItem } from '@/types';
 
-const { canViewReports, canManage, canManageUsers, canApprove, canViewActivityLogs } = useRole();
+const { canViewReports, canManage, canManageUsers, canApprove, canViewActivityLogs, isSpv } = useRole();
 const { isMobile, setOpenMobile } = useSidebar();
 const page = usePage();
 
@@ -112,6 +113,14 @@ const mainNavItems = computed<NavItem[]>(() => {
         href: '/work-orders',
         icon: ClipboardList,
     });
+
+    if (isSpv.value) {
+        items.push({
+            title: 'Rekap Kegiatan',
+            href: '/work-orders/rekap-kegiatan',
+            icon: CalendarCheck2,
+        });
+    }
 
     if (canApprove.value) {
         items.push({

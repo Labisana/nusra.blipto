@@ -59,6 +59,7 @@ class WorkOrderService
         string $scheduledAt,
         ?string $notes,
         User $scheduler,
+        ?array $teamTechnicianIds = null,
     ): WorkOrder {
         abort_unless(
             $scheduler->canManage(),
@@ -66,22 +67,40 @@ class WorkOrderService
             'Hanya SPV atau Manager yang memiliki wewenang untuk mengatur jadwal instalasi.',
         );
 
-        return DB::transaction(function () use ($wo, $technicianId, $scheduledAt, $notes, $scheduler): WorkOrder {
+        return DB::transaction(function () use ($wo, $technicianId, $scheduledAt, $notes, $scheduler, $teamTechnicianIds): WorkOrder {
+            // Filter team technician ids to ensure they don't duplicate lead technician
+            $filteredTeam = !empty($teamTechnicianIds)
+                ? array_values(array_filter(array_map('intval', $teamTechnicianIds), fn ($id) => $id !== $technicianId && $id > 0))
+                : null;
+
             $wo->update([
                 'assigned_technician_id' => $technicianId,
+                'team_technician_ids' => $filteredTeam,
                 'scheduled_at' => $scheduledAt,
                 'status' => WorkOrderStatus::Scheduled,
                 'notes' => $notes ?: $wo->notes,
             ]);
 
             $tech = User::find($technicianId);
+            $teamNames = !empty($filteredTeam)
+                ? User::query()->whereIn('id', $filteredTeam)->pluck('name')->implode(', ')
+                : null;
+            $techDesc = $tech?->name ?? '-';
+            if ($teamNames) {
+                $techDesc .= " (Tim: {$teamNames})";
+            }
+
             ActivityLogger::log(
                 'SCHEDULE',
                 'work_order',
-                "Menjadwalkan Work Order {$wo->wo_number} pada {$scheduledAt} (Teknisi: " . ($tech?->name ?? "-") . ")",
+                "Menjadwalkan Work Order {$wo->wo_number} pada {$scheduledAt} (Teknisi: {$techDesc})",
                 $wo,
                 $wo->wo_number,
-                ['technician' => $tech?->name, 'scheduled_at' => $scheduledAt],
+                [
+                    'technician' => $tech?->name,
+                    'team' => $teamNames,
+                    'scheduled_at' => $scheduledAt,
+                ],
                 $scheduler,
             );
 
@@ -95,8 +114,10 @@ class WorkOrderService
     public function startWork(WorkOrder $wo, User $technician): WorkOrder
     {
         if ($technician->isTeknisi()) {
+            $isAssigned = $wo->assigned_technician_id === $technician->id
+                || in_array($technician->id, $wo->team_technician_ids ?? []);
             abort_unless(
-                $wo->assigned_technician_id === $technician->id,
+                $isAssigned,
                 403,
                 'Anda hanya dapat memulai Work Order yang ditugaskan kepada Anda.',
             );
@@ -128,8 +149,10 @@ class WorkOrderService
     public function submitInstallationReport(WorkOrder $wo, array $data, User $technician): InstallationReport
     {
         if ($technician->isTeknisi()) {
+            $isAssigned = $wo->assigned_technician_id === $technician->id
+                || in_array($technician->id, $wo->team_technician_ids ?? []);
             abort_unless(
-                $wo->assigned_technician_id === $technician->id,
+                $isAssigned,
                 403,
                 'Anda hanya dapat mengisi formulir untuk Work Order yang ditugaskan kepada Anda.',
             );

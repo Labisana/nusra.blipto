@@ -12,6 +12,7 @@ use App\Http\Controllers\Inventory\ReportController;
 use App\Http\Controllers\Inventory\TransactionApprovalController;
 use App\Http\Controllers\Users\UserController;
 use App\Http\Controllers\WorkOrderController;
+use App\Http\Controllers\WorkOrders\TechnicianActivityController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', fn () => auth()->check()
@@ -87,6 +88,12 @@ Route::middleware(['auth'])->group(function () {
     Route::post('work-orders/{workOrder}/start', [WorkOrderController::class, 'start'])->name('work-orders.start');
     Route::post('work-orders/{workOrder}/report', [WorkOrderController::class, 'report'])->name('work-orders.report');
     Route::post('work-orders/{workOrder}/verify', [WorkOrderController::class, 'verify'])->name('work-orders.verify');
+
+    // Rekap Kegiatan Teknisi (Khusus Supervisor / SPV)
+    Route::middleware('can:view-spv-recap')->group(function () {
+        Route::get('work-orders/rekap-kegiatan', [TechnicianActivityController::class, 'index'])->name('work-orders.rekap-kegiatan');
+        Route::get('work-orders/rekap-kegiatan/export', [TechnicianActivityController::class, 'export'])->name('work-orders.rekap-kegiatan.export');
+    });
 
     // Log Aktivitas (Hanya SPV & Manager)
     Route::get('log-aktivitas', [ActivityLogController::class, 'index'])

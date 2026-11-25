@@ -27,7 +27,7 @@ class WorkOrderController extends Controller
 
         $query = WorkOrder::query()
             ->with([
-                'customer:id,nama_pelanggan,cid,tipe_pelanggan,alamat,kontak,status',
+                'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,kontak,status',
                 'assignedTechnician:id,name,email',
                 'creator:id,name',
                 'latestInstallationReport.submitter:id,name',
@@ -35,8 +35,8 @@ class WorkOrderController extends Controller
                 'stockTransactions.items.item',
             ])
             ->when($status, fn ($q) => $q->where('status', $status))
-            ->when($technicianId, fn ($q) => $q->where('assigned_technician_id', $technicianId))
-            ->when($myTasksOnly && $user->isTeknisi(), fn ($q) => $q->where('assigned_technician_id', $user->id))
+            ->when($technicianId, fn ($q) => $q->forTechnician($technicianId))
+            ->when($myTasksOnly && $user->isTeknisi(), fn ($q) => $q->forTechnician($user->id))
             ->when($search, function ($q) use ($search) {
                 $q->where(function ($sub) use ($search) {
                     $sub->where('wo_number', 'like', "%{$search}%")
@@ -56,12 +56,20 @@ class WorkOrderController extends Controller
             'waiting_verification' => WorkOrder::query()->waitingVerification()->count(),
             'completed' => WorkOrder::query()->completed()->count(),
             'my_tasks_count' => $user->isTeknisi()
-                ? WorkOrder::query()->where('assigned_technician_id', $user->id)->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])->count()
+                ? WorkOrder::query()->forTechnician($user->id)->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])->count()
                 : 0,
         ];
 
         $technicians = User::query()
             ->where('role', Role::Teknisi)
+            ->withCount([
+                'assignedWorkOrders as active_tasks_count' => fn ($q) => $q->whereIn('status', [
+                    WorkOrderStatus::Scheduled,
+                    WorkOrderStatus::InProgress,
+                    WorkOrderStatus::WaitingVerification,
+                    WorkOrderStatus::RevisionNeeded,
+                ]),
+            ])
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
 
@@ -112,16 +120,19 @@ class WorkOrderController extends Controller
     {
         $validated = $request->validate([
             'assigned_technician_id' => ['required', 'integer', 'exists:users,id'],
+            'team_technician_ids' => ['nullable', 'array'],
+            'team_technician_ids.*' => ['integer', 'exists:users,id'],
             'scheduled_at' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $service->schedule(
             $workOrder,
-            $validated['assigned_technician_id'],
+            (int) $validated['assigned_technician_id'],
             $validated['scheduled_at'],
             $validated['notes'] ?? null,
             $request->user(),
+            $validated['team_technician_ids'] ?? null,
         );
 
         return back()->with('toast', [

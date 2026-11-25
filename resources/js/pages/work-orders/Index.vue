@@ -21,6 +21,7 @@ import {
     Trash2,
     User,
     UserCheck,
+    Users,
     Wrench,
     X,
 } from '@lucide/vue';
@@ -52,6 +53,7 @@ type Technician = {
     id: number;
     name: string;
     email: string;
+    active_tasks_count?: number;
 };
 
 type ItemOption = {
@@ -103,6 +105,8 @@ type WorkOrderRow = {
     customer: Customer;
     assigned_technician_id: number | null;
     assigned_technician?: Technician | null;
+    team_technician_ids?: number[] | null;
+    team_technicians?: { id: number; name: string; email: string }[];
     scheduled_at: string | null;
     started_at: string | null;
     completed_at: string | null;
@@ -180,13 +184,29 @@ const showScheduleModal = ref(false);
 const activeWoForSchedule = ref<WorkOrderRow | null>(null);
 const scheduleForm = useForm({
     assigned_technician_id: '' as number | '',
+    team_technician_ids: [] as number[],
     scheduled_at: '',
     notes: '',
 });
 
+const availableTeamTechnicians = computed(() => {
+    const leadId = Number(scheduleForm.assigned_technician_id);
+    return props.technicians.filter((t) => t.id !== leadId);
+});
+
+function toggleTeamTechnician(id: number) {
+    const index = scheduleForm.team_technician_ids.indexOf(id);
+    if (index === -1) {
+        scheduleForm.team_technician_ids.push(id);
+    } else {
+        scheduleForm.team_technician_ids.splice(index, 1);
+    }
+}
+
 function openScheduleModal(wo: WorkOrderRow) {
     activeWoForSchedule.value = wo;
     scheduleForm.assigned_technician_id = wo.assigned_technician_id ?? '';
+    scheduleForm.team_technician_ids = wo.team_technician_ids ? [...wo.team_technician_ids] : [];
     scheduleForm.scheduled_at = wo.scheduled_at ? wo.scheduled_at.slice(0, 16) : new Date().toISOString().slice(0, 16);
     scheduleForm.notes = wo.notes ?? '';
     showScheduleModal.value = true;
@@ -651,13 +671,19 @@ function statusBadge(status: string) {
 
                     <!-- Scheduling & Assignment Details -->
                     <div class="space-y-2 text-xs">
-                        <div class="flex items-center justify-between">
+                        <div class="flex items-start justify-between">
                             <span class="text-muted-foreground">Teknisi:</span>
-                            <span v-if="wo.assigned_technician" class="font-bold text-foreground flex items-center gap-1">
-                                <User class="size-3 text-[#fb4f00]" />
-                                {{ wo.assigned_technician.name }}
-                            </span>
-                            <span v-else class="font-semibold text-amber-600 dark:text-amber-400">Belum Ditugaskan</span>
+                            <div class="text-right">
+                                <div v-if="wo.assigned_technician" class="font-bold text-foreground flex items-center justify-end gap-1">
+                                    <User class="size-3 text-[#fb4f00]" />
+                                    <span>{{ wo.assigned_technician.name }}</span>
+                                </div>
+                                <div v-else class="font-semibold text-amber-600 dark:text-amber-400">Belum Ditugaskan</div>
+                                <div v-if="wo.team_technicians && wo.team_technicians.length > 0" class="mt-0.5 text-[11px] text-muted-foreground flex items-center justify-end gap-1">
+                                    <Users class="size-3 text-blue-500" />
+                                    <span>Tim: {{ wo.team_technicians.map(t => t.name).join(', ') }}</span>
+                                </div>
+                            </div>
                         </div>
                         <div class="flex items-center justify-between">
                             <span class="text-muted-foreground">Jadwal:</span>
@@ -782,17 +808,50 @@ function statusBadge(status: string) {
                         </div>
 
                         <div>
-                            <label class="text-xs font-bold text-foreground">Pilih Teknisi Pelaksana *</label>
+                            <label class="text-xs font-bold text-foreground">Teknisi Utama (Lead) *</label>
                             <select
                                 v-model="scheduleForm.assigned_technician_id"
                                 required
                                 class="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                                @change="scheduleForm.team_technician_ids = scheduleForm.team_technician_ids.filter(id => id !== Number(scheduleForm.assigned_technician_id))"
                             >
-                                <option value="" disabled>Pilih Teknisi...</option>
+                                <option value="" disabled>Pilih Teknisi Utama...</option>
                                 <option v-for="t in technicians" :key="t.id" :value="t.id">
-                                    {{ t.name }} ({{ t.email }})
+                                    {{ t.name }} ({{ t.active_tasks_count ?? 0 }} tugas aktif)
                                 </option>
                             </select>
+                        </div>
+
+                        <div>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-bold text-foreground">Tim Pendamping / Teknisi Tambahan (Opsional)</label>
+                                <span class="text-[10px] text-muted-foreground">{{ scheduleForm.team_technician_ids.length }} dipilih</span>
+                            </div>
+                            <div class="mt-1.5 max-h-36 overflow-y-auto space-y-1.5 rounded-xl border border-border/80 bg-background/50 p-2">
+                                <div
+                                    v-for="t in availableTeamTechnicians"
+                                    :key="t.id"
+                                    class="flex items-center justify-between rounded-lg p-2 text-xs transition-colors cursor-pointer"
+                                    :class="scheduleForm.team_technician_ids.includes(t.id) ? 'bg-[#fb4f00]/10 border border-[#fb4f00]/30 font-semibold text-[#fb4f00]' : 'hover:bg-muted text-foreground'"
+                                    @click="toggleTeamTechnician(t.id)"
+                                >
+                                    <div class="flex items-center gap-2">
+                                        <input
+                                            type="checkbox"
+                                            :checked="scheduleForm.team_technician_ids.includes(t.id)"
+                                            class="size-3.5 rounded border-border text-[#fb4f00] focus:ring-[#fb4f00]"
+                                            @click.stop="toggleTeamTechnician(t.id)"
+                                        />
+                                        <span>{{ t.name }}</span>
+                                    </div>
+                                    <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                        {{ t.active_tasks_count ?? 0 }} aktif
+                                    </span>
+                                </div>
+                                <p v-if="availableTeamTechnicians.length === 0" class="text-center text-[11px] text-muted-foreground py-2">
+                                    Pilih teknisi utama terlebih dahulu
+                                </p>
+                            </div>
                         </div>
 
                         <div>
