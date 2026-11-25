@@ -544,7 +544,7 @@ const annualSummary = computed(() => {
                     <strong>{{ stats.tahun_terpilih }}</strong>
                 </span>
                 <span class="text-[11px]">
-                    BLiP Gudang PRO · Rekap Tahunan Aset Lapangan
+                    BLiP Nusra PRO · Rekap Tahunan Aset Lapangan
                 </span>
             </div>
         </div>

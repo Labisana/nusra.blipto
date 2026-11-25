@@ -242,7 +242,7 @@ function woStatusBadge(status: string) {
                         Dashboard Operasional & Inventaris
                     </h1>
                     <p class="mt-1 text-sm text-muted-foreground">
-                        Pusat kendali terintegrasi instalasi pelanggan, jadwal teknisi lapangan, alur perangkat aktif/pasif, dan inventaris gudang BLiP.
+                        Pusat kendali terintegrasi instalasi pelanggan, jadwal teknisi lapangan, alur perangkat aktif/pasif, dan inventaris gudang BLiP Nusra.
                     </p>
                 </div>
 

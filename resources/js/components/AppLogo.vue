@@ -16,7 +16,7 @@ const name = usePage().props.name || 'BLiP Nusra';
             <span
                 class="truncate text-sm font-bold tracking-tight text-foreground"
             >
-                BLiP <span class="text-[#fb4f00]">Gudang</span>
+                BLiP <span class="text-[#fb4f00]">Nusra</span>
             </span>
             <span
                 class="py-0.2 rounded bg-[#fb4f00]/10 px-1 text-[10px] font-semibold text-[#fb4f00] dark:bg-[#fb4f00]/20"
@@ -25,7 +25,7 @@ const name = usePage().props.name || 'BLiP Nusra';
             </span>
         </div>
         <span class="truncate text-[11px] font-medium text-muted-foreground">
-            {{ name }}
+            Operational & Warehouse
         </span>
     </div>
 </template>

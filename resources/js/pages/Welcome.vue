@@ -80,11 +80,7 @@ const features = [
                         <span
                             class="text-base font-bold tracking-tight text-foreground"
                             >BLiP
-                            <span class="text-[#fb4f00]">Gudang</span></span
-                        >
-                        <span
-                            class="ml-1.5 rounded-full bg-[#fb4f00]/10 px-2 py-0.5 text-[10px] font-bold text-[#fb4f00]"
-                            >Nusra</span
+                            <span class="text-[#fb4f00]">Nusra</span></span
                         >
                     </div>
                 </div>
@@ -148,7 +144,7 @@ const features = [
                         :href="dashboard()"
                         class="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-[#fb4f00]/30 transition-all hover:brightness-105 active:scale-95"
                     >
-                        <span>Akses Dashboard Gudang</span>
+                        <span>Akses Dashboard Operasional</span>
                         <ArrowRight class="size-4" />
                     </Link>
                     <Link
