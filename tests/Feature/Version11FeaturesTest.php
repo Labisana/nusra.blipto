@@ -429,3 +429,92 @@ test('technician must process outgoing warehouse items before submitting install
     $wo->refresh();
     expect($wo->status)->toBe(WorkOrderStatus::WaitingVerification);
 });
+
+test('installation verification creates serialized active devices without duplicate dummy devices', function () {
+    $spv = User::factory()->create(['role' => Role::Spv]);
+    $technician = User::factory()->create(['role' => Role::Teknisi]);
+
+    $customer = Customer::create([
+        'nama_pelanggan' => 'PT Pelanggan Single Perangkat Test',
+        'tipe_pelanggan' => CustomerType::Busol,
+        'lastmile' => 'FO',
+        'status' => 'Pending Instalasi',
+    ]);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-DEDUP-001',
+        'customer_id' => $customer->id,
+        'assigned_technician_id' => $technician->id,
+        'status' => WorkOrderStatus::InProgress,
+        'started_at' => now(),
+    ]);
+
+    $routerItem = Item::create([
+        'sku' => 'RT-MIK-RB750',
+        'name' => 'Router Mikrotik RB750',
+        'type' => 'serial',
+        'unit' => 'Unit',
+    ]);
+
+    $onuItem = Item::create([
+        'sku' => 'ONT-ZTE-F609',
+        'name' => 'ONU/ONT ZTE F609',
+        'type' => 'serial',
+        'unit' => 'Unit',
+    ]);
+
+    // Outgoing stock transaction
+    \App\Models\StockTransaction::create([
+        'direction' => TransactionDirection::Out,
+        'activity' => 'Instalasi',
+        'customer_id' => $customer->id,
+        'work_order_id' => $wo->id,
+        'transaction_date' => now()->toDateString(),
+        'reference' => 'OUT-DEDUP-001',
+        'user_id' => $spv->id,
+        'status' => 'approved',
+    ]);
+
+    // Technician submits report with materials having serial numbers and network_details filled
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'technical_summary' => 'Instalasi FO selesai dengan ONT dan Router',
+        'materials' => [
+            [
+                'item_id' => $onuItem->id,
+                'item_name' => 'ONU/ONT ZTE F609',
+                'quantity' => 1,
+                'serial_numbers' => ['F609-A04'],
+            ],
+            [
+                'item_id' => $routerItem->id,
+                'item_name' => 'Router Mikrotik RB750',
+                'quantity' => 1,
+                'serial_numbers' => ['RB750-005'],
+            ],
+        ],
+        'network_details' => [
+            'onu_ont' => 'ONU/ONT ZTE F609',
+            'jenis_router' => 'Router Mikrotik RB750',
+            'odp' => 'ODP-DPS-01',
+            'pon_port' => 'PON-1',
+        ],
+    ])->assertRedirect();
+
+    $wo->refresh();
+    expect($wo->status)->toBe(WorkOrderStatus::WaitingVerification);
+
+    // SPV verifies and approves the report
+    $this->actingAs($spv)->post("/work-orders/{$wo->id}/verify", [
+        'approved' => true,
+        'notes' => 'OK, disetujui',
+    ])->assertRedirect();
+
+    $customer->refresh();
+    $activeDevices = $customer->activeDevices;
+
+    // Must only have exactly 2 active devices (the real serialized devices), not 4!
+    expect($activeDevices)->toHaveCount(2)
+        ->and($activeDevices->pluck('serial_number')->all())->toContain('F609-A04', 'RB750-005')
+        ->and($activeDevices->whereNull('serial_number'))->toHaveCount(0)
+        ->and($activeDevices->where('serial_number', '-'))->toHaveCount(0);
+});

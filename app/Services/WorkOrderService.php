@@ -461,9 +461,26 @@ class WorkOrderService
 
                         $wo->customer->update($networkUpdate);
 
-                        // 1.3: Catat perangkat aktif hasil instalasi ke rekap pelanggan
+                        // Helper untuk memeriksa apakah perangkat aktif sejenis sudah terdaftar untuk pelanggan ini
+                        $hasActiveDevice = function (string $keyword, ?string $model) use ($wo) {
+                            return CustomerDevice::query()
+                                ->where('customer_id', $wo->customer_id)
+                                ->where('category', 'aktif')
+                                ->where(function ($q) use ($keyword, $model) {
+                                    $q->where('jenis_perangkat', 'like', "%{$keyword}%")
+                                      ->orWhere('tipe_model', 'like', "%{$keyword}%");
+                                    if (!empty($model)) {
+                                        $q->orWhere('jenis_perangkat', $model)
+                                          ->orWhere('merk', $model)
+                                          ->orWhere('tipe_model', $model);
+                                    }
+                                })
+                                ->exists();
+                        };
+
+                        // 1.3: Catat perangkat aktif hasil instalasi ke rekap pelanggan HANYA JIKA belum terdaftar via materials / serial number
                         // Catat ONT/ONU aktif jika ada (FO)
-                        if (!empty($networkUpdate['onu_ont'])) {
+                        if (!empty($networkUpdate['onu_ont']) && !$hasActiveDevice('ONT', $networkUpdate['onu_ont']) && !$hasActiveDevice('ONU', $networkUpdate['onu_ont'])) {
                             CustomerDevice::query()->firstOrCreate(
                                 [
                                     'customer_id' => $wo->customer_id,
@@ -485,7 +502,7 @@ class WorkOrderService
                         }
 
                         // Catat Radio Station aktif jika ada (Wireless)
-                        if (!empty($networkUpdate['radio_station'])) {
+                        if (!empty($networkUpdate['radio_station']) && !$hasActiveDevice('Radio', $networkUpdate['radio_station'])) {
                             CustomerDevice::query()->firstOrCreate(
                                 [
                                     'customer_id' => $wo->customer_id,
@@ -507,7 +524,7 @@ class WorkOrderService
                         }
 
                         // Catat Router aktif jika ada
-                        if (!empty($networkUpdate['jenis_router'])) {
+                        if (!empty($networkUpdate['jenis_router']) && !$hasActiveDevice('Router', $networkUpdate['jenis_router'])) {
                             CustomerDevice::query()->firstOrCreate(
                                 [
                                     'customer_id' => $wo->customer_id,
@@ -526,6 +543,45 @@ class WorkOrderService
                                     'keterangan' => 'Router Gateway / Main Link',
                                 ]
                             );
+                        }
+
+                        // Bersihkan duplikat perangkat aktif tanpa serial number jika sudah ada perangkat aktif ber-serial number riil
+                        $serializedActiveDevices = CustomerDevice::query()
+                            ->where('customer_id', $wo->customer_id)
+                            ->where('category', 'aktif')
+                            ->whereNotNull('serial_number')
+                            ->where('serial_number', '!=', '-')
+                            ->where('serial_number', '!=', '')
+                            ->get();
+
+                        if ($serializedActiveDevices->isNotEmpty()) {
+                            foreach ($serializedActiveDevices as $sDev) {
+                                $devName = strtolower($sDev->jenis_perangkat . ' ' . ($sDev->tipe_model ?? ''));
+                                CustomerDevice::query()
+                                    ->where('customer_id', $wo->customer_id)
+                                    ->where('category', 'aktif')
+                                    ->where(function ($q) {
+                                        $q->whereNull('serial_number')
+                                          ->orWhere('serial_number', '-')
+                                          ->orWhere('serial_number', '');
+                                    })
+                                    ->where(function ($q) use ($sDev, $devName) {
+                                        $q->where('tipe_model', $sDev->jenis_perangkat)
+                                          ->orWhere('tipe_model', $sDev->tipe_model)
+                                          ->orWhere(function ($sub) use ($devName) {
+                                              if (str_contains($devName, 'router')) {
+                                                  $sub->where('jenis_perangkat', 'Router');
+                                              }
+                                              if (str_contains($devName, 'ont') || str_contains($devName, 'onu')) {
+                                                  $sub->orWhere('jenis_perangkat', 'ONT/ONU');
+                                              }
+                                              if (str_contains($devName, 'radio')) {
+                                                  $sub->orWhere('jenis_perangkat', 'Radio Station');
+                                              }
+                                          });
+                                    })
+                                    ->delete();
+                            }
                         }
                     }
                 }
