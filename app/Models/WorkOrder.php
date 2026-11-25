@@ -45,6 +45,10 @@ class WorkOrder extends Model
         'completed_at',
         'status',
         'notes',
+        'continuation_reason',
+        'continuation_scheduled_at',
+        'continuation_acknowledged_by',
+        'continuation_acknowledged_at',
         'created_by',
     ];
 
@@ -56,6 +60,8 @@ class WorkOrder extends Model
         'scheduled_at' => 'datetime',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
+        'continuation_scheduled_at' => 'datetime',
+        'continuation_acknowledged_at' => 'datetime',
         'team_technician_ids' => 'array',
     ];
 
@@ -77,6 +83,11 @@ class WorkOrder extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function continuationAcknowledgedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'continuation_acknowledged_by');
     }
 
     public function installationReports(): HasMany
@@ -107,6 +118,11 @@ class WorkOrder extends Model
     public function scopeInProgress(Builder $query): Builder
     {
         return $query->where('status', WorkOrderStatus::InProgress);
+    }
+
+    public function scopePendingContinuation(Builder $query): Builder
+    {
+        return $query->where('status', WorkOrderStatus::PendingContinuation);
     }
 
     public function scopeWaitingVerification(Builder $query): Builder

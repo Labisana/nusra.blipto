@@ -30,6 +30,7 @@ class WorkOrderController extends Controller
                 'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,kontak,status',
                 'assignedTechnician:id,name,email',
                 'creator:id,name',
+                'continuationAcknowledgedBy:id,name',
                 'latestInstallationReport.submitter:id,name',
                 'latestInstallationReport.verifier:id,name',
                 'stockTransactions.items.item',
@@ -53,6 +54,7 @@ class WorkOrderController extends Controller
             'pending_schedule' => WorkOrder::query()->pendingSchedule()->count(),
             'scheduled' => WorkOrder::query()->scheduled()->count(),
             'in_progress' => WorkOrder::query()->inProgress()->count(),
+            'pending_continuation' => WorkOrder::query()->pendingContinuation()->count(),
             'waiting_verification' => WorkOrder::query()->waitingVerification()->count(),
             'completed' => WorkOrder::query()->completed()->count(),
             'my_tasks_count' => $user->isTeknisi()
@@ -66,6 +68,7 @@ class WorkOrderController extends Controller
                 'assignedWorkOrders as active_tasks_count' => fn ($q) => $q->whereIn('status', [
                     WorkOrderStatus::Scheduled,
                     WorkOrderStatus::InProgress,
+                    WorkOrderStatus::PendingContinuation,
                     WorkOrderStatus::WaitingVerification,
                     WorkOrderStatus::RevisionNeeded,
                 ]),
@@ -205,6 +208,56 @@ class WorkOrderController extends Controller
         return back()->with('toast', [
             'type' => $validated['approved'] ? 'success' : 'warning',
             'message' => $msg,
+        ]);
+    }
+
+    public function postpone(WorkOrder $workOrder, Request $request, WorkOrderService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+            'continuation_scheduled_at' => ['required', 'date'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $service->postponeToTomorrow(
+            $workOrder,
+            $validated['reason'],
+            $validated['continuation_scheduled_at'],
+            $validated['notes'] ?? null,
+            $request->user(),
+        );
+
+        return back()->with('toast', [
+            'type' => 'warning',
+            'message' => "Work Order {$workOrder->wo_number} ditunda untuk dilanjutkan pada {$validated['continuation_scheduled_at']}.",
+        ]);
+    }
+
+    public function acknowledgeContinuation(WorkOrder $workOrder, Request $request, WorkOrderService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $service->acknowledgeContinuation(
+            $workOrder,
+            $validated['notes'] ?? null,
+            $request->user(),
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => "Kelanjutan Work Order {$workOrder->wo_number} telah dikonfirmasi dan diketahui oleh SPV/Manager.",
+        ]);
+    }
+
+    public function resume(WorkOrder $workOrder, Request $request, WorkOrderService $service): RedirectResponse
+    {
+        $service->resumeWork($workOrder, $request->user());
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => "Pelaksanaan Work Order {$workOrder->wo_number} dilanjutkan kembali (Status: Sedang Dikerjakan).",
         ]);
     }
 }

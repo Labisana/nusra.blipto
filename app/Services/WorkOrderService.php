@@ -142,6 +142,150 @@ class WorkOrderService
     }
 
     /**
+     * Menunda pekerjaan WO untuk dilanjutkan besok (jika tidak selesai hari ini) oleh teknisi.
+     */
+    public function postponeToTomorrow(
+        WorkOrder $wo,
+        string $reason,
+        string $continuationScheduledAt,
+        ?string $notes,
+        User $user,
+    ): WorkOrder {
+        if ($user->isTeknisi()) {
+            $isAssigned = $wo->assigned_technician_id === $user->id
+                || in_array($user->id, $wo->team_technician_ids ?? []);
+            abort_unless(
+                $isAssigned,
+                403,
+                'Anda hanya dapat menunda Work Order yang ditugaskan kepada Anda.',
+            );
+        }
+
+        abort_unless(
+            in_array($wo->status, [WorkOrderStatus::InProgress, WorkOrderStatus::Scheduled]),
+            422,
+            'Penundaan lanjutan besok hanya dapat dilakukan pada Work Order yang sedang berjalan atau terjadwal.',
+        );
+
+        $mergedNotes = $notes
+            ? ($wo->notes ? $wo->notes . "\n[Lanjut Besok]: " . $notes : "[Lanjut Besok]: " . $notes)
+            : $wo->notes;
+
+        $wo->update([
+            'status' => WorkOrderStatus::PendingContinuation,
+            'continuation_reason' => $reason,
+            'continuation_scheduled_at' => $continuationScheduledAt,
+            'continuation_acknowledged_by' => null,
+            'continuation_acknowledged_at' => null,
+            'scheduled_at' => $continuationScheduledAt,
+            'notes' => $mergedNotes,
+        ]);
+
+        ActivityLogger::log(
+            'POSTPONE_TO_TOMORROW',
+            'work_order',
+            "Teknisi menunda instalasi Work Order {$wo->wo_number} untuk dilanjutkan pada {$continuationScheduledAt}. Alasan: {$reason}",
+            $wo,
+            $wo->wo_number,
+            [
+                'reason' => $reason,
+                'continuation_scheduled_at' => $continuationScheduledAt,
+                'technician' => $user->name,
+            ],
+            $user,
+        );
+
+        return $wo->fresh(['customer', 'assignedTechnician', 'continuationAcknowledgedBy']);
+    }
+
+    /**
+     * Konfirmasi / pengakuan kelanjutan pekerjaan oleh SPV / Manager.
+     */
+    public function acknowledgeContinuation(
+        WorkOrder $wo,
+        ?string $notes,
+        User $managerOrSpv,
+    ): WorkOrder {
+        abort_unless(
+            $managerOrSpv->canManage(),
+            403,
+            'Hanya SPV atau Manager yang berwenang mengkonfirmasi kelanjutan pekerjaan.',
+        );
+
+        abort_unless(
+            $wo->status === WorkOrderStatus::PendingContinuation,
+            422,
+            'Work Order tidak dalam status menunggu kelanjutan.',
+        );
+
+        $mergedNotes = $notes
+            ? ($wo->notes ? $wo->notes . "\n[SPV Catatan Lanjutan]: " . $notes : "[SPV Catatan Lanjutan]: " . $notes)
+            : $wo->notes;
+
+        $wo->update([
+            'continuation_acknowledged_by' => $managerOrSpv->id,
+            'continuation_acknowledged_at' => now(),
+            'notes' => $mergedNotes,
+        ]);
+
+        ActivityLogger::log(
+            'ACKNOWLEDGE_CONTINUATION',
+            'work_order',
+            "SPV/Manager {$managerOrSpv->name} mengkonfirmasi & mengetahui kelanjutan Work Order {$wo->wo_number} pada {$wo->continuation_scheduled_at}",
+            $wo,
+            $wo->wo_number,
+            [
+                'acknowledged_by' => $managerOrSpv->name,
+                'continuation_scheduled_at' => $wo->continuation_scheduled_at?->format('Y-m-d H:i:s'),
+                'notes' => $notes,
+            ],
+            $managerOrSpv,
+        );
+
+        return $wo->fresh(['customer', 'assignedTechnician', 'continuationAcknowledgedBy']);
+    }
+
+    /**
+     * Teknisi melanjutkan kembali pelaksanaan pekerjaan di esok harinya.
+     */
+    public function resumeWork(WorkOrder $wo, User $technician): WorkOrder
+    {
+        if ($technician->isTeknisi()) {
+            $isAssigned = $wo->assigned_technician_id === $technician->id
+                || in_array($technician->id, $wo->team_technician_ids ?? []);
+            abort_unless(
+                $isAssigned,
+                403,
+                'Anda hanya dapat melanjutkan Work Order yang ditugaskan kepada Anda.',
+            );
+        }
+
+        abort_unless(
+            $wo->status === WorkOrderStatus::PendingContinuation,
+            422,
+            'Hanya Work Order dengan status Lanjut Besok yang dapat dilanjutkan kembali.',
+        );
+
+        $wo->update([
+            'status' => WorkOrderStatus::InProgress,
+        ]);
+
+        ActivityLogger::log(
+            'RESUME_WORK',
+            'work_order',
+            "Teknisi melanjutkan kembali pelaksanaan instalasi Work Order {$wo->wo_number}",
+            $wo,
+            $wo->wo_number,
+            [
+                'technician' => $technician->name,
+            ],
+            $technician,
+        );
+
+        return $wo->fresh(['customer', 'assignedTechnician', 'continuationAcknowledgedBy']);
+    }
+
+    /**
      * Teknisi mengirim Form Penyelesaian Instalasi (FR-04).
      *
      * @param array<string, mixed> $data

@@ -88,6 +88,9 @@ Route::middleware(['auth'])->group(function () {
     Route::post('work-orders', [WorkOrderController::class, 'store'])->name('work-orders.store');
     Route::post('work-orders/{workOrder}/schedule', [WorkOrderController::class, 'schedule'])->name('work-orders.schedule');
     Route::post('work-orders/{workOrder}/start', [WorkOrderController::class, 'start'])->name('work-orders.start');
+    Route::post('work-orders/{workOrder}/postpone', [WorkOrderController::class, 'postpone'])->name('work-orders.postpone');
+    Route::post('work-orders/{workOrder}/acknowledge-continuation', [WorkOrderController::class, 'acknowledgeContinuation'])->name('work-orders.acknowledge-continuation');
+    Route::post('work-orders/{workOrder}/resume', [WorkOrderController::class, 'resume'])->name('work-orders.resume');
     Route::post('work-orders/{workOrder}/report', [WorkOrderController::class, 'report'])->name('work-orders.report');
     Route::post('work-orders/{workOrder}/verify', [WorkOrderController::class, 'verify'])->name('work-orders.verify');
 

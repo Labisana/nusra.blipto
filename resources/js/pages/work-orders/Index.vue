@@ -120,6 +120,10 @@ type WorkOrderRow = {
     scheduled_at: string | null;
     started_at: string | null;
     completed_at: string | null;
+    continuation_reason?: string | null;
+    continuation_scheduled_at?: string | null;
+    continuation_acknowledged_by?: any;
+    continuation_acknowledged_at?: string | null;
     status: string;
     notes: string | null;
     created_at: string;
@@ -142,6 +146,7 @@ const props = defineProps<{
         pending_schedule: number;
         scheduled: number;
         in_progress: number;
+        pending_continuation?: number;
         waiting_verification: number;
         completed: number;
         my_tasks_count: number;
@@ -495,6 +500,75 @@ function submitVerification(approved: boolean) {
 }
 
 // -------------------------------------------------------------
+// Modal Lanjut Besok (Teknisi)
+// -------------------------------------------------------------
+const showPostponeModal = ref(false);
+const activeWoForPostpone = ref<WorkOrderRow | null>(null);
+const postponeForm = useForm({
+    reason: '',
+    continuation_scheduled_at: '',
+    notes: '',
+});
+
+function getTomorrowMorningString(): string {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function openPostponeModal(wo: WorkOrderRow) {
+    activeWoForPostpone.value = wo;
+    postponeForm.reason = wo.continuation_reason ?? '';
+    postponeForm.continuation_scheduled_at = wo.continuation_scheduled_at ? wo.continuation_scheduled_at.slice(0, 16) : getTomorrowMorningString();
+    postponeForm.notes = '';
+    showPostponeModal.value = true;
+}
+
+function submitPostpone() {
+    if (!activeWoForPostpone.value) return;
+    postponeForm.post(`/work-orders/${activeWoForPostpone.value.id}/postpone`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showPostponeModal.value = false;
+            activeWoForPostpone.value = null;
+        },
+    });
+}
+
+// -------------------------------------------------------------
+// Modal Konfirmasi Kelanjutan (SPV / Manager)
+// -------------------------------------------------------------
+const showAcknowledgeModal = ref(false);
+const activeWoForAcknowledge = ref<WorkOrderRow | null>(null);
+const acknowledgeForm = useForm({
+    notes: '',
+});
+
+function openAcknowledgeModal(wo: WorkOrderRow) {
+    activeWoForAcknowledge.value = wo;
+    acknowledgeForm.notes = '';
+    showAcknowledgeModal.value = true;
+}
+
+function submitAcknowledge() {
+    if (!activeWoForAcknowledge.value) return;
+    acknowledgeForm.post(`/work-orders/${activeWoForAcknowledge.value.id}/acknowledge-continuation`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showAcknowledgeModal.value = false;
+            activeWoForAcknowledge.value = null;
+        },
+    });
+}
+
+function resumeWork(wo: WorkOrderRow) {
+    if (!confirm(`Lanjutkan kembali pelaksanaan pekerjaan instalasi untuk ${wo.wo_number}? Status akan kembali menjadi Sedang Dikerjakan.`)) return;
+    router.post(`/work-orders/${wo.id}/resume`, {}, { preserveScroll: true });
+}
+
+// -------------------------------------------------------------
 // Modal Buat WO Manual
 // -------------------------------------------------------------
 const showCreateModal = ref(false);
@@ -537,6 +611,8 @@ function statusBadge(status: string) {
             return { label: 'Terjadwal', class: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20' };
         case 'IN_PROGRESS':
             return { label: 'Sedang Dikerjakan', class: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20' };
+        case 'PENDING_CONTINUATION':
+            return { label: 'Lanjut Besok', class: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20' };
         case 'WAITING_VERIFICATION':
             return { label: 'Menunggu Verifikasi', class: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/20' };
         case 'REVISION_NEEDED':
@@ -604,7 +680,7 @@ function statusBadge(status: string) {
         </div>
 
         <!-- Metric Stat Cards -->
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <div class="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
             <button
                 type="button"
                 class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
@@ -655,6 +731,19 @@ function statusBadge(status: string) {
                     <Wrench class="size-4 text-indigo-500" />
                 </div>
                 <p class="mt-2 text-2xl font-extrabold text-indigo-600 dark:text-indigo-400">{{ stats.in_progress }}</p>
+            </button>
+
+            <button
+                type="button"
+                class="flex flex-col justify-between rounded-2xl border p-4 text-left transition-all hover:scale-[1.02] active:scale-95"
+                :class="selectedStatus === 'PENDING_CONTINUATION' ? 'border-amber-500 bg-amber-500/10 ring-2 ring-amber-500/20' : 'border-border/80 bg-card'"
+                @click="selectedStatus = 'PENDING_CONTINUATION'; myTasks = false; applyFilters()"
+            >
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Lanjut Besok</span>
+                    <CalendarClock class="size-4 text-amber-500" />
+                </div>
+                <p class="mt-2 text-2xl font-extrabold text-amber-600 dark:text-amber-400">{{ stats.pending_continuation || 0 }}</p>
             </button>
 
             <button
@@ -842,12 +931,49 @@ function statusBadge(status: string) {
                             Catatan Revisi: {{ wo.latest_installation_report.verification_notes }}
                         </p>
                     </div>
+
+                    <!-- Pending Continuation Banner (Lanjut Besok) -->
+                    <div v-if="wo.status === 'PENDING_CONTINUATION'" class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs space-y-1.5">
+                        <div class="flex items-center justify-between font-bold text-amber-700 dark:text-amber-400">
+                            <span class="inline-flex items-center gap-1.5">
+                                <CalendarClock class="size-4" />
+                                Ditunda & Lanjut Besok
+                            </span>
+                            <span v-if="wo.continuation_scheduled_at" class="text-[11px] font-semibold">
+                                Rencana: {{ formatDateTime(wo.continuation_scheduled_at) }}
+                            </span>
+                        </div>
+                        <p v-if="wo.continuation_reason" class="text-[11px] text-foreground">
+                            <span class="font-semibold text-amber-600 dark:text-amber-400">Kendala:</span> {{ wo.continuation_reason }}
+                        </p>
+                        <div class="flex items-center justify-between text-[10px] text-muted-foreground pt-1 border-t border-amber-500/20">
+                            <span v-if="wo.continuation_acknowledged_by" class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                                <CheckCircle2 class="size-3" />
+                                Dikonfirmasi SPV/Manager ({{ wo.continuation_acknowledged_by?.name ?? 'SPV' }})
+                            </span>
+                            <span v-else class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                                <AlertCircle class="size-3" />
+                                Menunggu konfirmasi / diketahui SPV/Manager
+                            </span>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Card Actions by Role -->
                 <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
                     <!-- SPV / Manager Actions -->
                     <template v-if="canManage">
+                        <!-- Konfirmasi Lanjut Besok SPV/Manager -->
+                        <button
+                            v-if="wo.status === 'PENDING_CONTINUATION'"
+                            type="button"
+                            class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-amber-500 active:scale-95"
+                            @click="openAcknowledgeModal(wo)"
+                        >
+                            <ShieldCheck class="size-3.5" />
+                            <span>{{ wo.continuation_acknowledged_by ? 'Ubah Catatan SPV' : 'Ketahui & Konfirmasi' }}</span>
+                        </button>
+
                         <!-- Jadwalkan / Ganti Jadwal -->
                         <button
                             v-if="wo.status === 'PENDING_SCHEDULE' || wo.status === 'SCHEDULED' || wo.status === 'REVISION_NEEDED'"
@@ -884,9 +1010,31 @@ function statusBadge(status: string) {
                             <span>Mulai Eksekusi</span>
                         </button>
 
+                        <!-- Lanjutkan Pekerjaan (Dari Status Lanjut Besok) -->
+                        <button
+                            v-if="wo.status === 'PENDING_CONTINUATION'"
+                            type="button"
+                            class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-indigo-500 active:scale-95"
+                            @click="resumeWork(wo)"
+                        >
+                            <Wrench class="size-3.5" />
+                            <span>Lanjutkan Pekerjaan</span>
+                        </button>
+
+                        <!-- Lanjut Besok Step (Jika proses yang sedang berjalan tidak bisa selesai hari ini) -->
+                        <button
+                            v-if="wo.status === 'IN_PROGRESS'"
+                            type="button"
+                            class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-amber-500 active:scale-95"
+                            @click="openPostponeModal(wo)"
+                        >
+                            <CalendarClock class="size-3.5" />
+                            <span>Lanjut Besok</span>
+                        </button>
+
                         <!-- Isi / Kirim Form Penyelesaian -->
                         <button
-                            v-if="wo.status === 'IN_PROGRESS' || wo.status === 'REVISION_NEEDED' || wo.status === 'SCHEDULED'"
+                            v-if="wo.status === 'IN_PROGRESS' || wo.status === 'REVISION_NEEDED' || wo.status === 'SCHEDULED' || wo.status === 'PENDING_CONTINUATION'"
                             type="button"
                             class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-500 active:scale-95"
                             @click="openReportModal(wo)"
@@ -1590,6 +1738,146 @@ function statusBadge(status: string) {
                                 class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#ff6b26] disabled:opacity-50"
                             >
                                 {{ createForm.processing ? 'Membuat...' : 'Terbitkan Work Order' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- MODAL: Lanjutkan Pekerjaan Besok (Teknisi)                        -->
+        <!-- ----------------------------------------------------------------- -->
+        <Teleport to="body">
+            <div v-if="showPostponeModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div class="flex items-center gap-2">
+                            <CalendarClock class="size-5 text-amber-500" />
+                            <h3 class="text-base font-bold text-foreground">Lanjutkan Pekerjaan Besok</h3>
+                        </div>
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showPostponeModal = false">
+                            <X class="size-5" />
+                        </button>
+                    </div>
+
+                    <form class="mt-4 space-y-4" @submit.prevent="submitPostpone">
+                        <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                            <p class="font-bold text-foreground">{{ activeWoForPostpone?.wo_number }}</p>
+                            <p class="text-muted-foreground">Pelanggan: {{ activeWoForPostpone?.customer?.nama_pelanggan }}</p>
+                            <p class="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                                Pekerjaan yang belum selesai hari ini akan dialihkan untuk dilanjutkan besok dan dilaporkan ke SPV / Manager.
+                            </p>
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Alasan / Kendala Belum Selesai Hari Ini *</label>
+                            <textarea
+                                v-model="postponeForm.reason"
+                                required
+                                rows="3"
+                                placeholder="Contoh: Cuaca hujan lebat, penarikan kabel dihentikan demi keselamatan / Menunggu izin akses gedung besok pagi..."
+                                class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                            <p v-if="postponeForm.errors.reason" class="mt-1 text-xs text-rose-500">{{ postponeForm.errors.reason }}</p>
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Waktu Rencana Lanjutan *</label>
+                            <input
+                                v-model="postponeForm.continuation_scheduled_at"
+                                type="datetime-local"
+                                required
+                                class="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            />
+                            <p v-if="postponeForm.errors.continuation_scheduled_at" class="mt-1 text-xs text-rose-500">{{ postponeForm.errors.continuation_scheduled_at }}</p>
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Catatan Tambahan (Opsional)</label>
+                            <textarea
+                                v-model="postponeForm.notes"
+                                rows="2"
+                                placeholder="Catatan teknis atau progres yang sudah terselesaikan hari ini..."
+                                class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
+                            <button
+                                type="button"
+                                class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                @click="showPostponeModal = false"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="postponeForm.processing"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-500 disabled:opacity-50"
+                            >
+                                <CalendarClock class="size-4" />
+                                <span>{{ postponeForm.processing ? 'Menyimpan...' : 'Simpan & Lanjut Besok' }}</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- MODAL: Konfirmasi Kelanjutan oleh SPV / Manager                   -->
+        <!-- ----------------------------------------------------------------- -->
+        <Teleport to="body">
+            <div v-if="showAcknowledgeModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div class="flex items-center gap-2">
+                            <ShieldCheck class="size-5 text-purple-600" />
+                            <h3 class="text-base font-bold text-foreground">Konfirmasi Kelanjutan Pekerjaan</h3>
+                        </div>
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showAcknowledgeModal = false">
+                            <X class="size-5" />
+                        </button>
+                    </div>
+
+                    <form class="mt-4 space-y-4" @submit.prevent="submitAcknowledge">
+                        <div class="rounded-xl bg-muted/40 p-3 text-xs space-y-1">
+                            <p class="font-bold text-foreground">{{ activeWoForAcknowledge?.wo_number }}</p>
+                            <p class="text-muted-foreground">Pelanggan: {{ activeWoForAcknowledge?.customer?.nama_pelanggan }}</p>
+                            <p class="text-muted-foreground">Teknisi: {{ activeWoForAcknowledge?.assigned_technician?.name ?? '-' }}</p>
+                            <div class="mt-2 rounded-lg bg-amber-500/10 p-2 text-amber-700 dark:text-amber-300">
+                                <p class="font-bold">Kendala dilaporkan:</p>
+                                <p class="text-[11px]">{{ activeWoForAcknowledge?.continuation_reason }}</p>
+                                <p class="mt-1 font-bold">Rencana Lanjutan: {{ formatDateTime(activeWoForAcknowledge?.continuation_scheduled_at ?? null) }}</p>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-foreground">Catatan / Arahan SPV (Opsional)</label>
+                            <textarea
+                                v-model="acknowledgeForm.notes"
+                                rows="3"
+                                placeholder="Tuliskan arahan atau verifikasi penyesuaian jadwal untuk teknisi..."
+                                class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
+                            <button
+                                type="button"
+                                class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                @click="showAcknowledgeModal = false"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                type="submit"
+                                :disabled="acknowledgeForm.processing"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-600 to-[#fb4f00] px-4 py-2 text-xs font-bold text-white shadow-xs hover:brightness-105 disabled:opacity-50"
+                            >
+                                <CheckCircle2 class="size-4" />
+                                <span>{{ acknowledgeForm.processing ? 'Menyimpan...' : 'Ketahui & Konfirmasi' }}</span>
                             </button>
                         </div>
                     </form>

@@ -1,22 +1,33 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import {
+    Activity,
+    AlertCircle,
     ArrowDownToLine,
     ArrowRight,
     ArrowUpFromLine,
     Boxes,
+    Cable,
+    Calendar,
+    CalendarClock,
+    CheckCircle2,
+    ChevronRight,
+    ClipboardList,
     Clock,
     FileSpreadsheet,
+    HardDrive,
     Package,
     Plus,
     RadioTower,
-    Search,
     ShieldAlert,
     ShieldCheck,
     TriangleAlert,
+    User,
     Users,
+    Wifi,
+    Wrench,
 } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 import type { ReportRow } from '@/types/inventory';
@@ -25,7 +36,7 @@ defineOptions({
     layout: {
         breadcrumbs: [
             {
-                title: 'Dashboard Gudang',
+                title: 'Dashboard Operasional',
                 href: dashboard(),
             },
         ],
@@ -39,13 +50,55 @@ const props = defineProps<{
         total_remaining: number;
         active_customers: number;
         pending_approvals?: number;
+        total_work_orders?: number;
+        active_operations?: number;
+        pending_continuation_wo?: number;
+        waiting_verification_wo?: number;
+        total_devices?: number;
+        my_tasks_count?: number;
     };
+    woStats?: {
+        total: number;
+        pending_schedule: number;
+        scheduled: number;
+        in_progress: number;
+        pending_continuation: number;
+        waiting_verification: number;
+        completed: number;
+        active_operations: number;
+        my_tasks_count: number;
+    };
+    recentWorkOrders?: any[];
+    customerOverview?: {
+        total: number;
+        active: number;
+        pending_installation: number;
+        fo_count: number;
+        wireless_count: number;
+        manage_service_count: number;
+        non_manage_service_count: number;
+        total_bts: number;
+        active_bts: number;
+    };
+    deviceOverview?: {
+        total_devices: number;
+        active_devices: number;
+        passive_devices: number;
+        recent_installed: any[];
+    };
+    actionAlerts?: {
+        pending_approvals: number;
+        waiting_verifications: number;
+        pending_continuations: number;
+        my_active_tasks: number;
+    };
+    recentActivities?: any[];
     recentIncoming: ReportRow[];
     recentOutgoing: ReportRow[];
     lowStock: { item: string; stock: number; min: number; type: string }[];
 }>();
 
-const { roleLabel, role, canViewReports, canManage, canApprove } = useRole();
+const { roleLabel, role, canViewReports, canManage, canApprove, isTeknisi } = useRole();
 
 const currentDate = new Intl.DateTimeFormat('id-ID', {
     weekday: 'long',
@@ -54,116 +107,182 @@ const currentDate = new Intl.DateTimeFormat('id-ID', {
     year: 'numeric',
 }).format(new Date());
 
-const stats = computed(() => [
+// Tab selector for recent movements
+const movementTab = ref<'incoming' | 'outgoing'>('incoming');
+
+// Primary 6 KPI Cards
+const mainMetrics = computed(() => [
     {
-        label: 'Barang Masuk (Bulan ini)',
-        value: props.stats.incoming_this_month.toLocaleString('id-ID'),
-        icon: ArrowDownToLine,
-        color: 'emerald',
-        badge: 'Inflow',
-        href: '/barang-masuk',
-        tone: 'text-emerald-500 bg-emerald-500/10 border-emerald-500/20',
-        gradient: 'from-emerald-500/10 to-transparent',
-    },
-    {
-        label: 'Barang Keluar (Bulan ini)',
-        value: props.stats.outgoing_this_month.toLocaleString('id-ID'),
-        icon: ArrowUpFromLine,
-        color: 'orange',
-        badge: 'Outflow',
-        href: '/barang-keluar',
-        tone: 'text-[#fb4f00] bg-[#fb4f00]/10 border-[#fb4f00]/20',
-        gradient: 'from-[#fb4f00]/10 to-transparent',
-    },
-    {
-        label: 'Total Stock Tersedia',
-        value: props.stats.total_remaining.toLocaleString('id-ID'),
-        icon: Boxes,
-        color: 'blue',
-        badge: 'Gudang',
-        href: '/stok',
-        tone: 'text-sky-500 bg-sky-500/10 border-sky-500/20',
-        gradient: 'from-sky-500/10 to-transparent',
+        label: 'Operasi WO Berjalan',
+        value: (props.woStats?.active_operations ?? props.stats.active_operations ?? 0).toLocaleString('id-ID'),
+        detail: `${props.woStats?.in_progress ?? 0} dikerjakan, ${props.woStats?.pending_continuation ?? 0} lanjut besok`,
+        icon: Wrench,
+        href: '/work-orders',
+        badge: 'Work Order',
+        tone: 'text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-400',
+        gradient: 'from-indigo-500/15 to-transparent',
     },
     {
         label: 'Pelanggan Aktif',
-        value: props.stats.active_customers.toLocaleString('id-ID'),
+        value: (props.customerOverview?.active ?? props.stats.active_customers ?? 0).toLocaleString('id-ID'),
+        detail: `${props.customerOverview?.fo_count ?? 0} FO • ${props.customerOverview?.wireless_count ?? 0} Wireless`,
         icon: Users,
-        color: 'violet',
-        badge: 'Relasi',
         href: '/pelanggan',
-        tone: 'text-purple-500 bg-purple-500/10 border-purple-500/20',
-        gradient: 'from-purple-500/10 to-transparent',
+        badge: 'Pelanggan',
+        tone: 'text-purple-600 bg-purple-500/10 border-purple-500/20 dark:text-purple-400',
+        gradient: 'from-purple-500/15 to-transparent',
+    },
+    {
+        label: 'Perangkat di Pelanggan',
+        value: (props.deviceOverview?.total_devices ?? props.stats.total_devices ?? 0).toLocaleString('id-ID'),
+        detail: `${props.deviceOverview?.active_devices ?? 0} Aktif • ${props.deviceOverview?.passive_devices ?? 0} Pasif`,
+        icon: HardDrive,
+        href: canManage.value ? '/rekap-perangkat' : '/pelanggan',
+        badge: 'Perangkat',
+        tone: 'text-teal-600 bg-teal-500/10 border-teal-500/20 dark:text-teal-400',
+        gradient: 'from-teal-500/15 to-transparent',
+    },
+    {
+        label: 'Total Stok Tersedia',
+        value: props.stats.total_remaining.toLocaleString('id-ID'),
+        detail: `${props.lowStock.length} barang menipis`,
+        icon: Boxes,
+        href: '/stok',
+        badge: 'Gudang',
+        tone: 'text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-400',
+        gradient: 'from-sky-500/15 to-transparent',
+    },
+    {
+        label: 'Barang Masuk (Bulan Ini)',
+        value: props.stats.incoming_this_month.toLocaleString('id-ID'),
+        detail: 'Total transaksi inflow',
+        icon: ArrowDownToLine,
+        href: '/barang-masuk',
+        badge: 'Inflow',
+        tone: 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-400',
+        gradient: 'from-emerald-500/15 to-transparent',
+    },
+    {
+        label: 'Barang Keluar (Bulan Ini)',
+        value: props.stats.outgoing_this_month.toLocaleString('id-ID'),
+        detail: 'Total transaksi outflow',
+        icon: ArrowUpFromLine,
+        href: '/barang-keluar',
+        badge: 'Outflow',
+        tone: 'text-[#fb4f00] bg-[#fb4f00]/10 border-[#fb4f00]/20',
+        gradient: 'from-[#fb4f00]/15 to-transparent',
     },
 ]);
+
+function formatDateTime(val: string | null | undefined): string {
+    if (!val) return '-';
+    return new Date(val).toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function formatDateOnly(val: string | null | undefined): string {
+    if (!val) return '-';
+    return new Date(val).toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    });
+}
+
+function woStatusBadge(status: string) {
+    switch (status) {
+        case 'PENDING_SCHEDULE':
+            return { label: 'Menunggu Jadwal', class: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20' };
+        case 'SCHEDULED':
+            return { label: 'Terjadwal', class: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20' };
+        case 'IN_PROGRESS':
+            return { label: 'Sedang Dikerjakan', class: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20' };
+        case 'PENDING_CONTINUATION':
+            return { label: 'Lanjut Besok', class: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20' };
+        case 'WAITING_VERIFICATION':
+            return { label: 'Menunggu Verifikasi', class: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/20' };
+        case 'REVISION_NEEDED':
+            return { label: 'Perlu Revisi', class: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/20' };
+        case 'COMPLETED':
+            return { label: 'Selesai', class: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' };
+        default:
+            return { label: status, class: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-400 border-zinc-500/20' };
+    }
+}
 </script>
 
 <template>
-    <Head title="Dashboard Gudang" />
+    <Head title="Dashboard Operasional & Inventaris" />
 
     <div class="flex flex-1 flex-col gap-6 p-4 md:p-6">
         <!-- Hero Banner with BLiP Accent -->
-        <div
-            class="relative overflow-hidden rounded-2xl border border-border/70 bg-card p-6 shadow-sm"
-        >
+        <div class="relative overflow-hidden rounded-2xl border border-border/70 bg-card p-6 shadow-sm">
             <!-- Decorative BLiP Ambient Glow -->
-            <div
-                class="pointer-events-none absolute -top-16 -right-16 h-64 w-64 rounded-full bg-gradient-to-br from-[#fb4f00]/20 to-transparent blur-3xl dark:from-[#fb4f00]/25"
-            ></div>
-            <div
-                class="pointer-events-none absolute bottom-0 left-0 h-1 w-full bg-gradient-to-r from-[#fb4f00] via-orange-400 to-transparent"
-            ></div>
+            <div class="pointer-events-none absolute -top-16 -right-16 h-64 w-64 rounded-full bg-gradient-to-br from-[#fb4f00]/20 via-indigo-500/15 to-transparent blur-3xl dark:from-[#fb4f00]/25"></div>
+            <div class="pointer-events-none absolute bottom-0 left-0 h-1 w-full bg-gradient-to-r from-[#fb4f00] via-orange-400 to-indigo-500"></div>
 
-            <div
-                class="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
-            >
+            <div class="relative z-10 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                 <div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <span
-                            class="inline-flex items-center gap-1.5 rounded-full border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-2.5 py-0.5 text-xs font-semibold text-[#fb4f00]"
-                        >
-                            <span
-                                class="size-1.5 animate-pulse rounded-full bg-[#fb4f00]"
-                            ></span>
-                            BLiP Nusra Warehouse
+                        <span class="inline-flex items-center gap-1.5 rounded-full border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-2.5 py-0.5 text-xs font-bold text-[#fb4f00]">
+                            <span class="size-1.5 animate-pulse rounded-full bg-[#fb4f00]"></span>
+                            BLiP Nusra Operational Hub
                         </span>
-                        <span class="text-xs text-muted-foreground">{{
-                            currentDate
-                        }}</span>
+                        <span class="text-xs text-muted-foreground">{{ currentDate }}</span>
+                        <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-foreground">
+                            Role: {{ roleLabel }}
+                        </span>
                     </div>
-                    <h1
-                        class="mt-2 text-2xl font-bold tracking-tight text-foreground md:text-3xl"
-                    >
-                        Dashboard Inventaris & Logistik
+                    <h1 class="mt-2 text-2xl font-extrabold tracking-tight text-foreground md:text-3xl">
+                        Dashboard Operasional & Inventaris
                     </h1>
                     <p class="mt-1 text-sm text-muted-foreground">
-                        Kelola lalu lintas perangkat jaringan, stock gudang,
-                        pelanggan, dan site BTS BLiP.
+                        Pusat kendali terintegrasi instalasi pelanggan, jadwal teknisi lapangan, alur perangkat aktif/pasif, dan inventaris gudang BLiP.
                     </p>
                 </div>
 
                 <!-- Quick Action Buttons -->
-                <div class="flex flex-wrap items-center gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                    <Link
+                        v-if="canManage"
+                        href="/work-orders"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
+                    >
+                        <ClipboardList class="size-4" />
+                        <span>Work Order</span>
+                    </Link>
                     <Link
                         href="/barang-masuk"
-                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-all hover:brightness-105 active:scale-95"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
                     >
                         <ArrowDownToLine class="size-4" />
                         <span>Barang Masuk</span>
                     </Link>
                     <Link
                         href="/barang-keluar"
-                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-[#fb4f00]/20 transition-all hover:shadow-[#fb4f00]/30 hover:brightness-105 active:scale-95"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-3.5 py-2 text-xs font-bold text-white shadow-xs shadow-[#fb4f00]/20 transition-all hover:brightness-105 active:scale-95"
                     >
                         <ArrowUpFromLine class="size-4" />
                         <span>Barang Keluar</span>
                     </Link>
                     <Link
                         href="/stok"
-                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground transition-all hover:border-[#fb4f00]/40 hover:bg-[#fb4f00]/5 active:scale-95"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground transition-all hover:border-[#fb4f00]/40 hover:bg-[#fb4f00]/5 active:scale-95"
                     >
                         <Boxes class="size-4 text-[#fb4f00]" />
-                        <span>Stok Barang</span>
+                        <span>Stok</span>
+                    </Link>
+                    <Link
+                        href="/pelanggan"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground transition-all hover:border-[#fb4f00]/40 hover:bg-[#fb4f00]/5 active:scale-95"
+                    >
+                        <Users class="size-4 text-purple-500" />
+                        <span>Pelanggan</span>
                     </Link>
                     <Link
                         v-if="canViewReports"
@@ -177,633 +296,573 @@ const stats = computed(() => [
             </div>
         </div>
 
-        <!-- Pending Approval Alert for Manager / SPV -->
-        <div
-            v-if="canApprove && (props.stats.pending_approvals || 0) > 0"
-            class="flex flex-col items-start justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 shadow-xs sm:flex-row sm:items-center"
-        >
-            <div class="flex items-center gap-3">
-                <div
-                    class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400"
-                >
-                    <Clock class="size-5" />
+        <!-- Action Alerts Banner Hub -->
+        <div v-if="(actionAlerts?.pending_approvals || 0) > 0 || (actionAlerts?.waiting_verifications || 0) > 0 || (actionAlerts?.pending_continuations || 0) > 0 || (isTeknisi && (actionAlerts?.my_active_tasks || 0) > 0)" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <!-- 1. Pending Approvals (SPV / Manager) -->
+            <div
+                v-if="canApprove && (actionAlerts?.pending_approvals || 0) > 0"
+                class="flex items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-4 shadow-2xs"
+            >
+                <div class="flex items-center gap-3">
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400">
+                        <Clock class="size-5" />
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-foreground">
+                            {{ actionAlerts?.pending_approvals }} Transaksi Pending Approval
+                        </h3>
+                        <p class="text-[11px] text-muted-foreground">
+                            Mutasi gudang teknisi menunggu persetujuan
+                        </p>
+                    </div>
                 </div>
-                <div>
-                    <h3 class="text-sm font-bold text-foreground">
-                        {{ props.stats.pending_approvals }} Permintaan Transaksi
-                        Menunggu Approval
-                    </h3>
-                    <p class="text-xs text-muted-foreground">
-                        Inputan dari tim teknis memerlukan verifikasi &
-                        approval sebelum memutasi stok gudang.
-                    </p>
-                </div>
-            </div>
-            <div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
                 <Link
                     href="/persetujuan"
-                    class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-[#fb4f00] to-[#ff6b26] px-4 py-2 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-amber-600 active:scale-95"
                 >
-                    <ShieldCheck class="size-4" />
-                    <span
-                        >Approval Hub ({{
-                            props.stats.pending_approvals
-                        }})</span
-                    >
+                    <span>Tinjau</span>
+                    <ChevronRight class="size-3.5" />
+                </Link>
+            </div>
+
+            <!-- 2. Waiting WO Verifications (SPV / Manager) -->
+            <div
+                v-if="canApprove && (actionAlerts?.waiting_verifications || 0) > 0"
+                class="flex items-center justify-between gap-3 rounded-2xl border border-purple-500/40 bg-purple-500/10 p-4 shadow-2xs"
+            >
+                <div class="flex items-center gap-3">
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-purple-500/20 text-purple-600 dark:text-purple-400">
+                        <ShieldCheck class="size-5" />
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-foreground">
+                            {{ actionAlerts?.waiting_verifications }} Laporan WO Menunggu Verifikasi
+                        </h3>
+                        <p class="text-[11px] text-muted-foreground">
+                            Hasil instalasi lapangan siap diverifikasi
+                        </p>
+                    </div>
+                </div>
+                <Link
+                    href="/work-orders?status=WAITING_VERIFICATION"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-purple-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-purple-700 active:scale-95"
+                >
+                    <span>Verifikasi</span>
+                    <ChevronRight class="size-3.5" />
+                </Link>
+            </div>
+
+            <!-- 3. Pending Continuation Notice (SPV / Manager) -->
+            <div
+                v-if="canManage && (actionAlerts?.pending_continuations || 0) > 0"
+                class="flex items-center justify-between gap-3 rounded-2xl border border-orange-500/40 bg-orange-500/10 p-4 shadow-2xs"
+            >
+                <div class="flex items-center gap-3">
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-orange-500/20 text-orange-600 dark:text-orange-400">
+                        <CalendarClock class="size-5" />
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-foreground">
+                            {{ actionAlerts?.pending_continuations }} WO Dilanjutkan Besok
+                        </h3>
+                        <p class="text-[11px] text-muted-foreground">
+                            Pekerjaan tertunda memerlukan konfirmasi SPV
+                        </p>
+                    </div>
+                </div>
+                <Link
+                    href="/work-orders?status=PENDING_CONTINUATION"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#fb4f00] px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-[#ff6b26] active:scale-95"
+                >
+                    <span>Ketahui</span>
+                    <ChevronRight class="size-3.5" />
+                </Link>
+            </div>
+
+            <!-- 4. Technician Active Tasks Alert -->
+            <div
+                v-if="isTeknisi && (actionAlerts?.my_active_tasks || 0) > 0"
+                class="flex items-center justify-between gap-3 rounded-2xl border border-indigo-500/40 bg-indigo-500/10 p-4 shadow-2xs sm:col-span-2 lg:col-span-1"
+            >
+                <div class="flex items-center gap-3">
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 text-indigo-600 dark:text-indigo-400">
+                        <Wrench class="size-5" />
+                    </div>
+                    <div>
+                        <h3 class="text-xs font-bold text-foreground">
+                            {{ actionAlerts?.my_active_tasks }} Tugas Lapangan Anda
+                        </h3>
+                        <p class="text-[11px] text-muted-foreground">
+                            Work Order aktif yang ditugaskan kepada Anda
+                        </p>
+                    </div>
+                </div>
+                <Link
+                    href="/work-orders?my_tasks=true"
+                    class="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-indigo-700 active:scale-95"
+                >
+                    <span>Tugas Saya</span>
+                    <ChevronRight class="size-3.5" />
                 </Link>
             </div>
         </div>
 
-        <!-- Metric Stat Cards -->
-        <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <!-- Primary 6 Metric Cards -->
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <Link
-                v-for="s in stats"
-                :key="s.label"
-                :href="s.href"
-                class="group relative block overflow-hidden rounded-2xl border border-border/80 bg-card p-5 shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#fb4f00]/30 hover:shadow-md active:scale-95"
+                v-for="m in mainMetrics"
+                :key="m.label"
+                :href="m.href"
+                class="group relative block overflow-hidden rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-[#fb4f00]/40 hover:shadow-md active:scale-95"
             >
-                <div
-                    :class="[
-                        'pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r',
-                        s.gradient,
-                    ]"
-                ></div>
-                <div class="flex items-start justify-between gap-3">
+                <div :class="['pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r', m.gradient]"></div>
+                <div class="flex items-start justify-between gap-2">
                     <div>
-                        <div class="flex items-center gap-2">
-                            <span
-                                class="text-xs font-medium text-muted-foreground"
-                                >{{ s.label }}</span
-                            >
-                        </div>
-                        <p
-                            class="mt-2 text-3xl font-bold tracking-tight text-foreground"
-                        >
-                            {{ s.value }}
-                        </p>
+                        <span class="text-xs font-semibold text-muted-foreground">{{ m.label }}</span>
+                        <p class="mt-1 text-2xl font-extrabold tracking-tight text-foreground">{{ m.value }}</p>
                     </div>
-                    <div
-                        :class="[
-                            'rounded-xl border p-2.5 transition-transform duration-200 group-hover:scale-110',
-                            s.tone,
-                        ]"
-                    >
-                        <component :is="s.icon" class="size-5" />
+                    <div :class="['rounded-xl border p-2 transition-transform duration-200 group-hover:scale-110', m.tone]">
+                        <component :is="m.icon" class="size-4" />
                     </div>
                 </div>
-                <div
-                    class="mt-4 flex items-center justify-between border-t border-border/40 pt-2.5 text-[11px] text-muted-foreground"
-                >
-                    <span class="rounded bg-muted px-1.5 py-0.5 font-medium">{{
-                        s.badge
-                    }}</span>
-                    <span
-                        class="text-xs font-medium text-[#fb4f00] opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
-                        >&rarr; Buka Halaman</span
-                    >
+                <div class="mt-3 flex items-center justify-between border-t border-border/40 pt-2 text-[11px] text-muted-foreground">
+                    <span class="truncate font-medium">{{ m.detail }}</span>
+                    <span class="text-xs font-bold text-[#fb4f00] opacity-0 transition-opacity group-hover:opacity-100">&rarr;</span>
                 </div>
             </Link>
         </div>
 
-        <!-- 1. Barang Masuk Terbaru (Full-Width Card) -->
-        <div
-            class="w-full min-w-0 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs transition-all hover:border-border"
-        >
-            <div
-                class="flex items-center justify-between border-b border-border/70 px-4 py-3.5 sm:px-5 sm:py-4"
-            >
-                <div class="flex min-w-0 items-center gap-2.5">
-                    <div
-                        class="shrink-0 rounded-lg bg-emerald-500/10 p-1.5 text-emerald-600 dark:text-emerald-400"
-                    >
-                        <ArrowDownToLine class="size-4" />
+        <!-- Work Order Operations Pipeline & Recent Tasks -->
+        <div class="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs">
+            <div class="flex flex-col gap-3 border-b border-border/70 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+                <div class="flex items-center gap-2.5">
+                    <div class="rounded-xl bg-indigo-500/10 p-2 text-indigo-600 dark:text-indigo-400">
+                        <ClipboardList class="size-5" />
                     </div>
-                    <div class="min-w-0">
-                        <h2
-                            class="truncate text-sm font-semibold text-foreground"
-                        >
-                            Barang Masuk Terbaru
-                        </h2>
-                        <p class="truncate text-xs text-muted-foreground">
-                            Penerimaan stok perangkat & komponen
+                    <div>
+                        <h2 class="text-base font-bold text-foreground">Pipeline Work Order & Lapangan</h2>
+                        <p class="text-xs text-muted-foreground">
+                            Pantau pergerakan jadwal instalasi, tugas aktif teknisi, dan verifikasi penyelesaian.
                         </p>
                     </div>
                 </div>
                 <Link
-                    href="/barang-masuk"
-                    class="group ml-2 inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#fb4f00] hover:underline"
+                    href="/work-orders"
+                    class="group inline-flex items-center gap-1.5 text-xs font-bold text-[#fb4f00] hover:underline"
                 >
-                    <span>Lihat Semua</span>
-                    <ArrowRight
-                        class="size-3.5 transition-transform group-hover:translate-x-0.5"
-                    />
+                    <span>Buka Semua Work Order</span>
+                    <ArrowRight class="size-3.5 transition-transform group-hover:translate-x-0.5" />
                 </Link>
             </div>
 
-            <!-- Desktop Table View -->
-            <div class="hidden overflow-x-auto md:block">
-                <table class="w-full text-left text-sm">
-                    <thead
-                        class="border-b border-border/60 bg-muted/40 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
-                    >
-                        <tr>
-                            <th class="px-5 py-3 whitespace-nowrap">Tanggal</th>
-                            <th class="px-5 py-3 whitespace-nowrap">
-                                Perangkat / Barang
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">Tipe</th>
-                            <th class="px-5 py-3 text-right whitespace-nowrap">
-                                Jumlah
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">
-                                No. Referensi
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">Petugas</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-border/50 text-xs">
-                        <tr
-                            v-for="r in recentIncoming"
-                            :key="r.id"
-                            class="transition-colors hover:bg-[#fb4f00]/[0.03] dark:hover:bg-[#fb4f00]/[0.05]"
-                        >
-                            <td
-                                class="px-5 py-3 font-mono whitespace-nowrap text-muted-foreground"
-                            >
-                                {{ r.date }}
-                            </td>
-                            <td
-                                class="min-w-[200px] px-5 py-3 font-medium whitespace-nowrap text-foreground"
-                            >
-                                {{ r.item }}
-                            </td>
-                            <td class="px-5 py-3 whitespace-nowrap">
-                                <span
-                                    class="inline-flex rounded-full border border-border/80 bg-background px-2 py-0.5 text-[10px] font-medium"
-                                >
-                                    {{ r.type }}
-                                </span>
-                            </td>
-                            <td
-                                class="px-5 py-3 text-right font-bold whitespace-nowrap text-emerald-600 dark:text-emerald-400"
-                            >
-                                +{{ r.qty }}
-                            </td>
-                            <td
-                                class="px-5 py-3 font-mono whitespace-nowrap text-muted-foreground"
-                            >
-                                {{ r.ref }}
-                            </td>
-                            <td class="px-5 py-3 whitespace-nowrap">
-                                <span
-                                    class="inline-flex items-center gap-1 rounded bg-muted/70 px-2 py-0.5 font-medium text-foreground"
-                                >
-                                    {{ r.user }}
-                                </span>
-                            </td>
-                        </tr>
-                        <tr v-if="!recentIncoming.length">
-                            <td
-                                colspan="6"
-                                class="px-5 py-8 text-center text-muted-foreground"
-                            >
-                                <Package
-                                    class="mx-auto mb-2 size-8 text-muted-foreground/40"
-                                />
-                                Belum ada transaksi barang masuk.
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Mobile Interactive Cards View -->
-            <div class="block divide-y divide-border/60 md:hidden">
-                <div
-                    v-for="r in recentIncoming"
-                    :key="r.id"
-                    class="space-y-2.5 p-4 transition-colors active:bg-muted/30"
-                >
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0 flex-1">
-                            <p
-                                class="text-xs font-bold break-words text-foreground"
-                            >
-                                {{ r.item }}
-                            </p>
-                            <p class="mt-0.5 text-[11px] text-muted-foreground">
-                                {{ r.date }} · Ref:
-                                <span class="font-mono font-medium">{{
-                                    r.ref
-                                }}</span>
-                            </p>
-                        </div>
-                        <span
-                            class="inline-flex shrink-0 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-extrabold text-emerald-600 dark:text-emerald-400"
-                        >
-                            +{{ r.qty }}
-                        </span>
-                    </div>
-                    <div
-                        class="flex items-center justify-between pt-0.5 text-[11px] text-muted-foreground"
-                    >
-                        <span
-                            class="inline-flex rounded-full border border-border/80 bg-background px-2 py-0.5 text-[10px] font-medium"
-                        >
-                            {{ r.type }}
-                        </span>
-                        <span>Petugas: {{ r.user }}</span>
-                    </div>
-                </div>
-                <div
-                    v-if="!recentIncoming.length"
-                    class="p-6 text-center text-xs text-muted-foreground"
-                >
-                    <Package
-                        class="mx-auto mb-2 size-7 text-muted-foreground/40"
-                    />
-                    Belum ada transaksi barang masuk.
-                </div>
-            </div>
-        </div>
-
-        <!-- 2. Peringatan Stok Menipis (Full-Width Card matching Barang Keluar) -->
-        <div
-            class="w-full min-w-0 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs transition-all hover:border-border"
-        >
-            <div
-                class="flex items-center justify-between border-b border-border/70 px-4 py-3.5 sm:px-5 sm:py-4"
-            >
-                <div class="flex min-w-0 items-center gap-2.5">
-                    <div
-                        class="shrink-0 rounded-lg bg-amber-500/10 p-1.5 text-amber-500"
-                    >
-                        <TriangleAlert class="size-4" />
-                    </div>
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <h2
-                                class="truncate text-sm font-semibold text-foreground"
-                            >
-                                Peringatan Stok Menipis
-                            </h2>
-                            <span
-                                v-if="lowStock.length"
-                                class="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400"
-                            >
-                                {{ lowStock.length }} Item
-                            </span>
-                        </div>
-                        <p class="truncate text-xs text-muted-foreground">
-                            Item dengan kuota mendekati atau di bawah batas
-                            minimum
-                        </p>
-                    </div>
-                </div>
+            <!-- Pipeline Status Mini Cards -->
+            <div class="grid grid-cols-2 divide-y divide-border/60 border-b border-border/60 sm:grid-cols-3 sm:divide-y-0 sm:divide-x lg:grid-cols-6">
                 <Link
-                    href="/stok"
-                    class="group ml-2 inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-amber-600 hover:underline dark:text-amber-400"
+                    href="/work-orders?status=PENDING_SCHEDULE"
+                    class="flex flex-col p-4 transition-colors hover:bg-muted/40"
                 >
-                    <span>Lihat Stok</span>
-                    <ArrowRight
-                        class="size-3.5 transition-transform group-hover:translate-x-0.5"
-                    />
+                    <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Butuh Jadwal</span>
+                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ woStats?.pending_schedule ?? 0 }}</span>
+                    <span class="text-[10px] text-muted-foreground">Antrean awal</span>
+                </Link>
+
+                <Link
+                    href="/work-orders?status=SCHEDULED"
+                    class="flex flex-col p-4 transition-colors hover:bg-muted/40"
+                >
+                    <span class="text-xs font-semibold text-blue-600 dark:text-blue-400">Terjadwal</span>
+                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ woStats?.scheduled ?? 0 }}</span>
+                    <span class="text-[10px] text-muted-foreground">Siap dieksekusi</span>
+                </Link>
+
+                <Link
+                    href="/work-orders?status=IN_PROGRESS"
+                    class="flex flex-col p-4 transition-colors hover:bg-muted/40"
+                >
+                    <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">Sedang Dikerjakan</span>
+                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ woStats?.in_progress ?? 0 }}</span>
+                    <span class="text-[10px] text-muted-foreground">Teknisi di lapangan</span>
+                </Link>
+
+                <Link
+                    href="/work-orders?status=PENDING_CONTINUATION"
+                    class="flex flex-col p-4 transition-colors hover:bg-muted/40"
+                >
+                    <span class="text-xs font-semibold text-amber-600 dark:text-amber-400">Lanjut Besok</span>
+                    <span class="mt-1 text-xl font-extrabold text-amber-600 dark:text-amber-400">{{ woStats?.pending_continuation ?? 0 }}</span>
+                    <span class="text-[10px] text-muted-foreground">Tertunda hari ini</span>
+                </Link>
+
+                <Link
+                    href="/work-orders?status=WAITING_VERIFICATION"
+                    class="flex flex-col p-4 transition-colors hover:bg-muted/40"
+                >
+                    <span class="text-xs font-semibold text-purple-600 dark:text-purple-400">Verifikasi</span>
+                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ woStats?.waiting_verification ?? 0 }}</span>
+                    <span class="text-[10px] text-muted-foreground">Menunggu SPV/Mgr</span>
+                </Link>
+
+                <Link
+                    href="/work-orders?status=COMPLETED"
+                    class="flex flex-col p-4 transition-colors hover:bg-muted/40"
+                >
+                    <span class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Selesai</span>
+                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ woStats?.completed ?? 0 }}</span>
+                    <span class="text-[10px] text-muted-foreground">Pelanggan aktif</span>
                 </Link>
             </div>
 
-            <!-- Desktop Table View -->
-            <div class="hidden overflow-x-auto md:block">
-                <table class="w-full text-left text-sm">
-                    <thead
-                        class="border-b border-border/60 bg-muted/40 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
-                    >
+            <!-- Recent Work Orders Table / List -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="border-b border-border/70 bg-muted/30 text-[11px] font-bold uppercase text-muted-foreground">
                         <tr>
-                            <th class="px-5 py-3 whitespace-nowrap">
-                                Nama Barang / Perangkat
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">Jenis</th>
-                            <th class="px-5 py-3 text-right whitespace-nowrap">
-                                Sisa Stok
-                            </th>
-                            <th class="px-5 py-3 text-right whitespace-nowrap">
-                                Batas Minimum
-                            </th>
-                            <th class="px-5 py-3 text-center whitespace-nowrap">
-                                Status
-                            </th>
-                            <th class="px-5 py-3 text-right whitespace-nowrap">
-                                Aksi
-                            </th>
+                            <th class="px-4 py-3">No. Work Order</th>
+                            <th class="px-4 py-3">Pelanggan</th>
+                            <th class="px-4 py-3">Lastmile / Tipe</th>
+                            <th class="px-4 py-3">Teknisi Penanggung Jawab</th>
+                            <th class="px-4 py-3">Status</th>
+                            <th class="px-4 py-3">Jadwal / Waktu</th>
+                            <th class="px-4 py-3 text-right">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-border/50 text-xs">
+                    <tbody class="divide-y divide-border/60">
                         <tr
-                            v-for="l in lowStock"
-                            :key="l.item"
-                            class="transition-colors hover:bg-amber-500/[0.04]"
+                            v-for="wo in recentWorkOrders"
+                            :key="wo.id"
+                            class="transition-colors hover:bg-muted/30"
                         >
-                            <td
-                                class="min-w-[200px] px-5 py-3 font-semibold whitespace-nowrap text-foreground"
-                            >
-                                {{ l.item }}
+                            <td class="px-4 py-3 font-bold text-foreground">
+                                {{ wo.wo_number }}
                             </td>
-                            <td class="px-5 py-3 whitespace-nowrap">
+                            <td class="px-4 py-3">
+                                <div class="font-semibold text-foreground">{{ wo.customer?.nama_pelanggan ?? '-' }}</div>
+                                <div class="text-[11px] text-muted-foreground">CID: {{ wo.customer?.cid ?? '-' }}</div>
+                            </td>
+                            <td class="px-4 py-3">
+                                <span class="rounded bg-muted px-1.5 py-0.5 font-semibold text-[11px]">
+                                    {{ wo.customer?.lastmile || 'FO' }}
+                                </span>
+                                <span class="ml-1 text-[11px] text-muted-foreground">({{ wo.customer?.tipe_pelanggan || '-' }})</span>
+                            </td>
+                            <td class="px-4 py-3">
+                                <div class="flex items-center gap-1.5">
+                                    <User class="size-3.5 text-muted-foreground" />
+                                    <span class="font-medium text-foreground">{{ wo.assigned_technician?.name ?? 'Belum Ditugaskan' }}</span>
+                                </div>
+                            </td>
+                            <td class="px-4 py-3">
                                 <span
-                                    class="inline-flex rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
+                                    class="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold"
+                                    :class="woStatusBadge(wo.status).class"
                                 >
-                                    {{ l.type }}
+                                    {{ woStatusBadge(wo.status).label }}
                                 </span>
                             </td>
-                            <td class="px-5 py-3 text-right whitespace-nowrap">
-                                <span
-                                    class="inline-flex rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-extrabold text-amber-600 dark:text-amber-400"
-                                >
-                                    Sisa {{ l.stock }}
+                            <td class="px-4 py-3 text-muted-foreground">
+                                <span v-if="wo.status === 'PENDING_CONTINUATION' && wo.continuation_scheduled_at" class="font-semibold text-amber-600 dark:text-amber-400">
+                                    Besok: {{ formatDateTime(wo.continuation_scheduled_at) }}
+                                </span>
+                                <span v-else>
+                                    {{ formatDateTime(wo.scheduled_at) }}
                                 </span>
                             </td>
-                            <td
-                                class="px-5 py-3 text-right font-medium whitespace-nowrap text-muted-foreground"
-                            >
-                                {{ l.min }} unit
-                            </td>
-                            <td class="px-5 py-3 text-center whitespace-nowrap">
-                                <span
-                                    class="inline-flex rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400"
-                                >
-                                    Menipis
-                                </span>
-                            </td>
-                            <td class="px-5 py-3 text-right whitespace-nowrap">
+                            <td class="px-4 py-3 text-right">
                                 <Link
-                                    href="/barang-masuk"
-                                    class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-semibold text-[#fb4f00] transition-colors hover:border-[#fb4f00] hover:bg-[#fb4f00]/5 active:scale-95"
+                                    href="/work-orders"
+                                    class="font-bold text-[#fb4f00] hover:underline"
                                 >
-                                    + Restok
+                                    Buka Detail &rarr;
                                 </Link>
                             </td>
                         </tr>
-                        <tr v-if="!lowStock.length">
-                            <td
-                                colspan="6"
-                                class="px-5 py-8 text-center text-muted-foreground"
-                            >
-                                <Package
-                                    class="mx-auto mb-2 size-8 text-emerald-500/50"
-                                />
-                                Semua stok gudang aman (berada di atas kuota
-                                minimum).
+                        <tr v-if="!recentWorkOrders || recentWorkOrders.length === 0">
+                            <td colspan="7" class="py-8 text-center text-muted-foreground">
+                                Belum ada data Work Order tercatat.
                             </td>
                         </tr>
                     </tbody>
                 </table>
             </div>
+        </div>
 
-            <!-- Mobile Interactive Cards View -->
-            <div class="block divide-y divide-border/60 md:hidden">
-                <div
-                    v-for="l in lowStock"
-                    :key="l.item"
-                    class="space-y-3 p-4 transition-colors active:bg-amber-500/[0.04]"
-                >
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-1.5">
-                                <span
-                                    class="inline-flex rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400"
-                                >
-                                    Menipis
-                                </span>
-                                <span
-                                    class="inline-flex rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-                                >
-                                    {{ l.type }}
-                                </span>
-                            </div>
-                            <p
-                                class="mt-1 text-xs font-bold break-words text-foreground"
-                            >
-                                {{ l.item }}
-                            </p>
-                        </div>
-                        <div class="shrink-0 text-right">
-                            <span
-                                class="inline-flex rounded-lg bg-amber-500/20 px-2.5 py-1 text-xs font-extrabold text-amber-600 dark:text-amber-400"
-                            >
-                                Sisa {{ l.stock }}
-                            </span>
-                            <p class="mt-0.5 text-[10px] text-muted-foreground">
-                                Min: {{ l.min }} unit
-                            </p>
-                        </div>
+        <!-- Two Columns: Customer & Infrastructure Insights vs Warehouse & Devices -->
+        <div class="grid gap-6 lg:grid-cols-2">
+            <!-- Left Card: Customer & Network Infrastructure Breakdown -->
+            <div class="flex flex-col rounded-2xl border border-border/80 bg-card p-5 shadow-xs">
+                <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                    <div class="flex items-center gap-2">
+                        <RadioTower class="size-5 text-purple-600" />
+                        <h2 class="text-sm font-bold text-foreground">Distribusi Jaringan & Pelanggan</h2>
                     </div>
+                    <Link href="/pelanggan" class="text-xs font-bold text-[#fb4f00] hover:underline">
+                        Lihat Pelanggan &rarr;
+                    </Link>
+                </div>
 
-                    <!-- Progress bar (Visual stock vs min) -->
-                    <div class="space-y-1">
-                        <div
-                            class="flex justify-between text-[10px] font-medium text-muted-foreground"
-                        >
-                            <span>Ketersediaan Stok</span>
-                            <span
-                                class="font-semibold text-amber-600 dark:text-amber-400"
-                                >{{ l.stock }} / {{ l.min }} unit</span
-                            >
+                <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                    <!-- Lastmile Distribution FO vs Wireless -->
+                    <div class="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-foreground flex items-center gap-1.5">
+                                <Cable class="size-4 text-emerald-500" />
+                                Media Lastmile
+                            </span>
+                            <span class="text-[11px] font-semibold text-muted-foreground">
+                                {{ (customerOverview?.fo_count ?? 0) + (customerOverview?.wireless_count ?? 0) }} total
+                            </span>
                         </div>
-                        <div
-                            class="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-                        >
+                        <div class="space-y-1.5 pt-1">
+                            <div class="flex justify-between text-xs">
+                                <span class="font-medium text-emerald-600 dark:text-emerald-400">Fiber Optic (FO)</span>
+                                <span class="font-bold text-foreground">{{ customerOverview?.fo_count ?? 0 }}</span>
+                            </div>
+                            <div class="flex justify-between text-xs">
+                                <span class="font-medium text-amber-600 dark:text-amber-400">Wireless Radio</span>
+                                <span class="font-bold text-foreground">{{ customerOverview?.wireless_count ?? 0 }}</span>
+                            </div>
+                        </div>
+                        <!-- Visual bar -->
+                        <div class="h-2 w-full overflow-hidden rounded-full bg-muted flex">
                             <div
-                                class="h-full rounded-full bg-amber-500 transition-all"
-                                :style="{
-                                    width: `${Math.min(100, Math.max(8, (l.stock / Math.max(1, l.min)) * 100))}%`,
-                                }"
+                                class="bg-emerald-500 h-full"
+                                :style="{ width: `${((customerOverview?.fo_count ?? 0) / Math.max(1, ((customerOverview?.fo_count ?? 0) + (customerOverview?.wireless_count ?? 0)))) * 100}%` }"
+                            ></div>
+                            <div
+                                class="bg-amber-500 h-full"
+                                :style="{ width: `${((customerOverview?.wireless_count ?? 0) / Math.max(1, ((customerOverview?.fo_count ?? 0) + (customerOverview?.wireless_count ?? 0)))) * 100}%` }"
                             ></div>
                         </div>
                     </div>
 
-                    <div class="flex items-center justify-end pt-1">
-                        <Link
-                            href="/barang-masuk"
-                            class="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] py-2 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
-                        >
-                            <Plus class="size-3.5" />
-                            <span>Restok Barang Ini</span>
-                        </Link>
+                    <!-- Service Distribution Manage vs Non-Manage -->
+                    <div class="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-foreground flex items-center gap-1.5">
+                                <Wifi class="size-4 text-purple-500" />
+                                Tipe Layanan
+                            </span>
+                            <span class="text-[11px] font-semibold text-muted-foreground">
+                                {{ customerOverview?.total ?? 0 }} Pelanggan
+                            </span>
+                        </div>
+                        <div class="space-y-1.5 pt-1">
+                            <div class="flex justify-between text-xs">
+                                <span class="font-medium text-purple-600 dark:text-purple-400">Manage Service</span>
+                                <span class="font-bold text-foreground">{{ customerOverview?.manage_service_count ?? 0 }}</span>
+                            </div>
+                            <div class="flex justify-between text-xs">
+                                <span class="font-medium text-sky-600 dark:text-sky-400">Non Manage Service</span>
+                                <span class="font-bold text-foreground">{{ customerOverview?.non_manage_service_count ?? 0 }}</span>
+                            </div>
+                        </div>
+                        <!-- Visual bar -->
+                        <div class="h-2 w-full overflow-hidden rounded-full bg-muted flex">
+                            <div
+                                class="bg-purple-500 h-full"
+                                :style="{ width: `${((customerOverview?.manage_service_count ?? 0) / Math.max(1, ((customerOverview?.manage_service_count ?? 0) + (customerOverview?.non_manage_service_count ?? 0)))) * 100}%` }"
+                            ></div>
+                            <div
+                                class="bg-sky-500 h-full"
+                                :style="{ width: `${((customerOverview?.non_manage_service_count ?? 0) / Math.max(1, ((customerOverview?.manage_service_count ?? 0) + (customerOverview?.non_manage_service_count ?? 0)))) * 100}%` }"
+                            ></div>
+                        </div>
                     </div>
                 </div>
-                <div
-                    v-if="!lowStock.length"
-                    class="p-6 text-center text-xs text-muted-foreground"
-                >
-                    <Package class="mx-auto mb-2 size-7 text-emerald-500/50" />
-                    Semua stok gudang aman (berada di atas kuota minimum).
+
+                <!-- Perangkat Pelanggan Summary -->
+                <div class="mt-4 rounded-xl border border-border/80 p-3.5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <HardDrive class="size-4 text-teal-600" />
+                            <span class="text-xs font-bold text-foreground">Rekap Perangkat Terpasang</span>
+                        </div>
+                        <span class="rounded-full bg-teal-500/10 px-2 py-0.5 text-[10px] font-bold text-teal-600 dark:text-teal-400">
+                            {{ deviceOverview?.total_devices ?? 0 }} Total Unit
+                        </span>
+                    </div>
+
+                    <div class="mt-3 grid grid-cols-2 gap-2 text-center text-xs">
+                        <div class="rounded-lg bg-teal-500/10 p-2.5">
+                            <span class="text-[11px] font-semibold text-muted-foreground">Perangkat Aktif</span>
+                            <p class="mt-0.5 text-lg font-extrabold text-teal-700 dark:text-teal-300">
+                                {{ deviceOverview?.active_devices ?? 0 }}
+                            </p>
+                            <span class="text-[10px] text-muted-foreground">Router, ONT, Radio, Switch</span>
+                        </div>
+                        <div class="rounded-lg bg-sky-500/10 p-2.5">
+                            <span class="text-[11px] font-semibold text-muted-foreground">Perangkat Pasif</span>
+                            <p class="mt-0.5 text-lg font-extrabold text-sky-700 dark:text-sky-300">
+                                {{ deviceOverview?.passive_devices ?? 0 }}
+                            </p>
+                            <span class="text-[10px] text-muted-foreground">ODP, Patch Cord, Closure</span>
+                        </div>
+                    </div>
+
+                    <!-- BTS Infrastructure Mini Banner -->
+                    <div class="mt-3 flex items-center justify-between rounded-lg bg-muted/40 p-2.5 text-xs">
+                        <div class="flex items-center gap-2">
+                            <RadioTower class="size-4 text-[#fb4f00]" />
+                            <span class="font-semibold text-foreground">Infrastruktur BTS / BSC</span>
+                        </div>
+                        <span class="font-bold text-[#fb4f00]">
+                            {{ customerOverview?.active_bts ?? 0 }} / {{ customerOverview?.total_bts ?? 0 }} Site Aktif
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Card: Low Stock Alerts & Recent Inventory Movement -->
+            <div class="flex flex-col rounded-2xl border border-border/80 bg-card p-5 shadow-xs">
+                <!-- Low Stock Alert -->
+                <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                    <div class="flex items-center gap-2">
+                        <TriangleAlert class="size-5 text-amber-500" />
+                        <h2 class="text-sm font-bold text-foreground">Peringatan Stok Menipis</h2>
+                    </div>
+                    <Link href="/stok" class="text-xs font-bold text-[#fb4f00] hover:underline">
+                        Lihat Stok &rarr;
+                    </Link>
+                </div>
+
+                <div v-if="lowStock && lowStock.length > 0" class="mt-3 divide-y divide-border/60">
+                    <div
+                        v-for="(item, idx) in lowStock"
+                        :key="idx"
+                        class="flex items-center justify-between py-2 text-xs"
+                    >
+                        <div>
+                            <span class="font-bold text-foreground">{{ item.item }}</span>
+                            <span class="ml-1.5 rounded bg-muted px-1.5 py-0.2 text-[10px] text-muted-foreground">{{ item.type }}</span>
+                        </div>
+                        <div class="text-right">
+                            <span class="font-extrabold text-rose-600 dark:text-rose-400">{{ item.stock }}</span>
+                            <span class="text-[11px] text-muted-foreground"> / min {{ item.min }}</span>
+                        </div>
+                    </div>
+                </div>
+                <div v-else class="py-4 text-center text-xs text-muted-foreground">
+                    Semua stok perangkat & komponen berada di atas batas minimum.
+                </div>
+
+                <!-- Recent Movement Tabs (Barang Masuk / Barang Keluar) -->
+                <div class="mt-4 border-t border-border/70 pt-4">
+                    <div class="flex items-center justify-between">
+                        <div class="flex rounded-xl bg-muted p-1 text-xs">
+                            <button
+                                type="button"
+                                class="rounded-lg px-3 py-1 font-bold transition-all"
+                                :class="movementTab === 'incoming' ? 'bg-card text-emerald-600 shadow-2xs' : 'text-muted-foreground hover:text-foreground'"
+                                @click="movementTab = 'incoming'"
+                            >
+                                Barang Masuk ({{ recentIncoming?.length ?? 0 }})
+                            </button>
+                            <button
+                                type="button"
+                                class="rounded-lg px-3 py-1 font-bold transition-all"
+                                :class="movementTab === 'outgoing' ? 'bg-card text-[#fb4f00] shadow-2xs' : 'text-muted-foreground hover:text-foreground'"
+                                @click="movementTab = 'outgoing'"
+                            >
+                                Barang Keluar ({{ recentOutgoing?.length ?? 0 }})
+                            </button>
+                        </div>
+                        <Link
+                            :href="movementTab === 'incoming' ? '/barang-masuk' : '/barang-keluar'"
+                            class="text-xs font-bold text-[#fb4f00] hover:underline"
+                        >
+                            Buka Detail &rarr;
+                        </Link>
+                    </div>
+
+                    <!-- Movement List -->
+                    <div class="mt-3 space-y-2">
+                        <!-- Incoming List -->
+                        <template v-if="movementTab === 'incoming'">
+                            <div
+                                v-for="inc in recentIncoming"
+                                :key="inc.id"
+                                class="flex items-center justify-between rounded-xl bg-muted/20 p-2.5 text-xs transition-colors hover:bg-muted/40"
+                            >
+                                <div>
+                                    <div class="font-bold text-foreground">{{ inc.reference }}</div>
+                                    <div class="text-[11px] text-muted-foreground">{{ inc.activity }} • {{ formatDateOnly(inc.transaction_date) }}</div>
+                                </div>
+                                <div class="text-right">
+                                    <span class="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                        +{{ inc.total_items }} unit
+                                    </span>
+                                </div>
+                            </div>
+                            <div v-if="!recentIncoming || recentIncoming.length === 0" class="py-4 text-center text-xs text-muted-foreground">
+                                Belum ada transaksi barang masuk terbaru.
+                            </div>
+                        </template>
+
+                        <!-- Outgoing List -->
+                        <template v-if="movementTab === 'outgoing'">
+                            <div
+                                v-for="out in recentOutgoing"
+                                :key="out.id"
+                                class="flex items-center justify-between rounded-xl bg-muted/20 p-2.5 text-xs transition-colors hover:bg-muted/40"
+                            >
+                                <div>
+                                    <div class="font-bold text-foreground">{{ out.reference }}</div>
+                                    <div class="text-[11px] text-muted-foreground">{{ out.activity }} • {{ out.customer_name ?? '-' }}</div>
+                                </div>
+                                <div class="text-right">
+                                    <span class="rounded-full bg-orange-500/10 px-2 py-0.5 text-[11px] font-bold text-[#fb4f00]">
+                                        -{{ out.total_items }} unit
+                                    </span>
+                                </div>
+                            </div>
+                            <div v-if="!recentOutgoing || recentOutgoing.length === 0" class="py-4 text-center text-xs text-muted-foreground">
+                                Belum ada transaksi barang keluar terbaru.
+                            </div>
+                        </template>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- 3. Barang Keluar Terbaru (Full-Width Card) -->
-        <div
-            class="w-full min-w-0 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs transition-all hover:border-border"
-        >
-            <div
-                class="flex items-center justify-between border-b border-border/70 px-4 py-3.5 sm:px-5 sm:py-4"
-            >
-                <div class="flex min-w-0 items-center gap-2.5">
-                    <div
-                        class="shrink-0 rounded-lg bg-[#fb4f00]/10 p-1.5 text-[#fb4f00]"
-                    >
-                        <ArrowUpFromLine class="size-4" />
-                    </div>
-                    <div class="min-w-0">
-                        <h2
-                            class="truncate text-sm font-semibold text-foreground"
-                        >
-                            Barang Keluar Terbaru
-                        </h2>
-                        <p class="truncate text-xs text-muted-foreground">
-                            Pengeluaran perangkat untuk instalasi & pelanggan
-                        </p>
+        <!-- Recent Activity Feed (Audit Trail) for SPV / Manager / Admin -->
+        <div v-if="recentActivities && recentActivities.length > 0" class="rounded-2xl border border-border/80 bg-card p-5 shadow-xs">
+            <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                <div class="flex items-center gap-2">
+                    <Activity class="size-5 text-[#fb4f00]" />
+                    <div>
+                        <h2 class="text-sm font-bold text-foreground">Aktivitas Sistem Terkini</h2>
+                        <p class="text-[11px] text-muted-foreground">Catatan jejak audit aksi operasional dan perubahan data</p>
                     </div>
                 </div>
                 <Link
-                    href="/barang-keluar"
-                    class="group ml-2 inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[#fb4f00] hover:underline"
+                    v-if="canApprove"
+                    href="/log-aktivitas"
+                    class="group inline-flex items-center gap-1 text-xs font-bold text-[#fb4f00] hover:underline"
                 >
-                    <span>Lihat Semua</span>
-                    <ArrowRight
-                        class="size-3.5 transition-transform group-hover:translate-x-0.5"
-                    />
+                    <span>Log Aktivitas Lengkap</span>
+                    <ArrowRight class="size-3.5 transition-transform group-hover:translate-x-0.5" />
                 </Link>
             </div>
-            <!-- Desktop Table View -->
-            <div class="hidden overflow-x-auto md:block">
-                <table class="w-full text-left text-sm">
-                    <thead
-                        class="border-b border-border/60 bg-muted/40 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
-                    >
-                        <tr>
-                            <th class="px-5 py-3 whitespace-nowrap">Tanggal</th>
-                            <th class="px-5 py-3 whitespace-nowrap">
-                                Perangkat / Barang
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">Tipe</th>
-                            <th class="px-5 py-3 text-right whitespace-nowrap">
-                                Jumlah
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">
-                                No. Referensi
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">
-                                Pelanggan / Tujuan
-                            </th>
-                            <th class="px-5 py-3 whitespace-nowrap">Petugas</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-border/50 text-xs">
-                        <tr
-                            v-for="r in recentOutgoing"
-                            :key="r.id"
-                            class="transition-colors hover:bg-[#fb4f00]/[0.03] dark:hover:bg-[#fb4f00]/[0.05]"
-                        >
-                            <td
-                                class="px-5 py-3 font-mono whitespace-nowrap text-muted-foreground"
-                            >
-                                {{ r.date }}
-                            </td>
-                            <td
-                                class="min-w-[200px] px-5 py-3 font-medium whitespace-nowrap text-foreground"
-                            >
-                                {{ r.item }}
-                            </td>
-                            <td class="px-5 py-3 whitespace-nowrap">
-                                <span
-                                    class="inline-flex rounded-full border border-border/80 bg-background px-2 py-0.5 text-[10px] font-medium"
-                                >
-                                    {{ r.type }}
-                                </span>
-                            </td>
-                            <td
-                                class="px-5 py-3 text-right font-bold whitespace-nowrap text-[#fb4f00]"
-                            >
-                                -{{ r.qty }}
-                            </td>
-                            <td
-                                class="px-5 py-3 font-mono whitespace-nowrap text-muted-foreground"
-                            >
-                                {{ r.ref }}
-                            </td>
-                            <td
-                                class="min-w-[220px] px-5 py-3 font-medium whitespace-nowrap text-foreground"
-                            >
-                                {{ r.customer }}
-                            </td>
-                            <td class="px-5 py-3 whitespace-nowrap">
-                                <span
-                                    class="inline-flex items-center gap-1 rounded bg-muted/70 px-2 py-0.5 font-medium text-foreground"
-                                >
-                                    {{ r.user }}
-                                </span>
-                            </td>
-                        </tr>
-                        <tr v-if="!recentOutgoing.length">
-                            <td
-                                colspan="7"
-                                class="px-5 py-8 text-center text-muted-foreground"
-                            >
-                                <Package
-                                    class="mx-auto mb-2 size-8 text-muted-foreground/40"
-                                />
-                                Belum ada transaksi barang keluar.
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
 
-            <!-- Mobile Interactive Cards View -->
-            <div class="block divide-y divide-border/60 md:hidden">
+            <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 <div
-                    v-for="r in recentOutgoing"
-                    :key="r.id"
-                    class="space-y-2.5 p-4 transition-colors active:bg-muted/30"
+                    v-for="act in recentActivities"
+                    :key="act.id"
+                    class="rounded-xl border border-border/60 bg-muted/20 p-3 text-xs space-y-1 transition-colors hover:bg-muted/40"
                 >
-                    <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0 flex-1">
-                            <p
-                                class="text-xs font-bold break-words text-foreground"
-                            >
-                                {{ r.item }}
-                            </p>
-                            <p class="mt-0.5 text-[11px] text-muted-foreground">
-                                {{ r.date }} · Ref:
-                                <span class="font-mono font-medium">{{
-                                    r.ref
-                                }}</span>
-                            </p>
-                        </div>
-                        <span
-                            class="inline-flex shrink-0 rounded-full bg-[#fb4f00]/15 px-2.5 py-1 text-xs font-extrabold text-[#fb4f00]"
-                        >
-                            -{{ r.qty }}
+                    <div class="flex items-center justify-between">
+                        <span class="font-bold text-foreground">{{ act.user_name ?? 'Sistem' }}</span>
+                        <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {{ act.user_role ?? '-' }}
                         </span>
                     </div>
-                    <div
-                        class="flex items-center justify-between pt-0.5 text-[11px] text-muted-foreground"
-                    >
-                        <span
-                            class="max-w-[65%] truncate font-medium text-foreground"
-                            >🎯 {{ r.customer }}</span
-                        >
-                        <span>Petugas: {{ r.user }}</span>
+                    <p class="text-[11px] text-foreground line-clamp-2">
+                        {{ act.description }}
+                    </p>
+                    <div class="text-[10px] text-muted-foreground pt-1 flex items-center justify-between">
+                        <span>{{ act.module }}</span>
+                        <span>{{ formatDateTime(act.created_at) }}</span>
                     </div>
-                </div>
-                <div
-                    v-if="!recentOutgoing.length"
-                    class="p-6 text-center text-xs text-muted-foreground"
-                >
-                    <Package
-                        class="mx-auto mb-2 size-7 text-muted-foreground/40"
-                    />
-                    Belum ada transaksi barang keluar.
                 </div>
             </div>
         </div>

@@ -287,3 +287,85 @@ test('spv can create users with technical support representative and area roles'
         'role' => Role::TsArea->value,
     ]);
 });
+
+test('technician can postpone an in-progress work order to tomorrow and spv can acknowledge it', function () {
+    $spv = User::factory()->create(['role' => Role::Spv]);
+    $technician = User::factory()->create(['role' => Role::Teknisi]);
+    $otherTech = User::factory()->create(['role' => Role::Teknisi]);
+
+    $customer = Customer::create([
+        'nama_pelanggan' => 'PT Pelanggan Lanjut Besok',
+        'tipe_pelanggan' => CustomerType::Busol,
+        'lastmile' => 'FO',
+        'status' => 'Pending Instalasi',
+    ]);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-CONT-001',
+        'customer_id' => $customer->id,
+        'assigned_technician_id' => $technician->id,
+        'status' => WorkOrderStatus::InProgress,
+        'started_at' => now()->subHours(2),
+    ]);
+
+    // 1. Unassigned technician cannot postpone
+    $this->actingAs($otherTech)->post("/work-orders/{$wo->id}/postpone", [
+        'reason' => 'Cuaca hujan deras di lokasi',
+        'continuation_scheduled_at' => now()->addDay()->format('Y-m-d 09:00'),
+    ])->assertForbidden();
+
+    // 2. Assigned technician can postpone
+    $tomorrow = now()->addDay()->format('Y-m-d 09:00');
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/postpone", [
+        'reason' => 'Hujan badai tidak memungkinkan naik tiang fiber',
+        'continuation_scheduled_at' => $tomorrow,
+        'notes' => 'Telah dipasang FO drop cable 50m',
+    ])->assertRedirect();
+
+    $wo->refresh();
+    expect($wo->status)->toBe(WorkOrderStatus::PendingContinuation)
+        ->and($wo->continuation_reason)->toBe('Hujan badai tidak memungkinkan naik tiang fiber')
+        ->and($wo->continuation_scheduled_at)->not->toBeNull()
+        ->and($wo->continuation_acknowledged_by)->toBeNull();
+
+    // 3. Technician cannot acknowledge (only SPV / Manager)
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/acknowledge-continuation", [
+        'notes' => 'Saya tahu',
+    ])->assertForbidden();
+
+    // 4. SPV acknowledges continuation
+    $this->actingAs($spv)->post("/work-orders/{$wo->id}/acknowledge-continuation", [
+        'notes' => 'Diizinkan, utamakan keselamatan kerja.',
+    ])->assertRedirect();
+
+    $wo->refresh();
+    expect($wo->continuation_acknowledged_by)->toBe($spv->id)
+        ->and($wo->continuation_acknowledged_at)->not->toBeNull();
+
+    // 5. Technician resumes work next day
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/resume")->assertRedirect();
+
+    $wo->refresh();
+    expect($wo->status)->toBe(WorkOrderStatus::InProgress);
+});
+
+test('dashboard provides comprehensive operational, customer, device, and inventory data', function () {
+    $spv = User::factory()->create(['role' => Role::Spv]);
+
+    $response = $this->actingAs($spv)->get('/dashboard');
+
+    $response->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('Dashboard')
+            ->has('stats')
+            ->has('woStats')
+            ->has('recentWorkOrders')
+            ->has('customerOverview')
+            ->has('deviceOverview')
+            ->has('actionAlerts')
+            ->has('recentActivities')
+            ->has('recentIncoming')
+            ->has('recentOutgoing')
+            ->has('lowStock')
+        );
+});
