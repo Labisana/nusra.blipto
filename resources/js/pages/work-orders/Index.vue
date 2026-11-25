@@ -131,6 +131,7 @@ type WorkOrderRow = {
     latest_installation_report?: InstallationReport | null;
     stock_transactions?: any[];
     warehouse_outgoing_items?: WarehouseItem[];
+    has_outgoing_stock?: boolean;
 };
 
 const props = defineProps<{
@@ -351,6 +352,29 @@ function autoSyncAllWarehouseItems() {
     for (const w of outgoing) {
         autoAddMaterialIfMissing(w);
     }
+}
+
+// -------------------------------------------------------------
+// Pengecekan Barang Keluar Sebelum Lapor Selesai (SOP)
+// -------------------------------------------------------------
+const showOutgoingRequiredModal = ref(false);
+const activeWoForOutgoingRequired = ref<WorkOrderRow | null>(null);
+
+function handleReportClick(wo: WorkOrderRow) {
+    const hasOutgoing = wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0);
+    if (!hasOutgoing) {
+        activeWoForOutgoingRequired.value = wo;
+        showOutgoingRequiredModal.value = true;
+        return;
+    }
+    openReportModal(wo);
+}
+
+function proceedToOutgoing() {
+    if (!activeWoForOutgoingRequired.value) return;
+    const woId = activeWoForOutgoingRequired.value.id;
+    showOutgoingRequiredModal.value = false;
+    router.visit(`/barang-keluar?work_order_id=${woId}`);
 }
 
 function openReportModal(wo: WorkOrderRow) {
@@ -908,13 +932,37 @@ function statusBadge(status: string) {
                     </div>
 
                     <!-- Linked Stock Outgoing / Materials Badge -->
-                    <div v-if="wo.stock_transactions && wo.stock_transactions.length > 0" class="rounded-xl border border-border/80 bg-background/50 p-2.5">
-                        <div class="flex items-center justify-between text-[11px] font-bold text-foreground">
-                            <span class="flex items-center gap-1">
-                                <Package class="size-3 text-emerald-600" />
-                                Barang Keluar Gudang:
+                    <div
+                        class="rounded-xl border p-2.5 text-xs"
+                        :class="wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)
+                            ? 'border-emerald-500/30 bg-emerald-500/5'
+                            : 'border-amber-500/30 bg-amber-500/5'"
+                    >
+                        <div class="flex items-center justify-between text-[11px] font-bold">
+                            <span
+                                class="flex items-center gap-1.5"
+                                :class="wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : 'text-amber-700 dark:text-amber-400'"
+                            >
+                                <Package class="size-3.5" />
+                                <span>Status Barang Keluar:</span>
                             </span>
-                            <span class="text-emerald-600 font-extrabold">{{ wo.stock_transactions.length }} Transaksi</span>
+                            <span
+                                v-if="wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)"
+                                class="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-1"
+                            >
+                                <CheckCircle2 class="size-3" />
+                                <span>Sudah Ada ({{ wo.warehouse_outgoing_items?.length ?? 1 }} item)</span>
+                            </span>
+                            <Link
+                                v-else
+                                :href="`/barang-keluar?work_order_id=${wo.id}`"
+                                class="text-amber-600 dark:text-amber-400 font-extrabold hover:underline flex items-center gap-1"
+                            >
+                                <AlertCircle class="size-3" />
+                                <span>Belum Ada (Keluarkan Dulu &rarr;)</span>
+                            </Link>
                         </div>
                     </div>
 
@@ -1037,7 +1085,7 @@ function statusBadge(status: string) {
                             v-if="wo.status === 'IN_PROGRESS' || wo.status === 'REVISION_NEEDED' || wo.status === 'SCHEDULED' || wo.status === 'PENDING_CONTINUATION'"
                             type="button"
                             class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-500 active:scale-95"
-                            @click="openReportModal(wo)"
+                            @click="handleReportClick(wo)"
                         >
                             <CheckCircle2 class="size-3.5" />
                             <span>{{ wo.status === 'REVISION_NEEDED' ? 'Revisi Laporan' : 'Lapor Selesai' }}</span>
@@ -1047,11 +1095,11 @@ function statusBadge(status: string) {
                     <!-- Keluar Barang Shortcut Link -->
                     <Link
                         v-if="wo.status !== 'COMPLETED' && wo.status !== 'CANCELLED'"
-                        href="/barang-keluar"
+                        :href="`/barang-keluar?work_order_id=${wo.id}`"
                         class="inline-flex items-center justify-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:border-[#fb4f00]/40 hover:text-[#fb4f00] active:scale-95"
-                        title="Keluarkan Barang Dari Gudang"
+                        :title="wo.has_outgoing_stock ? 'Lihat / Tambah Barang Keluar' : 'Wajib: Lakukan Pengeluaran Barang Gudang Dulu'"
                     >
-                        <Package class="size-3.5" />
+                        <Package class="size-3.5" :class="wo.has_outgoing_stock ? 'text-emerald-500' : 'text-amber-500'" />
                     </Link>
                 </div>
             </div>
@@ -1881,6 +1929,65 @@ function statusBadge(status: string) {
                             </button>
                         </div>
                     </form>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ----------------------------------------------------------------- -->
+        <!-- MODAL: Peringatan Barang Keluar Diperlukan Sebelum Laporan        -->
+        <!-- ----------------------------------------------------------------- -->
+        <Teleport to="body">
+            <div v-if="showOutgoingRequiredModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+                <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                    <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                        <div class="flex items-center gap-2.5">
+                            <div class="flex size-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                <Package class="size-5" />
+                            </div>
+                            <div>
+                                <h3 class="text-sm font-bold text-foreground">Proses Barang Keluar Diperlukan</h3>
+                                <p class="text-[11px] text-muted-foreground">SOP Pengeluaran Perangkat dari Gudang</p>
+                            </div>
+                        </div>
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showOutgoingRequiredModal = false">
+                            <X class="size-5" />
+                        </button>
+                    </div>
+
+                    <div class="mt-4 space-y-3">
+                        <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs space-y-1.5">
+                            <div class="flex items-center justify-between font-bold text-foreground">
+                                <span>{{ activeWoForOutgoingRequired?.wo_number }}</span>
+                                <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700 dark:text-amber-300">
+                                    Belum Ada Barang Keluar
+                                </span>
+                            </div>
+                            <p class="text-[11px] text-muted-foreground">
+                                Pelanggan: <span class="font-semibold text-foreground">{{ activeWoForOutgoingRequired?.customer?.nama_pelanggan }}</span>
+                            </p>
+                            <p class="mt-2 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                                Sebelum tim teknis mengisi <strong>Laporan Penyelesaian Instalasi</strong>, sistem mewajibkan adanya <strong>proses pengeluaran barang</strong> terlebih dahulu agar perangkat yang terpasang (Router, ONT/ONU, Radio, Material) tercatat dan tersinkronisasi dari Gudang.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-4 border-t border-border/70 mt-4">
+                        <button
+                            type="button"
+                            class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                            @click="showOutgoingRequiredModal = false"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-600 via-[#fb4f00] to-[#ff6b26] px-4 py-2 text-xs font-bold text-white shadow-xs hover:brightness-105 active:scale-95"
+                            @click="proceedToOutgoing"
+                        >
+                            <Package class="size-4" />
+                            <span>Lakukan Barang Keluar Dulu &rarr;</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </Teleport>

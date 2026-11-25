@@ -156,6 +156,13 @@ class WorkOrderController extends Controller
 
     public function report(WorkOrder $workOrder, Request $request, WorkOrderService $service): RedirectResponse
     {
+        if (! $workOrder->hasOutgoingStock()) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => "Work Order {$workOrder->wo_number} belum memiliki proses barang keluar. Silakan lakukan proses pengeluaran barang dari gudang terlebih dahulu.",
+            ]);
+        }
+
         $validated = $request->validate([
             'actual_finished_at' => ['nullable', 'date'],
             'technical_summary' => ['required', 'string', 'max:2000'],

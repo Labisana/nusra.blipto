@@ -302,6 +302,12 @@ class WorkOrderService
             );
         }
 
+        abort_unless(
+            $wo->hasOutgoingStock(),
+            422,
+            'Work Order belum memiliki proses barang keluar. Silakan lakukan proses pengeluaran barang dari gudang terlebih dahulu.',
+        );
+
         return DB::transaction(function () use ($wo, $data, $technician): InstallationReport {
             $report = InstallationReport::query()->create([
                 'work_order_id' => $wo->id,

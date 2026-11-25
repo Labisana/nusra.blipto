@@ -369,3 +369,63 @@ test('dashboard provides comprehensive operational, customer, device, and invent
             ->has('lowStock')
         );
 });
+
+test('technician must process outgoing warehouse items before submitting installation report', function () {
+    $technician = User::factory()->create(['role' => Role::Teknisi]);
+    $customer = Customer::create([
+        'nama_pelanggan' => 'PT Cek Barang Keluar',
+        'tipe_pelanggan' => CustomerType::Busol,
+        'lastmile' => 'FO',
+        'status' => 'Pending Instalasi',
+    ]);
+
+    $item = Item::factory()->create(['name' => 'Mikrotik RB750Gr3']);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-OUT-001',
+        'customer_id' => $customer->id,
+        'assigned_technician_id' => $technician->id,
+        'status' => WorkOrderStatus::InProgress,
+        'started_at' => now(),
+    ]);
+
+    // 1. Without outgoing stock transaction, report submission is rejected
+    expect($wo->hasOutgoingStock())->toBeFalse();
+
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'technical_summary' => 'Instalasi selesai tapi belum ambil barang',
+        'materials' => [
+            ['item_id' => $item->id, 'item_name' => $item->name, 'quantity' => 1],
+        ],
+    ])->assertRedirect()->assertSessionHas('toast', fn ($toast) => $toast['type'] === 'warning');
+
+    $wo->refresh();
+    expect($wo->status)->toBe(WorkOrderStatus::InProgress);
+
+    // 2. Create outgoing transaction for this work order
+    $admin = User::factory()->create(['role' => Role::Admin]);
+    \App\Models\StockTransaction::create([
+        'direction' => \App\Enums\TransactionDirection::Out,
+        'activity' => 'Instalasi',
+        'customer_id' => $customer->id,
+        'work_order_id' => $wo->id,
+        'transaction_date' => now()->toDateString(),
+        'reference' => 'OUT-TEST-001',
+        'user_id' => $admin->id,
+        'status' => 'approved',
+    ]);
+
+    $wo->refresh();
+    expect($wo->hasOutgoingStock())->toBeTrue();
+
+    // 3. Now technician can submit installation report
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'technical_summary' => 'Instalasi berhasil diselesaikan dengan baik',
+        'materials' => [
+            ['item_id' => $item->id, 'item_name' => $item->name, 'quantity' => 1],
+        ],
+    ])->assertRedirect()->assertSessionHas('toast', fn ($toast) => $toast['type'] === 'success');
+
+    $wo->refresh();
+    expect($wo->status)->toBe(WorkOrderStatus::WaitingVerification);
+});

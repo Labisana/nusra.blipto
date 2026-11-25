@@ -68,6 +68,7 @@ class WorkOrder extends Model
     protected $appends = [
         'team_technicians',
         'warehouse_outgoing_items',
+        'has_outgoing_stock',
     ];
 
     public function customer(): BelongsTo
@@ -206,6 +207,27 @@ class WorkOrder extends Model
         }
 
         return $itemsList;
+    }
+
+    /**
+     * Memeriksa apakah Work Order ini sudah memiliki proses pengeluaran barang dari Gudang.
+     */
+    public function hasOutgoingStock(): bool
+    {
+        return StockTransaction::query()
+            ->where(function (Builder $query) {
+                $query->where('work_order_id', $this->id);
+                if ($this->customer_id) {
+                    $query->orWhere('customer_id', $this->customer_id);
+                }
+            })
+            ->where('direction', TransactionDirection::Out)
+            ->exists();
+    }
+
+    public function getHasOutgoingStockAttribute(): bool
+    {
+        return $this->hasOutgoingStock();
     }
 
     /**

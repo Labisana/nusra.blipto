@@ -11,7 +11,7 @@ import {
     X,
     XCircle,
 } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import WhatsAppReportModal from '@/components/WhatsAppReportModal.vue';
 import { useRole } from '@/composables/useRole';
 import type {
@@ -248,6 +248,16 @@ function openEditById(transactionId: number) {
 function closeForm() {
     showForm.value = false;
 }
+
+onMounted(() => {
+    const params = new URLSearchParams(window.location.search);
+    const woId = params.get('work_order_id');
+    if (woId) {
+        openForm();
+        form.work_order_id = Number(woId);
+        onWorkOrderSelect();
+    }
+});
 
 function addItem() {
     form.items.push(createLine());
