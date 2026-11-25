@@ -131,7 +131,7 @@ class TechnicianActivityController extends Controller
 
         // Performa per teknisi
         $allTechnicians = User::query()
-            ->where('role', Role::Teknisi)
+            ->whereIn('role', Role::technicianRoles())
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
 

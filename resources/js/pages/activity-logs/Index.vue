@@ -180,6 +180,8 @@ function getRoleBadge(role: string | null) {
         case 'admin':
             return 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30';
         case 'teknisi':
+        case 'ts_representative':
+        case 'ts_area':
             return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30';
         default:
             return 'bg-muted text-muted-foreground border-border';

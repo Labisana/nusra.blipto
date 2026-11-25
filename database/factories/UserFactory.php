@@ -68,6 +68,16 @@ class UserFactory extends Factory
         return $this->state(fn (): array => ['role' => Role::Teknisi]);
     }
 
+    public function tsRepresentative(): static
+    {
+        return $this->state(fn (): array => ['role' => Role::TsRepresentative]);
+    }
+
+    public function tsArea(): static
+    {
+        return $this->state(fn (): array => ['role' => Role::TsArea]);
+    }
+
     /**
      * Indicate that the model has two-factor authentication configured.
      */

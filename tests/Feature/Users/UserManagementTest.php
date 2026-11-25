@@ -17,10 +17,9 @@ test('spv can see the user management page with users and roles', function () {
         ->assertInertia(fn ($page) => $page
             ->component('users/Index')
             ->has('users', 2)
-            ->has('roles', 4)
+            ->has('roles', count(\App\Enums\Role::cases()))
             ->where('roles.0.value', 'manager')
             ->where('roles.1.value', 'spv')
-            ->where('roles.3.value', 'teknisi')
             ->where('filters.q', ''));
 });
 
@@ -34,7 +33,7 @@ test('manager can also see and manage users', function () {
         ->assertInertia(fn ($page) => $page
             ->component('users/Index')
             ->has('users', 2)
-            ->has('roles', 4));
+            ->has('roles', count(\App\Enums\Role::cases())));
 });
 
 test('admin and teknisi cannot access user management', function () {

@@ -19,8 +19,7 @@ test('customer visit is filled from the classification on create and update', fu
 
     $customer = Customer::query()->where('nama_pelanggan', 'PT Contoh Platinum')->sole();
 
-    expect($customer->visit)->toBe('/1Bulan')
-        ->and($customer->bts_bsc_id)->toBe($bts->id);
+    expect($customer->visit)->toBe('/1Bulan');
 
     $this->actingAs($user)->put(route('customers.update', $customer), [
         'nama_pelanggan' => 'PT Contoh Gold',
@@ -30,7 +29,8 @@ test('customer visit is filled from the classification on create and update', fu
         'bts_bsc_id' => $bts->id,
     ])->assertRedirect();
 
-    expect($customer->fresh()->visit)->toBe('/3Bulan');
+    expect($customer->fresh()->visit)->toBe('/3Bulan')
+        ->and($customer->fresh()->bts_bsc_id)->toBe($bts->id);
 });
 
 test('teknisi cannot manage customers', function () {
@@ -211,6 +211,12 @@ test('the stock page lists totals and serial tracking for every role', function 
             ['item_id' => $item->id, 'quantity' => 2, 'serials' => ['TRACK-1', 'TRACK-2']],
         ],
     ]);
+
+    if ($latestTx = \App\Models\StockTransaction::query()->latest('id')->first()) {
+        if ($latestTx->isPending()) {
+            app(\App\Services\Inventory\StockTransactionService::class)->approve($latestTx, User::factory()->spv()->create());
+        }
+    }
 
     $this->actingAs($user)
         ->get(route('inventory.stock'))

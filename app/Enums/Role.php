@@ -7,6 +7,8 @@ enum Role: string
     case Manager = 'manager';
     case Spv = 'spv';
     case Admin = 'admin';
+    case TsRepresentative = 'ts_representative';
+    case TsArea = 'ts_area';
     case Teknisi = 'teknisi';
 
     public function label(): string
@@ -15,8 +17,22 @@ enum Role: string
             self::Manager => 'Manager',
             self::Spv => 'SPV',
             self::Admin => 'Admin',
+            self::TsRepresentative => 'Technical Support Representative',
+            self::TsArea => 'Technical Support Area',
             self::Teknisi => 'Teknisi',
         };
+    }
+
+    /**
+     * Cek apakah role termasuk tim teknis (Technical Support & Teknisi).
+     */
+    public function isTeknisi(): bool
+    {
+        return in_array($this, [
+            self::Teknisi,
+            self::TsRepresentative,
+            self::TsArea,
+        ], true);
     }
 
     /**
@@ -24,15 +40,15 @@ enum Role: string
      */
     public function canManage(): bool
     {
-        return $this !== self::Teknisi;
+        return ! $this->isTeknisi();
     }
 
     /**
-     * Teknisi hanya boleh membuat transaksi barang masuk/keluar.
+     * Teknisi / Technical Support hanya boleh membuat transaksi barang masuk/keluar & laporan WO.
      */
     public function canViewReports(): bool
     {
-        return $this !== self::Teknisi;
+        return ! $this->isTeknisi();
     }
 
     /**
@@ -60,13 +76,34 @@ enum Role: string
     }
 
     /**
+     * Daftar role teknis untuk penugasan Work Order & rekap kegiatan teknisi.
+     *
+     * @return array<int, self>
+     */
+    public static function technicianRoles(): array
+    {
+        return [
+            self::TsRepresentative,
+            self::TsArea,
+            self::Teknisi,
+        ];
+    }
+
+    /**
      * @return array<int, array{value: string, label: string}>
      */
     public static function options(): array
     {
         return array_map(
             fn (self $role): array => ['value' => $role->value, 'label' => $role->label()],
-            self::cases(),
+            [
+                self::Manager,
+                self::Spv,
+                self::Admin,
+                self::TsRepresentative,
+                self::TsArea,
+                self::Teknisi,
+            ],
         );
     }
 }

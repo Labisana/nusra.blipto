@@ -81,7 +81,17 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function isTeknisi(): bool
     {
-        return $this->role === Role::Teknisi;
+        return $this->role->isTeknisi();
+    }
+
+    public function isTsRepresentative(): bool
+    {
+        return $this->role === Role::TsRepresentative;
+    }
+
+    public function isTsArea(): bool
+    {
+        return $this->role === Role::TsArea;
     }
 
     /**

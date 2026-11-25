@@ -178,3 +178,112 @@ test('customer index page renders cleanly for authenticated users with devices a
             ->has('options')
         );
 });
+
+test('technical support representative and area roles have technician permissions and can be assigned to work orders', function () {
+    $spv = User::factory()->create(['role' => Role::Spv]);
+    $tsRep = User::factory()->create([
+        'name' => 'Faisal TSR',
+        'role' => Role::TsRepresentative,
+    ]);
+    $tsArea = User::factory()->create([
+        'name' => 'Doni TSA',
+        'role' => Role::TsArea,
+    ]);
+
+    // 1. Permission checks
+    expect($tsRep->isTeknisi())->toBeTrue()
+        ->and($tsRep->isTsRepresentative())->toBeTrue()
+        ->and($tsRep->canManage())->toBeFalse()
+        ->and($tsRep->canViewReports())->toBeFalse()
+        ->and($tsRep->canManageUsers())->toBeFalse()
+        ->and($tsRep->canApprove())->toBeFalse()
+        ->and($tsRep->canViewActivityLogs())->toBeFalse();
+
+    expect($tsArea->isTeknisi())->toBeTrue()
+        ->and($tsArea->isTsArea())->toBeTrue()
+        ->and($tsArea->canManage())->toBeFalse()
+        ->and($tsArea->canViewReports())->toBeFalse()
+        ->and($tsArea->canManageUsers())->toBeFalse()
+        ->and($tsArea->canApprove())->toBeFalse()
+        ->and($tsArea->canViewActivityLogs())->toBeFalse();
+
+    // 2. Both are restricted from Rekap Perangkat and Log Aktivitas
+    $this->actingAs($tsRep)->get('/pelanggan/rekap-perangkat')->assertForbidden();
+    $this->actingAs($tsArea)->get('/pelanggan/rekap-perangkat')->assertForbidden();
+    $this->actingAs($tsRep)->get('/log-aktivitas')->assertForbidden();
+    $this->actingAs($tsArea)->get('/log-aktivitas')->assertForbidden();
+    $this->actingAs($tsRep)->get('/work-orders/rekap-kegiatan')->assertForbidden();
+    $this->actingAs($tsArea)->get('/work-orders/rekap-kegiatan')->assertForbidden();
+
+    // 3. Both are listed in technician assignment dropdowns
+    $this->actingAs($spv)
+        ->get('/work-orders')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('technicians', fn ($techs) => collect($techs)->contains('name', 'Faisal TSR') && collect($techs)->contains('name', 'Doni TSA'))
+        );
+
+    // 4. SPV can schedule work order with TSR as lead and TSA in team
+    $customer = Customer::create([
+        'nama_pelanggan' => 'PT Testing TS Roles',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'lastmile' => 'FO',
+        'status' => 'Pending Instalasi',
+    ]);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-TS-001',
+        'customer_id' => $customer->id,
+        'status' => WorkOrderStatus::PendingSchedule,
+    ]);
+
+    $this->actingAs($spv)->post("/work-orders/{$wo->id}/schedule", [
+        'scheduled_at' => now()->addDay()->format('Y-m-d 10:00'),
+        'assigned_technician_id' => $tsRep->id,
+        'team_technician_ids' => [$tsArea->id],
+        'notes' => 'Tugas tim TSR dan TSA',
+    ])->assertRedirect();
+
+    $wo->refresh();
+    expect($wo->assigned_technician_id)->toBe($tsRep->id)
+        ->and($wo->team_technicians)->toHaveCount(1)
+        ->and($wo->status)->toBe(WorkOrderStatus::Scheduled);
+
+    // 5. TSR can view their assigned task in My Tasks and execute it
+    $this->actingAs($tsRep)
+        ->get('/work-orders?my_tasks=1')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->has('workOrders.data', 1)
+        );
+});
+
+test('spv can create users with technical support representative and area roles', function () {
+    $spv = User::factory()->create(['role' => Role::Spv]);
+
+    $this->actingAs($spv)->post('/pengguna', [
+        'name' => 'Agus TSR',
+        'email' => 'agus.tsr@nusra.test',
+        'phone' => '087711223344',
+        'role' => Role::TsRepresentative->value,
+        'password' => 'password123',
+    ])->assertRedirect();
+
+    $this->actingAs($spv)->post('/pengguna', [
+        'name' => 'Bambang TSA',
+        'email' => 'bambang.tsa@nusra.test',
+        'phone' => '087711223355',
+        'role' => Role::TsArea->value,
+        'password' => 'password123',
+    ])->assertRedirect();
+
+    $this->assertDatabaseHas('users', [
+        'email' => 'agus.tsr@nusra.test',
+        'role' => Role::TsRepresentative->value,
+    ]);
+
+    $this->assertDatabaseHas('users', [
+        'email' => 'bambang.tsa@nusra.test',
+        'role' => Role::TsArea->value,
+    ]);
+});

@@ -17,7 +17,16 @@ function receiveStock(User $user, Item $item, int $quantity, array $serials = []
         ],
     ])->assertRedirect(route('inventory.incoming'));
 
-    return StockTransaction::query()->latest('id')->firstOrFail();
+    $transaction = StockTransaction::query()->latest('id')->firstOrFail();
+
+    if ($transaction->isPending()) {
+        app(\App\Services\Inventory\StockTransactionService::class)->approve(
+            $transaction,
+            User::factory()->spv()->create(),
+        );
+    }
+
+    return $transaction;
 }
 
 test('an outgoing transaction issues the selected serial numbers to the customer', function () {
