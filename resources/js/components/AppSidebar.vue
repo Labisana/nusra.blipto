@@ -90,28 +90,31 @@ const mainNavItems = computed<NavItem[]>(() => {
         items: gudangSubItems,
     });
 
-    const pelangganSubItems = [
-        {
-            title: 'Data Pelanggan',
+    if (!isTeknisi.value) {
+        items.push({
+            title: 'Pelanggan',
             href: '/pelanggan',
             icon: Users,
-        },
-    ];
-
-    if (!isTeknisi.value) {
-        pelangganSubItems.push({
-            title: 'Rekap Perangkat',
-            href: '/pelanggan/rekap-perangkat',
-            icon: Boxes,
+            items: [
+                {
+                    title: 'Data Pelanggan',
+                    href: '/pelanggan',
+                    icon: Users,
+                },
+                {
+                    title: 'Rekap Perangkat',
+                    href: '/pelanggan/rekap-perangkat',
+                    icon: Boxes,
+                },
+            ],
+        });
+    } else {
+        items.push({
+            title: 'Pelanggan',
+            href: '/pelanggan',
+            icon: Users,
         });
     }
-
-    items.push({
-        title: 'Pelanggan',
-        href: '/pelanggan',
-        icon: Users,
-        items: pelangganSubItems,
-    });
 
     items.push({
         title: 'Work Order',

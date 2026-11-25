@@ -16,11 +16,15 @@ class BtsBscResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        if (is_null($this->resource)) {
+            return [];
+        }
+
         return [
             'id' => $this->id,
             'nama' => $this->nama,
             'alamat' => $this->alamat,
-            'status' => $this->status->value,
+            'status' => $this->status?->value ?? (string) $this->status,
         ];
     }
 }

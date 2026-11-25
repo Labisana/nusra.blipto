@@ -155,7 +155,25 @@ const expanded = ref<number | null>(null);
 const showForm = ref(false);
 const editingId = ref<number | null>(null);
 const editingCustomer = ref<CustomerRow | null>(null);
-const search = ref(props.filters.q ?? '');
+const search = ref(props.filters?.q ?? '');
+
+const customerList = computed<CustomerRow[]>(() => {
+    if (!props.customers) return [];
+    if (Array.isArray(props.customers)) return props.customers;
+    if (typeof props.customers === 'object' && Array.isArray((props.customers as any).data)) {
+        return (props.customers as any).data;
+    }
+    return [];
+});
+
+const btsList = computed<BtsOption[]>(() => {
+    if (!props.btsOptions) return [];
+    if (Array.isArray(props.btsOptions)) return props.btsOptions;
+    if (typeof props.btsOptions === 'object' && Array.isArray((props.btsOptions as any).data)) {
+        return (props.btsOptions as any).data;
+    }
+    return [];
+});
 
 function visitByKlasifikasi(klasifikasi: string | null | undefined): string {
     return String(klasifikasi ?? '')
@@ -247,7 +265,8 @@ const detailFields: { key: keyof CustomerRow; label: string }[] = [
     { key: 'ap_sektor', label: 'AP Sektor' },
 ];
 
-function getDetailFields(c: CustomerRow) {
+function getDetailFields(c: CustomerRow | null | undefined) {
+    if (!c) return [];
     const isFo = c.lastmile?.toUpperCase() === 'FO';
     const isWireless = c.lastmile?.toUpperCase() === 'WIRELESS';
 
@@ -279,41 +298,46 @@ function onLastmileChange() {
     }
 }
 
-function getActiveRouter(c: CustomerRow): string {
-    const dev = c.devices?.find(d => d.category === 'aktif' && /router|mikrotik/i.test(d.jenis_perangkat + ' ' + (d.tipe_model ?? '')));
+function getActiveRouter(c: CustomerRow | null | undefined): string {
+    if (!c || !c.devices) return '';
+    const dev = c.devices.find(d => d.category === 'aktif' && /router|mikrotik/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
     if (!dev) return '';
     const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
-    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat}${sn}`.trim();
+    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat ?? ''}${sn}`.trim();
 }
 
-function getActiveOnt(c: CustomerRow): string {
-    const dev = c.devices?.find(d => d.category === 'aktif' && /ont|onu|modem/i.test(d.jenis_perangkat + ' ' + (d.tipe_model ?? '')));
+function getActiveOnt(c: CustomerRow | null | undefined): string {
+    if (!c || !c.devices) return '';
+    const dev = c.devices.find(d => d.category === 'aktif' && /ont|onu|modem/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
     if (!dev) return '';
     const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
-    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat}${sn}`.trim();
+    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat ?? ''}${sn}`.trim();
 }
 
-function getActiveRadio(c: CustomerRow): string {
-    const dev = c.devices?.find(d => d.category === 'aktif' && /radio|wireless|cpe|antena|dish|powerbeam|lhg/i.test(d.jenis_perangkat + ' ' + (d.tipe_model ?? '')));
+function getActiveRadio(c: CustomerRow | null | undefined): string {
+    if (!c || !c.devices) return '';
+    const dev = c.devices.find(d => d.category === 'aktif' && /radio|wireless|cpe|antena|dish|powerbeam|lhg/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
     if (!dev) return '';
     const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
-    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat}${sn}`.trim();
+    return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat ?? ''}${sn}`.trim();
 }
 
-function getPassiveOdp(c: CustomerRow): string {
-    const dev = c.devices?.find(d => d.category === 'pasif' && /odp/i.test(d.jenis_perangkat + ' ' + (d.lokasi_titik ?? '')));
+function getPassiveOdp(c: CustomerRow | null | undefined): string {
+    if (!c || !c.devices) return '';
+    const dev = c.devices.find(d => d.category === 'pasif' && /odp/i.test((d.jenis_perangkat ?? '') + ' ' + (d.lokasi_titik ?? '')));
     if (!dev) return '';
-    return dev.lokasi_titik ?? dev.jenis_perangkat;
+    return dev.lokasi_titik ?? dev.jenis_perangkat ?? '';
 }
 
 const filtered = computed(() => {
+    const list = customerList.value;
     const term = search.value.trim().toLowerCase();
 
     if (!term) {
-        return props.customers;
+        return list;
     }
 
-    return props.customers.filter((customer) =>
+    return list.filter((customer) =>
         [
             customer.nama_pelanggan,
             customer.cid,
@@ -327,13 +351,15 @@ const filtered = computed(() => {
 });
 
 const statusCounts = computed(() => ({
-    aktif: props.customers.filter((customer) => customer.status === 'Aktif')
+    aktif: customerList.value.filter((customer) => customer.status === 'Aktif')
         .length,
-    suspend: props.customers.filter((customer) => customer.status === 'Suspend')
+    suspend: customerList.value.filter((customer) => customer.status === 'Suspend')
         .length,
 }));
 
-function detailValue(customer: CustomerRow, key: keyof CustomerRow): string {
+function detailValue(customer: CustomerRow | null | undefined, key: keyof CustomerRow): string {
+    if (!customer) return '-';
+
     if (key === 'bts_bsc') {
         return customer.bts_bsc?.nama ?? '-';
     }
@@ -615,7 +641,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                     <span
                         class="rounded-full bg-[#fb4f00]/10 px-2.5 py-0.5 text-xs font-semibold text-[#fb4f00]"
                     >
-                        {{ customers.length }} Pelanggan
+                        {{ customerList.length }} Pelanggan
                     </span>
                 </div>
                 <p class="mt-0.5 text-xs text-muted-foreground">
@@ -690,7 +716,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                 >
                 <span
                     class="rounded-full border border-border bg-background px-3 py-1 font-medium text-muted-foreground"
-                    >Total: {{ customers.length }}</span
+                    >Total: {{ customerList.length }}</span
                 >
             </div>
         </div>
@@ -1573,7 +1599,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                             {{ !editingId ? 'Akan dipilih teknisi saat instalasi...' : 'Pilih BTS/BSC...' }}
                                         </option>
                                         <option
-                                            v-for="b in btsOptions"
+                                            v-for="b in btsList"
                                             :key="b.id"
                                             :value="b.id"
                                         >

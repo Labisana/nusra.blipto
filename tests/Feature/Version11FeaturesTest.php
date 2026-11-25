@@ -153,3 +153,28 @@ test('work order includes warehouse outgoing items for router and ont synchroniz
         ->and($outgoing[1]['item_name'])->toBe('ONU ZTE F609')
         ->and($outgoing[1]['serial_numbers'])->toBe(['SN-ZTE-67890']);
 });
+
+test('customer index page renders cleanly for authenticated users with devices and null bts', function () {
+    $user = User::factory()->create([
+        'role' => Role::Spv,
+    ]);
+
+    $customer = Customer::create([
+        'nama_pelanggan' => 'PT Pelanggan Refresh Test',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'lastmile' => 'FO',
+        'status' => 'Pending Instalasi',
+        'bts_bsc_id' => null,
+    ]);
+
+    $response = $this->actingAs($user)->get('/pelanggan');
+
+    $response->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('customers/Index')
+            ->has('customers')
+            ->has('btsOptions')
+            ->has('filters')
+            ->has('options')
+        );
+});

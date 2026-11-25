@@ -32,10 +32,10 @@ class CustomerController extends Controller
             ->get();
 
         return Inertia::render('customers/Index', [
-            'customers' => CustomerResource::collection($customers),
+            'customers' => CustomerResource::collection($customers)->resolve(),
             'btsOptions' => BtsBscResource::collection(
                 BtsBsc::query()->orderBy('nama')->get(),
-            ),
+            )->resolve(),
             'filters' => ['q' => $search],
             'options' => [
                 'statuses' => CustomerStatus::values(),

@@ -45,21 +45,21 @@ class CustomerResource extends JsonResource
             'klasifikasi_pelanggan' => $this->klasifikasi_pelanggan,
             'visit' => $this->visit,
             'bts_bsc_id' => $this->bts_bsc_id,
-            'bts_bsc' => $this->whenLoaded('btsBsc', fn (): BtsBscResource => new BtsBscResource($this->btsBsc)),
+            'bts_bsc' => $this->relationLoaded('btsBsc') && $this->btsBsc ? new BtsBscResource($this->btsBsc) : null,
             'jenis_router' => $this->jenis_router,
             'onu_ont' => $this->onu_ont,
             'odp' => $this->odp,
             'pon_port' => $this->pon_port,
             'radio_station' => $this->radio_station,
             'ap_sektor' => $this->ap_sektor,
-            'latest_work_order' => $this->whenLoaded('latestWorkOrder', fn () => $this->latestWorkOrder ? [
+            'latest_work_order' => $this->relationLoaded('latestWorkOrder') && $this->latestWorkOrder ? [
                 'id' => $this->latestWorkOrder->id,
                 'wo_number' => $this->latestWorkOrder->wo_number,
                 'status' => $this->latestWorkOrder->status->value,
                 'status_label' => $this->latestWorkOrder->status->label(),
                 'badge_class' => $this->latestWorkOrder->status->badgeClass(),
-            ] : null),
-            'devices' => $this->whenLoaded('devices', fn () => $this->devices->map(fn ($d) => [
+            ] : null,
+            'devices' => $this->relationLoaded('devices') ? $this->devices->map(fn ($d) => [
                 'id' => $d->id,
                 'customer_id' => $d->customer_id,
                 'category' => $d->category,
@@ -77,9 +77,9 @@ class CustomerResource extends JsonResource
                 'status' => $d->status,
                 'lokasi_titik' => $d->lokasi_titik,
                 'keterangan' => $d->keterangan,
-            ])),
-            'active_devices_count' => $this->whenLoaded('devices', fn () => $this->devices->where('category', 'aktif')->count()),
-            'passive_devices_count' => $this->whenLoaded('devices', fn () => $this->devices->where('category', 'pasif')->count()),
+            ])->values()->all() : [],
+            'active_devices_count' => $this->relationLoaded('devices') ? $this->devices->where('category', 'aktif')->count() : 0,
+            'passive_devices_count' => $this->relationLoaded('devices') ? $this->devices->where('category', 'pasif')->count() : 0,
         ];
     }
 }
