@@ -21,9 +21,9 @@ class TechnicianActivityController extends Controller
     public function index(Request $request): Response
     {
         abort_unless(
-            $request->user()->isSpv(),
+            $request->user()->isSpv() || $request->user()->isManager(),
             403,
-            'Halaman Rekap Kegiatan Teknisi khusus untuk Supervisor (SPV).',
+            'Halaman Rekap Kegiatan Teknisi khusus untuk Supervisor (SPV) dan Manager.',
         );
 
         $period = $request->input('period', 'this_month');
@@ -193,9 +193,9 @@ class TechnicianActivityController extends Controller
     public function export(Request $request): StreamedResponse
     {
         abort_unless(
-            $request->user()->isSpv(),
+            $request->user()->isSpv() || $request->user()->isManager(),
             403,
-            'Akses khusus Supervisor (SPV).',
+            'Akses khusus Supervisor (SPV) dan Manager.',
         );
 
         $period = $request->input('period', 'this_month');

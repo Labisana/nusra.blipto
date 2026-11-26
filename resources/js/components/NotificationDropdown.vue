@@ -155,10 +155,17 @@ function getModuleColor(module: string) {
             </span>
         </button>
 
+        <!-- Mobile Backdrop Overlay -->
+        <div
+            v-if="isOpen"
+            class="fixed inset-0 z-40 bg-black/30 backdrop-blur-xs sm:hidden"
+            @click="closeDropdown"
+        />
+
         <!-- Notification Pop-up Dialog / Dropdown -->
         <div
             v-if="isOpen"
-            class="absolute top-11 right-0 z-50 w-84 sm:w-96 animate-in overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xl transition-all duration-150 zoom-in-95 fade-in"
+            class="fixed left-3 right-3 top-16 z-50 mx-auto max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xl transition-all duration-150 animate-in zoom-in-95 fade-in sm:absolute sm:left-auto sm:right-0 sm:top-11 sm:mx-0 sm:w-96 sm:max-w-none"
         >
             <!-- Header -->
             <div class="border-b border-border/70 bg-muted/40 px-4 py-3">
@@ -236,7 +243,7 @@ function getModuleColor(module: string) {
             </div>
 
             <!-- List Body: Tab 1 - Semua Aktivitas -->
-            <div v-if="activeTab === 'all'" class="max-h-[380px] divide-y divide-border/60 overflow-y-auto">
+            <div v-if="activeTab === 'all'" class="max-h-[calc(70vh-100px)] sm:max-h-[380px] divide-y divide-border/60 overflow-y-auto">
                 <div
                     v-if="activities.length === 0"
                     class="py-10 text-center text-xs text-muted-foreground space-y-1"
@@ -296,7 +303,7 @@ function getModuleColor(module: string) {
             </div>
 
             <!-- List Body: Tab 2 - Tugas & Aksi (Approvals, WO Schedules, etc.) -->
-            <div v-else class="max-h-[380px] divide-y divide-border/60 overflow-y-auto">
+            <div v-else class="max-h-[calc(70vh-100px)] sm:max-h-[380px] divide-y divide-border/60 overflow-y-auto">
                 <!-- Action Items for Teknisi / SPV -->
                 <div
                     v-if="actionItems.length === 0 && pendingApprovalsList.length === 0"

@@ -131,20 +131,20 @@ const mainNavItems = computed<NavItem[]>(() => {
         },
     ];
 
-    if (isSpv.value) {
-        workOrderSubItems.push({
-            title: 'Rekap Kegiatan',
-            href: '/work-orders/rekap-kegiatan',
-            icon: CalendarCheck2,
-        });
-    }
-
     items.push({
         title: 'Work Order',
         href: '/work-orders',
         icon: ClipboardList,
         items: workOrderSubItems,
     });
+
+    if (isSpv.value || canApprove.value) {
+        items.push({
+            title: 'Rekap Kegiatan',
+            href: '/work-orders/rekap-kegiatan',
+            icon: CalendarCheck2,
+        });
+    }
 
     if (canApprove.value) {
         items.push({
