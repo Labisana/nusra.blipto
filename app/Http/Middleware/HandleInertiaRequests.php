@@ -60,6 +60,9 @@ class HandleInertiaRequests extends Middleware
                 'toast' => fn (): ?array => $request->session()->get('toast'),
                 'whatsapp_report' => fn (): ?array => $request->session()->get('whatsapp_report'),
             ],
+            'notifications_data' => fn (): array => $user
+                ? app(\App\Services\NotificationService::class)->getNotificationsForUser($user)
+                : ['unread_count' => 0, 'activities' => [], 'action_items' => []],
             'pending_approvals_count' => fn (): int => $user && $user->canApprove()
                 ? StockTransaction::query()->pending()->count() + WorkOrder::query()->waitingVerification()->count()
                 : 0,

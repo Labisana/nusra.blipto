@@ -29,7 +29,7 @@ class WorkOrderController extends Controller
 
         $query = WorkOrder::query()
             ->with([
-                'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,kontak,status',
+                'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,kontak,status,bts_bsc_id,odp,pon_port,radio_station,ap_sektor,jenis_router,onu_ont',
                 'assignedTechnician:id,name,email',
                 'creator:id,name',
                 'continuationAcknowledgedBy:id,name',

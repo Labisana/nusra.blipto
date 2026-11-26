@@ -3,12 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Enums\CustomerStatus;
+use App\Enums\Role;
 use App\Enums\WorkOrderStatus;
 use App\Models\ActivityLog;
 use App\Models\BtsBsc;
 use App\Models\Customer;
 use App\Models\CustomerDevice;
 use App\Models\Item;
+use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\Inventory\ReportService;
 use App\Services\Inventory\StockSummaryService;
@@ -68,6 +70,95 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
+        // 3b. Jadwal Work Order per Teknisi yang Diberikan SPV
+        $technicians = User::query()
+            ->whereIn('role', [Role::Teknisi, Role::TsRepresentative, Role::TsArea])
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'role']);
+
+        $scheduledWorkOrders = WorkOrder::query()
+            ->whereIn('status', [
+                WorkOrderStatus::Scheduled,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::PendingContinuation,
+                WorkOrderStatus::WaitingVerification,
+                WorkOrderStatus::RevisionNeeded,
+            ])
+            ->with([
+                'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,kontak,status',
+                'customer.btsBsc:id,nama',
+                'assignedTechnician:id,name,role',
+                'creator:id,name',
+            ])
+            ->orderByRaw('COALESCE(continuation_scheduled_at, scheduled_at, created_at) ASC')
+            ->get();
+
+        $technicianSchedules = $technicians->map(function ($tech) use ($scheduledWorkOrders) {
+            $techWos = $scheduledWorkOrders->where('assigned_technician_id', $tech->id)->values();
+
+            return [
+                'id' => $tech->id,
+                'name' => $tech->name,
+                'email' => $tech->email,
+                'role_label' => $tech->role->label(),
+                'active_schedules_count' => $techWos->count(),
+                'schedules' => $techWos->map(fn ($wo) => [
+                    'id' => $wo->id,
+                    'wo_number' => $wo->wo_number,
+                    'type' => $wo->type->value,
+                    'type_label' => $wo->type->label(),
+                    'is_dismantle' => $wo->isDismantle(),
+                    'status' => $wo->status->value,
+                    'status_label' => $wo->status->label(),
+                    'badge_class' => $wo->status->badgeClass(),
+                    'scheduled_at' => $wo->scheduled_at?->format('Y-m-d H:i'),
+                    'scheduled_at_formatted' => $wo->scheduled_at?->translatedFormat('d M Y, H:i') ?? '-',
+                    'continuation_scheduled_at' => $wo->continuation_scheduled_at?->format('Y-m-d H:i'),
+                    'continuation_scheduled_at_formatted' => $wo->continuation_scheduled_at?->translatedFormat('d M Y, H:i'),
+                    'continuation_reason' => $wo->continuation_reason,
+                    'notes' => $wo->notes,
+                    'spv_name' => $wo->creator?->name ?? 'SPV',
+                    'customer' => [
+                        'id' => $wo->customer?->id,
+                        'nama_pelanggan' => $wo->customer?->nama_pelanggan,
+                        'cid' => $wo->customer?->cid,
+                        'alamat' => $wo->customer?->alamat,
+                        'lastmile' => $wo->customer?->lastmile,
+                        'bts_name' => $wo->customer?->btsBsc?->nama,
+                    ],
+                ])->all(),
+            ];
+        })->values()->all();
+
+        // Jadwal tugas teknisi yang sedang login
+        $mySchedules = $user && $user->isTeknisi()
+            ? $scheduledWorkOrders->where('assigned_technician_id', $user->id)->values()->map(fn ($wo) => [
+                'id' => $wo->id,
+                'wo_number' => $wo->wo_number,
+                'type' => $wo->type->value,
+                'type_label' => $wo->type->label(),
+                'is_dismantle' => $wo->isDismantle(),
+                'status' => $wo->status->value,
+                'status_label' => $wo->status->label(),
+                'badge_class' => $wo->status->badgeClass(),
+                'scheduled_at' => $wo->scheduled_at?->format('Y-m-d H:i'),
+                'scheduled_at_formatted' => $wo->scheduled_at?->translatedFormat('d M Y, H:i') ?? '-',
+                'continuation_scheduled_at' => $wo->continuation_scheduled_at?->format('Y-m-d H:i'),
+                'continuation_scheduled_at_formatted' => $wo->continuation_scheduled_at?->translatedFormat('d M Y, H:i'),
+                'continuation_reason' => $wo->continuation_reason,
+                'notes' => $wo->notes,
+                'spv_name' => $wo->creator?->name ?? 'SPV',
+                'customer' => [
+                    'id' => $wo->customer?->id,
+                    'nama_pelanggan' => $wo->customer?->nama_pelanggan,
+                    'cid' => $wo->customer?->cid,
+                    'alamat' => $wo->customer?->alamat,
+                    'lastmile' => $wo->customer?->lastmile,
+                    'bts_name' => $wo->customer?->btsBsc?->nama,
+                ],
+            ])->all()
+            : [];
+
         // 4. Customer & Network Infrastructure Stats
         $customerOverview = [
             'total' => Customer::query()->count(),
@@ -125,6 +216,8 @@ class DashboardController extends Controller
             'recentIncoming' => $reports->incoming([], 4),
             'recentOutgoing' => $reports->outgoing([], 4),
             'lowStock' => $lowStock,
+            'technicianSchedules' => $technicianSchedules,
+            'mySchedules' => $mySchedules,
         ]);
     }
 }

@@ -96,6 +96,15 @@ const props = defineProps<{
     recentIncoming: ReportRow[];
     recentOutgoing: ReportRow[];
     lowStock: { item: string; stock: number; min: number; type: string }[];
+    technicianSchedules?: Array<{
+        id: number;
+        name: string;
+        email: string;
+        role_label: string;
+        active_schedules_count: number;
+        schedules: Array<any>;
+    }>;
+    mySchedules?: Array<any>;
 }>();
 
 const { roleLabel, role, canViewReports, canManage, canApprove, isTeknisi } = useRole();
@@ -109,6 +118,42 @@ const currentDate = new Intl.DateTimeFormat('id-ID', {
 
 // Tab selector for recent movements
 const movementTab = ref<'incoming' | 'outgoing'>('incoming');
+
+// Tab & Filter selector for technician work order schedules
+const scheduleViewTab = ref<'schedules' | 'recent'>('schedules');
+const selectedTechScheduleFilter = ref<number | 'all'>('all');
+
+const activeTechnicians = computed(() => {
+    return props.technicianSchedules ?? [];
+});
+
+const allAssignedSchedules = computed(() => {
+    const list: any[] = [];
+    for (const tech of activeTechnicians.value) {
+        for (const s of tech.schedules) {
+            list.push({
+                ...s,
+                technician_id: tech.id,
+                technician_name: tech.name,
+                technician_email: tech.email,
+                technician_role: tech.role_label,
+            });
+        }
+    }
+    return list;
+});
+
+const displayedSchedules = computed(() => {
+    if (isTeknisi.value) {
+        return props.mySchedules ?? [];
+    }
+    if (selectedTechScheduleFilter.value === 'all') {
+        return allAssignedSchedules.value;
+    }
+    return allAssignedSchedules.value.filter(
+        (s) => s.technician_id === selectedTechScheduleFilter.value
+    );
+});
 
 // Primary 6 KPI Cards
 const mainMetrics = computed(() => [
@@ -512,8 +557,181 @@ function woStatusBadge(status: string) {
                 </Link>
             </div>
 
-            <!-- Recent Work Orders Table / List -->
-            <div class="overflow-x-auto">
+            <!-- Schedule & Recent Work Orders Navigation Tabs -->
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-muted/20 px-4 py-3">
+                <div class="flex items-center gap-2">
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all"
+                        :class="
+                            scheduleViewTab === 'schedules'
+                                ? 'bg-[#fb4f00] text-white shadow-xs'
+                                : 'bg-background text-muted-foreground hover:text-foreground border border-border'
+                        "
+                        @click="scheduleViewTab = 'schedules'"
+                    >
+                        <CalendarClock class="size-3.5" />
+                        <span>{{ isTeknisi ? 'Jadwal Tugas Saya' : 'Jadwal Penugasan per Teknisi' }}</span>
+                        <span
+                            class="rounded-full px-1.5 py-0.2 text-[10px]"
+                            :class="scheduleViewTab === 'schedules' ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
+                        >
+                            {{ isTeknisi ? (mySchedules?.length ?? 0) : allAssignedSchedules.length }}
+                        </span>
+                    </button>
+
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all"
+                        :class="
+                            scheduleViewTab === 'recent'
+                                ? 'bg-[#fb4f00] text-white shadow-xs'
+                                : 'bg-background text-muted-foreground hover:text-foreground border border-border'
+                        "
+                        @click="scheduleViewTab = 'recent'"
+                    >
+                        <ClipboardList class="size-3.5" />
+                        <span>Semua WO Terbaru ({{ recentWorkOrders?.length ?? 0 }})</span>
+                    </button>
+                </div>
+
+                <!-- Technician Filter Pills for SPV / Manager / Admin -->
+                <div v-if="scheduleViewTab === 'schedules' && !isTeknisi && activeTechnicians.length > 0" class="flex flex-wrap items-center gap-1.5">
+                    <span class="text-[11px] font-semibold text-muted-foreground mr-1">Filter Teknisi:</span>
+                    <button
+                        type="button"
+                        class="rounded-md px-2 py-1 text-[11px] font-bold transition-all"
+                        :class="
+                            selectedTechScheduleFilter === 'all'
+                                ? 'bg-primary text-primary-foreground shadow-xs'
+                                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                        "
+                        @click="selectedTechScheduleFilter = 'all'"
+                    >
+                        Semua ({{ allAssignedSchedules.length }})
+                    </button>
+                    <button
+                        v-for="tech in activeTechnicians"
+                        :key="tech.id"
+                        type="button"
+                        class="rounded-md px-2 py-1 text-[11px] font-medium transition-all inline-flex items-center gap-1"
+                        :class="
+                            selectedTechScheduleFilter === tech.id
+                                ? 'bg-primary text-primary-foreground font-bold shadow-xs'
+                                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                        "
+                        @click="selectedTechScheduleFilter = tech.id"
+                    >
+                        <span>{{ tech.name }}</span>
+                        <span
+                            class="rounded-full px-1 text-[9px] font-bold"
+                            :class="tech.active_schedules_count > 0 ? 'bg-[#fb4f00] text-white' : 'bg-muted text-muted-foreground'"
+                        >
+                            {{ tech.active_schedules_count }}
+                        </span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- View 1: Technician Work Order Schedules Table -->
+            <div v-if="scheduleViewTab === 'schedules'" class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                    <thead class="border-b border-border/70 bg-muted/30 text-[11px] font-bold uppercase text-muted-foreground">
+                        <tr>
+                            <th v-if="!isTeknisi" class="px-4 py-3">Teknisi Bertugas</th>
+                            <th class="px-4 py-3">Waktu Jadwal</th>
+                            <th class="px-4 py-3">Work Order</th>
+                            <th class="px-4 py-3">Pelanggan & Lokasi</th>
+                            <th class="px-4 py-3">Status</th>
+                            <th class="px-4 py-3">Pemberi Tugas / Catatan</th>
+                            <th class="px-4 py-3 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border/60">
+                        <tr
+                            v-for="sch in displayedSchedules"
+                            :key="sch.id"
+                            class="transition-colors hover:bg-muted/30"
+                        >
+                            <td v-if="!isTeknisi" class="px-4 py-3">
+                                <div class="flex items-center gap-1.5 font-bold text-foreground">
+                                    <User class="size-3.5 text-[#fb4f00]" />
+                                    <span>{{ sch.technician_name }}</span>
+                                </div>
+                                <div class="text-[10px] text-muted-foreground pl-5">{{ sch.technician_role }}</div>
+                            </td>
+                            <td class="px-4 py-3">
+                                <div v-if="sch.continuation_scheduled_at_formatted" class="space-y-0.5">
+                                    <span class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                        <Clock class="size-3" /> Lanjutan Besok
+                                    </span>
+                                    <div class="font-bold text-foreground">{{ sch.continuation_scheduled_at_formatted }}</div>
+                                </div>
+                                <div v-else class="space-y-0.5">
+                                    <span class="inline-flex items-center gap-1 rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                                        <Calendar class="size-3" /> Terjadwal
+                                    </span>
+                                    <div class="font-bold text-foreground">{{ sch.scheduled_at_formatted }}</div>
+                                </div>
+                            </td>
+                            <td class="px-4 py-3">
+                                <div class="font-bold text-foreground">{{ sch.wo_number }}</div>
+                                <span
+                                    class="inline-block mt-0.5 rounded px-1.5 py-0.2 text-[10px] font-semibold"
+                                    :class="sch.is_dismantle ? 'bg-red-500/10 text-red-600' : 'bg-emerald-500/10 text-emerald-600'"
+                                >
+                                    {{ sch.type_label }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3 max-w-[220px]">
+                                <div class="font-semibold text-foreground truncate">{{ sch.customer?.nama_pelanggan ?? '-' }}</div>
+                                <div class="text-[11px] text-muted-foreground truncate">{{ sch.customer?.alamat ?? '-' }}</div>
+                                <div v-if="sch.customer?.bts_name" class="text-[10px] text-[#fb4f00] truncate">
+                                    BTS: {{ sch.customer.bts_name }}
+                                </div>
+                            </td>
+                            <td class="px-4 py-3">
+                                <span
+                                    class="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    :class="sch.badge_class"
+                                >
+                                    {{ sch.status_label }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3 max-w-[200px] text-muted-foreground">
+                                <div class="text-[11px] font-medium text-foreground">
+                                    SPV: {{ sch.spv_name }}
+                                </div>
+                                <div v-if="sch.continuation_reason" class="text-[10px] text-amber-600 dark:text-amber-400 line-clamp-1 italic">
+                                    Alasan tunda: {{ sch.continuation_reason }}
+                                </div>
+                                <div v-else-if="sch.notes" class="text-[10px] text-muted-foreground line-clamp-1">
+                                    Catatan: {{ sch.notes }}
+                                </div>
+                            </td>
+                            <td class="px-4 py-3 text-right">
+                                <Link
+                                    :href="`/work-orders?q=${sch.wo_number}`"
+                                    class="inline-flex items-center gap-1 font-bold text-[#fb4f00] hover:underline"
+                                >
+                                    <span>Buka WO</span>
+                                    <ArrowRight class="size-3" />
+                                </Link>
+                            </td>
+                        </tr>
+                        <tr v-if="displayedSchedules.length === 0">
+                            <td :colspan="isTeknisi ? 6 : 7" class="py-10 text-center text-muted-foreground space-y-1">
+                                <CalendarClock class="mx-auto size-7 text-muted-foreground/40" />
+                                <p class="font-medium text-foreground">Tidak ada jadwal penugasan aktif saat ini.</p>
+                                <p class="text-[11px]">Semua pekerjaan teknisi telah selesai atau belum ada penugasan baru dari SPV.</p>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- View 2: Recent Work Orders Table / List -->
+            <div v-else class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
                     <thead class="border-b border-border/70 bg-muted/30 text-[11px] font-bold uppercase text-muted-foreground">
                         <tr>

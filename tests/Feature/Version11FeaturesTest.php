@@ -714,3 +714,144 @@ test('work order index supports filtering by type', function () {
     expect(collect($dataDismantle)->pluck('wo_number'))->toContain('WO-TEST-DISMANTLE')
         ->and(collect($dataDismantle)->pluck('wo_number'))->not->toContain('WO-TEST-INSTALASI');
 });
+
+test('notification service and endpoint provides latest system activities to all user roles', function () {
+    $teknisi = User::factory()->create(['role' => Role::Teknisi]);
+    $spv = User::factory()->create(['role' => Role::Spv]);
+
+    // Create an activity log
+    \App\Support\ActivityLogger::log(
+        'SCHEDULE',
+        'work_order',
+        'Penugasan teknisi untuk WO baru',
+        null,
+        'WO-202611-NOTIF',
+        null,
+        $spv,
+    );
+
+    // Teknisi can access notification endpoint
+    $resTeknisi = $this->actingAs($teknisi)->getJson('/notifikasi');
+    $resTeknisi->assertOk();
+    $data = $resTeknisi->json();
+    expect($data)->toHaveKey('activities')
+        ->and($data['activities'])->not->toBeEmpty()
+        ->and($data['activities'][0]['subject_ref'])->toBe('WO-202611-NOTIF');
+
+    // Teknisi marks as read
+    $markRes = $this->actingAs($teknisi)->postJson('/notifikasi/mark-read');
+    $markRes->assertOk();
+    $teknisi->refresh();
+    expect($teknisi->last_read_notification_at)->not->toBeNull();
+});
+
+test('dashboard displays technician work order schedules per technician', function () {
+    $spv = User::factory()->create(['role' => Role::Spv]);
+    $tech1 = User::factory()->create(['name' => 'Teknisi Alpha', 'role' => Role::Teknisi]);
+
+    $cust = Customer::create([
+        'nama_pelanggan' => 'PT Pelanggan Jadwal Test',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::Aktif,
+        'alamat' => 'Jl. Bypass Ngurah Rai No. 10',
+    ]);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-SCHEDULE-TEST',
+        'customer_id' => $cust->id,
+        'assigned_technician_id' => $tech1->id,
+        'scheduled_at' => now()->addDay(),
+        'status' => WorkOrderStatus::Scheduled,
+        'type' => \App\Enums\WorkOrderType::Instalasi,
+    ]);
+
+    // SPV views dashboard
+    $resSpv = $this->actingAs($spv)->get('/dashboard');
+    $resSpv->assertOk();
+    $techSchedules = $resSpv->inertiaProps('technicianSchedules');
+    expect($techSchedules)->not->toBeEmpty();
+    $tech1Entry = collect($techSchedules)->firstWhere('id', $tech1->id);
+    expect($tech1Entry)->not->toBeNull()
+        ->and($tech1Entry['active_schedules_count'])->toBeGreaterThanOrEqual(1);
+
+    // Technician views dashboard
+    $resTech = $this->actingAs($tech1)->get('/dashboard');
+    $resTech->assertOk();
+    $mySchedules = $resTech->inertiaProps('mySchedules');
+    expect($mySchedules)->not->toBeEmpty()
+        ->and(collect($mySchedules)->pluck('wo_number'))->toContain('WO-SCHEDULE-TEST');
+});
+
+test('dismantle completion report auto fills bts, odp, and pon from customer data', function () {
+    $technician = User::factory()->create(['role' => Role::Teknisi]);
+    $spv = User::factory()->create(['role' => Role::Spv]);
+
+    $bts = \App\Models\BtsBsc::create([
+        'nama' => 'BTS Mataram Central',
+        'alamat' => 'Mataram',
+        'status' => \App\Enums\BtsStatus::Aktif,
+    ]);
+
+    $customer = Customer::create([
+        'nama_pelanggan' => 'PT Auto Dismantle Test',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'lastmile' => 'FO',
+        'status' => \App\Enums\CustomerStatus::PendingDismantle,
+        'bts_bsc_id' => $bts->id,
+        'odp' => 'ODP-MTR-01',
+        'pon_port' => 'PON-PORT-4',
+        'jenis_router' => 'Mikrotik RB750',
+        'onu_ont' => 'ZTE F609',
+    ]);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-DISMANTLE-AUTONET',
+        'customer_id' => $customer->id,
+        'assigned_technician_id' => $technician->id,
+        'status' => WorkOrderStatus::InProgress,
+        'started_at' => now(),
+        'type' => \App\Enums\WorkOrderType::Dismantle,
+    ]);
+
+    $item = \App\Models\Item::create([
+        'sku' => 'ONT-ZTE-DISMANTLE',
+        'name' => 'ONT ZTE F609',
+        'type' => \App\Enums\ItemType::Serial,
+        'unit' => 'Unit',
+    ]);
+
+    // Incoming stock transaction for dismantle SOP
+    \App\Models\StockTransaction::create([
+        'direction' => \App\Enums\TransactionDirection::In,
+        'activity' => 'Dismantle',
+        'customer_id' => $customer->id,
+        'work_order_id' => $wo->id,
+        'transaction_date' => now()->toDateString(),
+        'reference' => 'IN-DISMANTLE-TEST',
+        'user_id' => $technician->id,
+        'status' => 'approved',
+    ]);
+
+    // Technician submits report without manually supplying bts, odp, pon
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'actual_finished_at' => now()->toDateTimeString(),
+        'technical_summary' => 'Dismantle selesai, perangkat ditarik ke gudang',
+        'materials' => [
+            [
+                'item_id' => $item->id,
+                'item_name' => 'ONT ZTE F609',
+                'quantity' => 1,
+            ],
+        ],
+        // network_details intentionally empty or minimal
+        'network_details' => [],
+    ])->assertRedirect();
+
+    $report = $wo->fresh()->latestInstallationReport;
+    expect($report)->not->toBeNull()
+        ->and($report->network_details)->toHaveKey('bts_bsc_id', $bts->id)
+        ->and($report->network_details)->toHaveKey('odp', 'ODP-MTR-01')
+        ->and($report->network_details)->toHaveKey('pon_port', 'PON-PORT-4')
+        ->and($report->network_details)->toHaveKey('jenis_router', 'Mikrotik RB750')
+        ->and($report->network_details)->toHaveKey('onu_ont', 'ZTE F609');
+});

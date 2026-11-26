@@ -10,6 +10,7 @@ use App\Http\Controllers\Inventory\ItemController;
 use App\Http\Controllers\Inventory\OutgoingTransactionController;
 use App\Http\Controllers\Inventory\ReportController;
 use App\Http\Controllers\Inventory\TransactionApprovalController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Users\UserController;
 use App\Http\Controllers\WorkOrderController;
 use App\Http\Controllers\WorkOrders\TechnicianActivityController;
@@ -110,6 +111,10 @@ Route::middleware(['auth'])->group(function () {
         ->only(['index', 'store', 'update', 'destroy'])
         ->parameters(['bts-bsc' => 'bts_bsc'])
         ->names('bts');
+
+    // Notifikasi Aktivitas Sistem
+    Route::get('notifikasi', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('notifikasi/mark-read', [NotificationController::class, 'markAsRead'])->name('notifications.markRead');
 
     // Pengelolaan pengguna (khusus SPV)
     Route::middleware('can:manage-users')->group(function () {

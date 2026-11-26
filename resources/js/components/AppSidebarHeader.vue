@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import ApprovalNotificationDropdown from '@/components/ApprovalNotificationDropdown.vue';
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
+import NotificationDropdown from '@/components/NotificationDropdown.vue';
 import ThemeToggle from '@/components/ThemeToggle.vue';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import type { BreadcrumbItem } from '@/types';
@@ -37,7 +37,7 @@ withDefaults(
                 ></span>
                 <span>BLiP Online</span>
             </div>
-            <ApprovalNotificationDropdown />
+            <NotificationDropdown />
             <ThemeToggle />
         </div>
     </header>

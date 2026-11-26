@@ -324,7 +324,34 @@ class WorkOrderService
             );
         }
 
-        return DB::transaction(function () use ($wo, $data, $technician): InstallationReport {
+        // Untuk Laporan Penyelesaian Dismantle: data bts, odp, pon, dll isi otomatis sesuai data pelanggan jika kosong
+        $networkDetails = $data['network_details'] ?? [];
+        if ($wo->is_dismantle && $wo->customer) {
+            $cust = $wo->customer;
+            if (empty($networkDetails['bts_bsc_id']) && !empty($cust->bts_bsc_id)) {
+                $networkDetails['bts_bsc_id'] = $cust->bts_bsc_id;
+            }
+            if (empty($networkDetails['odp']) && !empty($cust->odp)) {
+                $networkDetails['odp'] = $cust->odp;
+            }
+            if (empty($networkDetails['pon_port']) && !empty($cust->pon_port)) {
+                $networkDetails['pon_port'] = $cust->pon_port;
+            }
+            if (empty($networkDetails['radio_station']) && !empty($cust->radio_station)) {
+                $networkDetails['radio_station'] = $cust->radio_station;
+            }
+            if (empty($networkDetails['ap_sektor']) && !empty($cust->ap_sektor)) {
+                $networkDetails['ap_sektor'] = $cust->ap_sektor;
+            }
+            if (empty($networkDetails['jenis_router']) && !empty($cust->jenis_router)) {
+                $networkDetails['jenis_router'] = $cust->jenis_router;
+            }
+            if (empty($networkDetails['onu_ont']) && !empty($cust->onu_ont)) {
+                $networkDetails['onu_ont'] = $cust->onu_ont;
+            }
+        }
+
+        return DB::transaction(function () use ($wo, $data, $networkDetails, $technician): InstallationReport {
             $report = InstallationReport::query()->create([
                 'work_order_id' => $wo->id,
                 'submitted_by' => $technician->id,
@@ -333,7 +360,7 @@ class WorkOrderService
                 'technical_summary' => $data['technical_summary'] ?? null,
                 'attachments' => $data['attachments'] ?? [],
                 'materials' => $data['materials'] ?? [],
-                'network_details' => $data['network_details'] ?? [],
+                'network_details' => $networkDetails,
                 'verification_status' => InstallationReportStatus::Pending,
             ]);
 

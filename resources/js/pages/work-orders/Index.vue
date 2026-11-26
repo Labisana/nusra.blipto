@@ -413,15 +413,16 @@ function openReportModal(wo: WorkOrderRow) {
     reportForm.attachments = existing?.attachments ?? [];
     reportForm.materials = existing?.materials ?? [createMaterialLine()];
 
+    const cust = (wo.customer as any) ?? null;
     const net = existing?.network_details;
     reportForm.network_details = {
-        bts_bsc_id: net?.bts_bsc_id ?? null,
-        jenis_router: net?.jenis_router ?? '',
-        onu_ont: net?.onu_ont ?? '',
-        odp: net?.odp ?? '',
-        pon_port: net?.pon_port ?? '',
-        radio_station: net?.radio_station ?? '',
-        ap_sektor: net?.ap_sektor ?? '',
+        bts_bsc_id: net?.bts_bsc_id ?? (wo.is_dismantle ? cust?.bts_bsc_id ?? null : null),
+        jenis_router: net?.jenis_router ?? (wo.is_dismantle ? cust?.jenis_router ?? '' : ''),
+        onu_ont: net?.onu_ont ?? (wo.is_dismantle ? cust?.onu_ont ?? '' : ''),
+        odp: net?.odp ?? (wo.is_dismantle ? cust?.odp ?? '' : ''),
+        pon_port: net?.pon_port ?? (wo.is_dismantle ? cust?.pon_port ?? '' : ''),
+        radio_station: net?.radio_station ?? (wo.is_dismantle ? cust?.radio_station ?? '' : ''),
+        ap_sektor: net?.ap_sektor ?? (wo.is_dismantle ? cust?.ap_sektor ?? '' : ''),
     };
 
     // Pre-populate dari gudang jika belum pernah lapor
