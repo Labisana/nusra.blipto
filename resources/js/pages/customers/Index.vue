@@ -143,12 +143,20 @@ type CustomerForm = {
     ap_sektor: string;
 };
 
-const props = defineProps<{
-    customers: CustomerRow[];
-    btsOptions: BtsOption[];
-    filters: { q: string };
-    options: { statuses: string[]; types: string[] };
-}>();
+const props = withDefaults(
+    defineProps<{
+        customers?: CustomerRow[] | Record<string, CustomerRow>;
+        btsOptions?: BtsOption[] | Record<string, BtsOption>;
+        filters?: { q?: string };
+        options?: { statuses?: string[]; types?: string[] };
+    }>(),
+    {
+        customers: () => [],
+        btsOptions: () => [],
+        filters: () => ({ q: '' }),
+        options: () => ({ statuses: [], types: [] }),
+    },
+);
 
 const { roleLabel, canManage, isTeknisi } = useRole();
 const expanded = ref<number | null>(null);
@@ -1210,7 +1218,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                         class="rounded-md border bg-background px-3 py-2 text-sm"
                                     >
                                         <option
-                                            v-for="status in options.statuses"
+                                            v-for="status in (options?.statuses ?? [])"
                                             :key="status"
                                             :value="status"
                                         >
@@ -1232,7 +1240,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                         class="rounded-md border bg-background px-3 py-2 text-sm"
                                     >
                                         <option
-                                            v-for="type in options.types"
+                                            v-for="type in (options?.types ?? [])"
                                             :key="type"
                                             :value="type"
                                         >
