@@ -158,22 +158,39 @@ const editingCustomer = ref<CustomerRow | null>(null);
 const search = ref(props.filters?.q ?? '');
 
 const customerList = computed<CustomerRow[]>(() => {
-    if (!props.customers) return [];
-    if (Array.isArray(props.customers)) return props.customers;
-    if (typeof props.customers === 'object' && Array.isArray((props.customers as any).data)) {
-        return (props.customers as any).data;
+    const raw = props.customers;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw === 'object') {
+        if (Array.isArray((raw as any).data)) {
+            return (raw as any).data;
+        }
+        return Object.values(raw) as CustomerRow[];
     }
     return [];
 });
 
 const btsList = computed<BtsOption[]>(() => {
-    if (!props.btsOptions) return [];
-    if (Array.isArray(props.btsOptions)) return props.btsOptions;
-    if (typeof props.btsOptions === 'object' && Array.isArray((props.btsOptions as any).data)) {
-        return (props.btsOptions as any).data;
+    const raw = props.btsOptions;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    if (typeof raw === 'object') {
+        if (Array.isArray((raw as any).data)) {
+            return (raw as any).data;
+        }
+        return Object.values(raw) as BtsOption[];
     }
     return [];
 });
+
+function getCustomerDevices(c: CustomerRow | null | undefined): CustomerDeviceItem[] {
+    if (!c || !c.devices) return [];
+    if (Array.isArray(c.devices)) return c.devices;
+    if (typeof c.devices === 'object') {
+        return Object.values(c.devices) as CustomerDeviceItem[];
+    }
+    return [];
+}
 
 function visitByKlasifikasi(klasifikasi: string | null | undefined): string {
     return String(klasifikasi ?? '')
@@ -299,32 +316,36 @@ function onLastmileChange() {
 }
 
 function getActiveRouter(c: CustomerRow | null | undefined): string {
-    if (!c || !c.devices) return '';
-    const dev = c.devices.find(d => d.category === 'aktif' && /router|mikrotik/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
+    const devices = getCustomerDevices(c);
+    if (devices.length === 0) return '';
+    const dev = devices.find(d => d.category === 'aktif' && /router|mikrotik/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
     if (!dev) return '';
     const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
     return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat ?? ''}${sn}`.trim();
 }
 
 function getActiveOnt(c: CustomerRow | null | undefined): string {
-    if (!c || !c.devices) return '';
-    const dev = c.devices.find(d => d.category === 'aktif' && /ont|onu|modem/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
+    const devices = getCustomerDevices(c);
+    if (devices.length === 0) return '';
+    const dev = devices.find(d => d.category === 'aktif' && /ont|onu|modem/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
     if (!dev) return '';
     const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
     return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat ?? ''}${sn}`.trim();
 }
 
 function getActiveRadio(c: CustomerRow | null | undefined): string {
-    if (!c || !c.devices) return '';
-    const dev = c.devices.find(d => d.category === 'aktif' && /radio|wireless|cpe|antena|dish|powerbeam|lhg/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
+    const devices = getCustomerDevices(c);
+    if (devices.length === 0) return '';
+    const dev = devices.find(d => d.category === 'aktif' && /radio|wireless|cpe|antena|dish|powerbeam|lhg/i.test((d.jenis_perangkat ?? '') + ' ' + (d.tipe_model ?? '')));
     if (!dev) return '';
     const sn = dev.serial_number ? ` (SN: ${dev.serial_number})` : '';
     return `${dev.merk ?? ''} ${dev.tipe_model ?? dev.jenis_perangkat ?? ''}${sn}`.trim();
 }
 
 function getPassiveOdp(c: CustomerRow | null | undefined): string {
-    if (!c || !c.devices) return '';
-    const dev = c.devices.find(d => d.category === 'pasif' && /odp/i.test((d.jenis_perangkat ?? '') + ' ' + (d.lokasi_titik ?? '')));
+    const devices = getCustomerDevices(c);
+    if (devices.length === 0) return '';
+    const dev = devices.find(d => d.category === 'pasif' && /odp/i.test((d.jenis_perangkat ?? '') + ' ' + (d.lokasi_titik ?? '')));
     if (!dev) return '';
     return dev.lokasi_titik ?? dev.jenis_perangkat ?? '';
 }
@@ -856,7 +877,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                 @click.stop="setCustomerTab(c.id, 'perangkat')"
                             >
                                 <Boxes class="size-3.5" />
-                                <span>Perangkat Aktif & Pasif ({{ (c.devices ?? []).length }})</span>
+                                <span>Perangkat Aktif & Pasif ({{ getCustomerDevices(c).length }})</span>
                             </button>
                             <button
                                 type="button"
@@ -945,11 +966,11 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                     </h4>
                                 </div>
                                 <span class="rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-                                    {{ (c.devices ?? []).filter(d => d.category === 'aktif').length }} Unit Terpasang
+                                    {{ getCustomerDevices(c).filter(d => d.category === 'aktif').length }} Unit Terpasang
                                 </span>
                             </div>
 
-                            <div v-if="(c.devices ?? []).filter(d => d.category === 'aktif').length === 0" class="py-4 text-center text-xs text-muted-foreground">
+                            <div v-if="getCustomerDevices(c).filter(d => d.category === 'aktif').length === 0" class="py-4 text-center text-xs text-muted-foreground">
                                 Belum ada data perangkat aktif yang tercatat untuk pelanggan ini.
                             </div>
 
@@ -967,7 +988,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-border/60">
-                                        <tr v-for="dev in (c.devices ?? []).filter(d => d.category === 'aktif')" :key="dev.id" class="hover:bg-muted/20">
+                                        <tr v-for="dev in getCustomerDevices(c).filter(d => d.category === 'aktif')" :key="dev.id" class="hover:bg-muted/20">
                                             <td class="py-2.5 font-bold text-foreground">{{ dev.jenis_perangkat }}</td>
                                             <td class="py-2.5 text-muted-foreground">{{ dev.merk ?? '-' }} {{ dev.tipe_model ? `(${dev.tipe_model})` : '' }}</td>
                                             <td class="py-2.5 font-mono text-[11px]">
@@ -1012,11 +1033,11 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                     </h4>
                                 </div>
                                 <span class="rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-600">
-                                    {{ (c.devices ?? []).filter(d => d.category === 'pasif').length }} Item Terpasang
+                                    {{ getCustomerDevices(c).filter(d => d.category === 'pasif').length }} Item Terpasang
                                 </span>
                             </div>
 
-                            <div v-if="(c.devices ?? []).filter(d => d.category === 'pasif').length === 0" class="py-4 text-center text-xs text-muted-foreground">
+                            <div v-if="getCustomerDevices(c).filter(d => d.category === 'pasif').length === 0" class="py-4 text-center text-xs text-muted-foreground">
                                 Belum ada data perangkat pasif/material yang tercatat untuk pelanggan ini.
                             </div>
 
@@ -1034,7 +1055,7 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-border/60">
-                                        <tr v-for="dev in (c.devices ?? []).filter(d => d.category === 'pasif')" :key="dev.id" class="hover:bg-muted/20">
+                                        <tr v-for="dev in getCustomerDevices(c).filter(d => d.category === 'pasif')" :key="dev.id" class="hover:bg-muted/20">
                                             <td class="py-2.5 font-bold text-foreground">{{ dev.jenis_perangkat }}</td>
                                             <td class="py-2.5 text-muted-foreground">{{ dev.spesifikasi ?? dev.tipe_model ?? '-' }}</td>
                                             <td class="py-2.5 font-bold text-foreground">{{ dev.jumlah }} {{ dev.satuan }}</td>
