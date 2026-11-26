@@ -28,16 +28,17 @@ class CustomerController extends Controller
         $search = $request->string('q')->toString();
 
         $customers = Customer::query()
+            ->where('status', '!=', CustomerStatus::NonAktif)
             ->with(['btsBsc', 'latestWorkOrder', 'devices'])
             ->search($search)
             ->orderBy('nama_pelanggan')
             ->get();
 
         return Inertia::render('customers/Index', [
-            'customers' => array_values(CustomerResource::collection($customers)->resolve()),
+            'customers' => array_values(CustomerResource::collection($customers)->resolve($request)),
             'btsOptions' => array_values(BtsBscResource::collection(
                 BtsBsc::query()->orderBy('nama')->get(),
-            )->resolve()),
+            )->resolve($request)),
             'filters' => ['q' => $search],
             'options' => [
                 'statuses' => CustomerStatus::values(),

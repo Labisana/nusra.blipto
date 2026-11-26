@@ -855,3 +855,171 @@ test('dismantle completion report auto fills bts, odp, and pon from customer dat
         ->and($report->network_details)->toHaveKey('jenis_router', 'Mikrotik RB750')
         ->and($report->network_details)->toHaveKey('onu_ont', 'ZTE F609');
 });
+
+test('pelanggan page renders properly and excludes dismantled customers', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+    $activeCustomer = Customer::create([
+        'nama_pelanggan' => 'Pelanggan Aktif',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::Aktif,
+    ]);
+    $dismantledCustomer = Customer::create([
+        'nama_pelanggan' => 'Pelanggan Dismantle',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::NonAktif,
+    ]);
+    $dismantledCustomer->delete();
+
+    $response = $this->actingAs($admin)->get('/pelanggan');
+    $response->assertOk();
+    $response->assertInertia(fn ($page) => $page
+        ->component('customers/Index')
+        ->has('customers', 1)
+        ->where('customers.0.nama_pelanggan', 'Pelanggan Aktif')
+        ->has('options.statuses')
+        ->has('options.types')
+    );
+});
+
+test('customer is automatically soft-deleted from customer data when dismantle is verified and approved', function () {
+    $spv = User::factory()->create(['role' => Role::Spv]);
+    $technician = User::factory()->create(['role' => Role::Teknisi]);
+
+    $customer = Customer::create([
+        'nama_pelanggan' => 'Pelanggan Berhenti Langganan',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::PendingDismantle,
+    ]);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-DISMANTLE-VERIFY-DEL',
+        'customer_id' => $customer->id,
+        'assigned_technician_id' => $technician->id,
+        'status' => WorkOrderStatus::WaitingVerification,
+        'type' => \App\Enums\WorkOrderType::Dismantle,
+    ]);
+
+    // SPV approves the dismantle report
+    $this->actingAs($spv)->post("/work-orders/{$wo->id}/verify", [
+        'approved' => true,
+        'notes' => 'Disetujui dan perangkat telah masuk gudang',
+    ])->assertRedirect();
+
+    // Work order is completed
+    expect($wo->fresh()->status)->toBe(WorkOrderStatus::Completed);
+
+    // Customer is soft-deleted from active customers list
+    expect(Customer::find($customer->id))->toBeNull()
+        ->and(Customer::withTrashed()->find($customer->id))->not->toBeNull()
+        ->and(Customer::withTrashed()->find($customer->id)->status)->toBe(\App\Enums\CustomerStatus::NonAktif);
+
+    // Work order relationship with trashed customer remains intact
+    expect($wo->fresh()->customer)->not->toBeNull()
+        ->and($wo->fresh()->customer->nama_pelanggan)->toBe('Pelanggan Berhenti Langganan');
+});
+
+test('prevent duplicate work order creation for the same customer and type', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+    $customer = Customer::create([
+        'nama_pelanggan' => 'Pelanggan Duplikasi Test',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::PendingInstalasi,
+    ]);
+
+    // 1. Create first work order
+    $firstResponse = $this->actingAs($admin)->post('/work-orders', [
+        'customer_id' => $customer->id,
+        'type' => 'INSTALASI',
+        'notes' => 'WO Pertama',
+    ]);
+    $firstResponse->assertRedirect();
+
+    $activeWosCount = WorkOrder::where('customer_id', $customer->id)->where('type', \App\Enums\WorkOrderType::Instalasi)->count();
+    expect($activeWosCount)->toBe(1);
+
+    // 2. Attempt to create second work order of same type for the same customer
+    $secondResponse = $this->actingAs($admin)->post('/work-orders', [
+        'customer_id' => $customer->id,
+        'type' => 'INSTALASI',
+        'notes' => 'WO Kedua Duplikat',
+    ]);
+    $secondResponse->assertRedirect();
+    $secondResponse->assertSessionHas('toast');
+
+    // Count must remain 1
+    $finalCount = WorkOrder::where('customer_id', $customer->id)->where('type', \App\Enums\WorkOrderType::Instalasi)->count();
+    expect($finalCount)->toBe(1);
+});
+
+test('technician must start execution (Mulai Eksekusi) before reporting completion or dismantle', function () {
+    $technician = User::factory()->create(['role' => Role::Teknisi]);
+    $customer = Customer::create([
+        'nama_pelanggan' => 'Pelanggan Execution Test',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::PendingInstalasi,
+    ]);
+
+    $item = Item::create([
+        'sku' => 'MAT-UTP-CAT6',
+        'name' => 'Kabel UTP Cat6',
+        'type' => \App\Enums\ItemType::NonSerial,
+        'unit' => 'Meter',
+    ]);
+
+    $wo = WorkOrder::create([
+        'wo_number' => 'WO-EXEC-TEST-001',
+        'customer_id' => $customer->id,
+        'assigned_technician_id' => $technician->id,
+        'status' => WorkOrderStatus::Scheduled,
+        'type' => \App\Enums\WorkOrderType::Instalasi,
+    ]);
+
+    // Stock transaction for instalasi SOP
+    \App\Models\StockTransaction::create([
+        'direction' => \App\Enums\TransactionDirection::Out,
+        'activity' => 'Instalasi',
+        'customer_id' => $customer->id,
+        'work_order_id' => $wo->id,
+        'transaction_date' => now()->toDateString(),
+        'reference' => 'OUT-EXEC-TEST',
+        'user_id' => $technician->id,
+        'status' => 'approved',
+    ]);
+
+    // 1. Trying to submit report while status is still SCHEDULED must fail
+    $failResponse = $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'actual_finished_at' => now()->toDateTimeString(),
+        'technical_summary' => 'Instalasi selesai sebelum mulai eksekusi',
+        'materials' => [
+            [
+                'item_id' => $item->id,
+                'item_name' => 'Kabel UTP Cat6',
+                'quantity' => 10,
+            ],
+        ],
+    ]);
+    $failResponse->assertRedirect();
+    $failResponse->assertSessionHas('toast.type', 'warning');
+    expect($wo->fresh()->status)->toBe(WorkOrderStatus::Scheduled);
+
+    // 2. Technician clicks "Mulai Eksekusi" (POST /work-orders/{wo}/start)
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/start")->assertRedirect();
+    expect($wo->fresh()->status)->toBe(WorkOrderStatus::InProgress)
+        ->and($wo->fresh()->started_at)->not->toBeNull();
+
+    // 3. Now technician can submit the completion report
+    $successResponse = $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'actual_finished_at' => now()->toDateTimeString(),
+        'technical_summary' => 'Instalasi sukses setelah mulai eksekusi',
+        'materials' => [
+            [
+                'item_id' => $item->id,
+                'item_name' => 'Kabel UTP Cat6',
+                'quantity' => 10,
+            ],
+        ],
+    ]);
+    $successResponse->assertRedirect();
+    $successResponse->assertSessionHas('toast.type', 'success');
+    expect($wo->fresh()->status)->toBe(WorkOrderStatus::WaitingVerification);
+});

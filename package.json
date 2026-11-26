@@ -3,7 +3,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "build": "node node_modules/vite-plus/bin/vp build",
+        "build": "node -e \"try { fs.unlinkSync('public/hot'); } catch (e) {}\" && node node_modules/vite-plus/bin/vp build",
         "build:ssr": "node node_modules/vite-plus/bin/vp build && node node_modules/vite-plus/bin/vp build --ssr",
         "dev": "node node_modules/vite-plus/bin/vp dev",
         "check": "node node_modules/vite-plus/bin/vp check",

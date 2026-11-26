@@ -374,6 +374,11 @@ const showStockRequiredModal = ref(false);
 const activeWoForStockRequired = ref<WorkOrderRow | null>(null);
 
 function handleReportClick(wo: WorkOrderRow) {
+    if (wo.status !== 'IN_PROGRESS' && wo.status !== 'REVISION_NEEDED') {
+        alert('Pekerjaan harus dimulai terlebih dahulu (Mulai Eksekusi) sebelum mengirim laporan penyelesaian.');
+        return;
+    }
+
     if (wo.is_dismantle) {
         const hasIncoming = wo.has_incoming_stock || (wo.warehouse_incoming_items && wo.warehouse_incoming_items.length > 0);
         if (!hasIncoming) {
@@ -1203,9 +1208,9 @@ function statusBadge(status: string) {
                             <span>Lanjut Besok</span>
                         </button>
 
-                        <!-- Isi / Kirim Form Penyelesaian -->
+                        <!-- Isi / Kirim Form Penyelesaian (Wajib Mulai Eksekusi Dahulu) -->
                         <button
-                            v-if="wo.status === 'IN_PROGRESS' || wo.status === 'REVISION_NEEDED' || wo.status === 'SCHEDULED' || wo.status === 'PENDING_CONTINUATION'"
+                            v-if="wo.status === 'IN_PROGRESS' || wo.status === 'REVISION_NEEDED'"
                             type="button"
                             class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-500 active:scale-95"
                             @click="handleReportClick(wo)"
@@ -1910,8 +1915,13 @@ function statusBadge(status: string) {
                                 class="mt-1 h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
                             >
                                 <option value="" disabled>Pilih Pelanggan...</option>
-                                <option v-for="c in customers" :key="c.id" :value="c.id">
-                                    {{ c.nama_pelanggan }} ({{ c.tipe_pelanggan }} - Status: {{ c.status }})
+                                <option
+                                    v-for="c in customers"
+                                    :key="c.id"
+                                    :value="c.id"
+                                    :disabled="createForm.type === 'INSTALASI' ? Boolean((c as any).has_active_instalasi_wo) : Boolean((c as any).has_active_dismantle_wo)"
+                                >
+                                    {{ c.nama_pelanggan }} ({{ c.tipe_pelanggan }} - Status: {{ c.status }}){{ (createForm.type === 'INSTALASI' ? (c as any).has_active_instalasi_wo : (c as any).has_active_dismantle_wo) ? ' - [Sudah Ada WO Aktif]' : '' }}
                                 </option>
                             </select>
                         </div>

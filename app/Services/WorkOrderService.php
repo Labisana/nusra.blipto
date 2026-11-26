@@ -24,6 +24,22 @@ class WorkOrderService
     public function createForCustomer(Customer $customer, ?string $notes, ?User $creator, WorkOrderType $type = WorkOrderType::Instalasi): WorkOrder
     {
         return DB::transaction(function () use ($customer, $notes, $creator, $type): WorkOrder {
+            // Cegah duplikasi work order aktif untuk pelanggan dan tipe yang sama
+            $existingWo = WorkOrder::query()
+                ->where('customer_id', $customer->id)
+                ->where('type', $type)
+                ->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])
+                ->latest('id')
+                ->first();
+
+            if ($existingWo) {
+                if ($notes && $existingWo->status === WorkOrderStatus::PendingSchedule) {
+                    $existingWo->update(['notes' => $notes]);
+                }
+
+                return $existingWo;
+            }
+
             if ($type === WorkOrderType::Dismantle) {
                 $customer->update(['status' => CustomerStatus::PendingDismantle]);
                 $defaultNotes = "Dismantle / Berhenti berlangganan: {$customer->nama_pelanggan}";
@@ -309,6 +325,12 @@ class WorkOrderService
                 'Anda hanya dapat mengisi formulir untuk Work Order yang ditugaskan kepada Anda.',
             );
         }
+
+        abort_unless(
+            in_array($wo->status, [WorkOrderStatus::InProgress, WorkOrderStatus::RevisionNeeded], true),
+            422,
+            'Pekerjaan harus dimulai terlebih dahulu (Mulai Eksekusi) sebelum mengirim laporan penyelesaian.',
+        );
 
         if ($wo->is_dismantle) {
             abort_unless(
@@ -618,8 +640,10 @@ class WorkOrderService
                 ]);
 
                 if ($wo->is_dismantle) {
+                    $customerName = $wo->customer?->nama_pelanggan;
+
                     // Status pelanggan berubah menjadi Non Aktif karena berhenti berlangganan / dismantle
-                    $wo->customer->update([
+                    $wo->customer?->update([
                         'status' => CustomerStatus::NonAktif,
                     ]);
 
@@ -636,10 +660,13 @@ class WorkOrderService
                             'status' => 'available',
                         ]);
 
+                    // Otomatis hapus pelanggan dari data pelanggan setelah proses dismantle selesai
+                    $wo->customer?->delete();
+
                     ActivityLogger::log(
                         'APPROVE',
                         'work_order',
-                        "Menyetujui verifikasi dismantle {$wo->wo_number} & mengubah status pelanggan {$wo->customer->nama_pelanggan} menjadi Non Aktif",
+                        "Menyetujui verifikasi dismantle {$wo->wo_number} & menghapus pelanggan {$customerName} dari master data pelanggan aktif",
                         $wo,
                         $wo->wo_number,
                         ['notes' => $notes, 'customer_id' => $wo->customer_id, 'type' => 'DISMANTLE'],

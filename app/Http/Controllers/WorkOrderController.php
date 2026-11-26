@@ -84,8 +84,19 @@ class WorkOrderController extends Controller
             ->get(['id', 'name', 'email']);
 
         $customers = Customer::query()
+            ->where('status', '!=', \App\Enums\CustomerStatus::NonAktif)
+            ->with(['workOrders' => fn ($q) => $q->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])])
             ->orderBy('nama_pelanggan')
-            ->get(['id', 'nama_pelanggan', 'cid', 'tipe_pelanggan', 'status']);
+            ->get(['id', 'nama_pelanggan', 'cid', 'tipe_pelanggan', 'status'])
+            ->map(fn ($c) => [
+                'id' => $c->id,
+                'nama_pelanggan' => $c->nama_pelanggan,
+                'cid' => $c->cid,
+                'tipe_pelanggan' => $c->tipe_pelanggan?->value ?? (string) $c->tipe_pelanggan,
+                'status' => $c->status?->value ?? (string) $c->status,
+                'has_active_instalasi_wo' => $c->workOrders->contains(fn ($w) => $w->type === WorkOrderType::Instalasi),
+                'has_active_dismantle_wo' => $c->workOrders->contains(fn ($w) => $w->type === WorkOrderType::Dismantle),
+            ]);
 
         $items = Item::query()
             ->withStockTotals()
@@ -123,6 +134,20 @@ class WorkOrderController extends Controller
 
         $customer = Customer::query()->findOrFail($validated['customer_id']);
         $woType = WorkOrderType::tryFrom($request->string('type')->upper()->toString()) ?? WorkOrderType::Instalasi;
+
+        $existing = WorkOrder::query()
+            ->where('customer_id', $customer->id)
+            ->where('type', $woType)
+            ->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])
+            ->first();
+
+        if ($existing) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => "Pelanggan {$customer->nama_pelanggan} sudah memiliki Work Order ({$existing->type->label()}) aktif {$existing->wo_number} (Status: {$existing->status->label()}).",
+            ]);
+        }
+
         $wo = $service->createForCustomer($customer, $validated['notes'] ?? null, $request->user(), $woType);
 
         return back()->with('toast', [
@@ -168,6 +193,13 @@ class WorkOrderController extends Controller
 
     public function report(WorkOrder $workOrder, Request $request, WorkOrderService $service): RedirectResponse
     {
+        if (! in_array($workOrder->status, [WorkOrderStatus::InProgress, WorkOrderStatus::RevisionNeeded], true)) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => "Work Order {$workOrder->wo_number} harus dimulai terlebih dahulu (Mulai Eksekusi) sebelum mengirim laporan penyelesaian.",
+            ]);
+        }
+
         if ($workOrder->isDismantle()) {
             if (! $workOrder->hasIncomingStock()) {
                 return back()->with('toast', [

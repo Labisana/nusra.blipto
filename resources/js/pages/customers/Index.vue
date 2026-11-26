@@ -192,6 +192,18 @@ const btsList = computed<BtsOption[]>(() => {
     return [];
 });
 
+const statusOptions = computed<string[]>(() => {
+    const raw = props.options?.statuses;
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+    return ['Pending Instalasi', 'Aktif', 'Pending Dismantle', 'Suspend', 'Non Aktif'];
+});
+
+const typeOptions = computed<string[]>(() => {
+    const raw = props.options?.types;
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+    return ['Busol', 'Broadband'];
+});
+
 function getCustomerDevices(c: CustomerRow | null | undefined): CustomerDeviceItem[] {
     if (!c || !c.devices) return [];
     if (Array.isArray(c.devices)) return c.devices;
@@ -361,14 +373,15 @@ function getPassiveOdp(c: CustomerRow | null | undefined): string {
 
 const filtered = computed(() => {
     const list = customerList.value;
-    const term = search.value.trim().toLowerCase();
+    const term = search.value?.trim().toLowerCase() ?? '';
 
     if (!term) {
         return list;
     }
 
-    return list.filter((customer) =>
-        [
+    return list.filter((customer) => {
+        if (!customer) return false;
+        return [
             customer.nama_pelanggan,
             customer.cid,
             customer.sid,
@@ -376,15 +389,13 @@ const filtered = computed(() => {
             customer.area,
         ]
             .filter(Boolean)
-            .some((value) => String(value).toLowerCase().includes(term)),
-    );
+            .some((value) => String(value).toLowerCase().includes(term));
+    });
 });
 
 const statusCounts = computed(() => ({
-    aktif: customerList.value.filter((customer) => customer.status === 'Aktif')
-        .length,
-    suspend: customerList.value.filter((customer) => customer.status === 'Suspend')
-        .length,
+    aktif: customerList.value.filter((customer) => customer?.status === 'Aktif').length,
+    suspend: customerList.value.filter((customer) => customer?.status === 'Suspend').length,
 }));
 
 function detailValue(customer: CustomerRow | null | undefined, key: keyof CustomerRow): string {
@@ -1278,7 +1289,7 @@ function submitDismantle() {
                                         class="rounded-md border bg-background px-3 py-2 text-sm"
                                     >
                                         <option
-                                            v-for="status in (options?.statuses ?? [])"
+                                            v-for="status in statusOptions"
                                             :key="status"
                                             :value="status"
                                         >
@@ -1300,7 +1311,7 @@ function submitDismantle() {
                                         class="rounded-md border bg-background px-3 py-2 text-sm"
                                     >
                                         <option
-                                            v-for="type in (options?.types ?? [])"
+                                            v-for="type in typeOptions"
                                             :key="type"
                                             :value="type"
                                         >
