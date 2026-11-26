@@ -35,14 +35,24 @@ class IncomingTransactionController extends Controller
 
         $activeWorkOrders = WorkOrder::query()
             ->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])
-            ->with('customer:id,nama_pelanggan')
+            ->with([
+                'customer:id,nama_pelanggan,cid,tipe_pelanggan,status,jenis_router,onu_ont,radio_station',
+                'customer.devices' => fn ($q) => $q->where('status', '!=', 'Dismantle')->orderBy('category'),
+                'customer.serialNumbers.item:id,name,sku,type,unit',
+            ])
             ->orderByDesc('id')
             ->get(['id', 'wo_number', 'customer_id', 'type', 'status']);
 
         return Inertia::render('inventory/Incoming', [
             'transactions' => StockTransactionResource::collection($transactions),
             'customers' => CustomerResource::collection(
-                Customer::query()->orderBy('nama_pelanggan')->get(),
+                Customer::query()
+                    ->with([
+                        'devices' => fn ($q) => $q->where('status', '!=', 'Dismantle')->orderBy('category'),
+                        'serialNumbers.item:id,name,sku,type,unit',
+                    ])
+                    ->orderBy('nama_pelanggan')
+                    ->get(),
             ),
             'items' => ItemResource::collection(
                 Item::query()->withStockTotals()->orderBy('name')->get(),

@@ -2,11 +2,13 @@
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import {
     Check,
+    CheckCheck,
     CheckCircle2,
     Clock,
     MessageCircle,
     Plus,
     Search,
+    Sparkles,
     Trash2,
     X,
     XCircle,
@@ -172,6 +174,216 @@ const selectedCustomer = computed(
         null,
 );
 const isDismantle = computed(() => form.activity === 'Dismantle');
+
+const selectedWorkOrder = computed(() => {
+    if (!form.work_order_id) return null;
+    return props.workOrders?.find((w: any) => w.id === form.work_order_id) ?? null;
+});
+
+const targetCustomerForDismantle = computed(() => {
+    return selectedWorkOrder.value?.customer ?? selectedCustomer.value ?? null;
+});
+
+type RecommendedDevice = {
+    id: string;
+    source: 'device' | 'serial' | 'network';
+    category: 'aktif' | 'pasif';
+    jenis: string;
+    name: string;
+    serial_number: string | null;
+    quantity: number;
+    matched_item_id: number | null;
+    matched_item_name: string | null;
+};
+
+const recommendedDevices = computed<RecommendedDevice[]>(() => {
+    const cust = targetCustomerForDismantle.value;
+    if (!cust) return [];
+
+    const list: RecommendedDevice[] = [];
+    const seenSerials = new Set<string>();
+
+    // 1. Dari data rekap perangkat pelanggan (customer_devices)
+    const devices = cust.devices ?? [];
+    const hasActiveSerialized = devices.some(
+        (d) => d.category === 'aktif' && d.serial_number && d.serial_number !== '-' && d.serial_number.trim() !== ''
+    );
+
+    for (const d of devices) {
+        if (d.status === 'Dismantle') continue;
+        const sn = d.serial_number && d.serial_number !== '-' && d.serial_number.trim() !== ''
+            ? d.serial_number.trim()
+            : null;
+
+        // Abaikan perangkat aktif dummy tanpa serial number jika sudah ada perangkat aktif ber-serial number riil
+        if (d.category === 'aktif' && !sn && hasActiveSerialized) {
+            continue;
+        }
+
+        if (sn) {
+            seenSerials.add(sn.toUpperCase());
+        }
+
+        // Cocokkan ke master items
+        let matched: ItemOption | null = null;
+        if (sn) {
+            matched = props.items.find((i) =>
+                i.serials_available?.some((s) => s.toUpperCase() === sn.toUpperCase())
+            ) ?? null;
+        }
+        if (!matched && d.tipe_model) {
+            matched = props.items.find((i) =>
+                i.sku?.toLowerCase() === d.tipe_model.toLowerCase() ||
+                i.name.toLowerCase().includes(d.tipe_model.toLowerCase())
+            ) ?? null;
+        }
+        if (!matched && d.jenis_perangkat) {
+            matched = props.items.find((i) =>
+                i.name.toLowerCase().includes(d.jenis_perangkat.toLowerCase())
+            ) ?? null;
+        }
+
+        const displayName = [d.jenis_perangkat, d.merk, d.tipe_model].filter(Boolean).join(' ');
+
+        list.push({
+            id: `dev-${d.id}`,
+            source: 'device',
+            category: d.category === 'pasif' ? 'pasif' : 'aktif',
+            jenis: d.jenis_perangkat || (d.category === 'aktif' ? 'Perangkat Aktif' : 'Material Pasif'),
+            name: displayName || d.jenis_perangkat || 'Perangkat',
+            serial_number: sn,
+            quantity: d.jumlah || 1,
+            matched_item_id: matched?.id ?? null,
+            matched_item_name: matched?.name ?? null,
+        });
+    }
+
+    // 2. Dari Serial Numbers yang terikat ke customer
+    const serials = cust.serial_numbers ?? [];
+    for (const s of serials) {
+        const sn = s.serial_number?.trim();
+        if (!sn || seenSerials.has(sn.toUpperCase())) continue;
+        seenSerials.add(sn.toUpperCase());
+
+        const matched = props.items.find((i) => i.id === s.item_id) ?? null;
+        list.push({
+            id: `sn-${s.id}`,
+            source: 'serial',
+            category: 'aktif',
+            jenis: matched?.name ?? 'Perangkat Aktif',
+            name: s.item_name || matched?.name || 'Perangkat Ber-Serial',
+            serial_number: sn,
+            quantity: 1,
+            matched_item_id: s.item_id ?? matched?.id ?? null,
+            matched_item_name: matched?.name ?? s.item_name ?? null,
+        });
+    }
+
+    // 3. Fallback jika devices & serials kosong tapi profil router/onu/radio ada
+    if (list.length === 0) {
+        if (cust.jenis_router) {
+            const matched = props.items.find((i) => i.name.toLowerCase().includes(cust.jenis_router.toLowerCase())) ?? null;
+            list.push({
+                id: 'net-router',
+                source: 'network',
+                category: 'aktif',
+                jenis: 'Router',
+                name: cust.jenis_router,
+                serial_number: null,
+                quantity: 1,
+                matched_item_id: matched?.id ?? null,
+                matched_item_name: matched?.name ?? null,
+            });
+        }
+        if (cust.onu_ont) {
+            const matched = props.items.find((i) => i.name.toLowerCase().includes(cust.onu_ont.toLowerCase())) ?? null;
+            list.push({
+                id: 'net-onu',
+                source: 'network',
+                category: 'aktif',
+                jenis: 'ONT/ONU',
+                name: cust.onu_ont,
+                serial_number: null,
+                quantity: 1,
+                matched_item_id: matched?.id ?? null,
+                matched_item_name: matched?.name ?? null,
+            });
+        }
+        if (cust.radio_station) {
+            const matched = props.items.find((i) => i.name.toLowerCase().includes(cust.radio_station.toLowerCase())) ?? null;
+            list.push({
+                id: 'net-radio',
+                source: 'network',
+                category: 'aktif',
+                jenis: 'Radio Station',
+                name: cust.radio_station,
+                serial_number: null,
+                quantity: 1,
+                matched_item_id: matched?.id ?? null,
+                matched_item_name: matched?.name ?? null,
+            });
+        }
+    }
+
+    return list;
+});
+
+function addRecommendedDeviceToForm(rec: RecommendedDevice) {
+    let targetLine: Line | null = null;
+    if (form.items.length === 1 && !form.items[0].item_id && !form.items[0].serials) {
+        targetLine = form.items[0];
+    } else {
+        if (rec.matched_item_id) {
+            const existing = form.items.find((l) => l.item_id === rec.matched_item_id);
+            if (existing && rec.serial_number) {
+                targetLine = existing;
+            }
+        }
+        if (!targetLine) {
+            targetLine = createLine();
+            form.items.push(targetLine);
+        }
+    }
+
+    if (rec.matched_item_id && !targetLine.item_id) {
+        targetLine.item_id = rec.matched_item_id;
+    }
+
+    if (rec.serial_number) {
+        const cur = targetLine.serials
+            ? targetLine.serials.split('\n').map((s) => s.trim()).filter(Boolean)
+            : [];
+        if (!cur.includes(rec.serial_number)) {
+            cur.push(rec.serial_number);
+            targetLine.serials = cur.join('\n');
+            targetLine.quantity = cur.length;
+        }
+    } else {
+        targetLine.quantity = rec.quantity || 1;
+    }
+}
+
+function addAllRecommendedDevices() {
+    for (const rec of recommendedDevices.value) {
+        addRecommendedDeviceToForm(rec);
+    }
+}
+
+function isDeviceAlreadyAdded(rec: RecommendedDevice): boolean {
+    if (rec.serial_number) {
+        return form.items.some((l) =>
+            l.serials &&
+            l.serials
+                .split('\n')
+                .map((s) => s.trim().toUpperCase())
+                .includes(rec.serial_number!.toUpperCase())
+        );
+    }
+    if (rec.matched_item_id) {
+        return form.items.some((l) => l.item_id === rec.matched_item_id);
+    }
+    return false;
+}
 
 watch(
     () => form.activity,
@@ -953,6 +1165,106 @@ function lineError(
                                 placeholder="Keterangan kondisi / lokasi barang"
                                 class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
                             />
+                        </div>
+
+                        <!-- ------------------------------------------------------------- -->
+                        <!-- REKOMENDASI PERANGKAT DISMANTLE EKS-PELANGGAN                  -->
+                        <!-- ------------------------------------------------------------- -->
+                        <div
+                            v-if="(isDismantle || form.work_order_id) && targetCustomerForDismantle"
+                            class="rounded-2xl border border-rose-500/30 bg-gradient-to-br from-rose-500/10 via-amber-500/5 to-transparent p-4 space-y-3 shadow-xs"
+                        >
+                            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-rose-500/20 pb-3">
+                                <div class="flex items-center gap-2">
+                                    <div class="flex size-8 items-center justify-center rounded-xl bg-rose-500/20 text-rose-600 dark:text-rose-400">
+                                        <Sparkles class="size-4" />
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-1.5">
+                                            <h4 class="text-xs font-bold text-foreground">
+                                                Rekomendasi Perangkat Eks-Pelanggan
+                                            </h4>
+                                            <span class="rounded bg-rose-500/20 px-1.5 py-0.2 text-[9px] font-extrabold text-rose-700 dark:text-rose-300 uppercase">
+                                                Dismantle
+                                            </span>
+                                        </div>
+                                        <p class="text-[11px] text-muted-foreground">
+                                            Tercatat di pelanggan: <strong class="text-foreground">{{ targetCustomerForDismantle.nama_pelanggan }}</strong>
+                                            <span v-if="targetCustomerForDismantle.cid"> (CID: {{ targetCustomerForDismantle.cid }})</span>
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <button
+                                    v-if="recommendedDevices.length > 0"
+                                    type="button"
+                                    class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-[#fb4f00] px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
+                                    @click="addAllRecommendedDevices"
+                                >
+                                    <CheckCheck class="size-3.5" />
+                                    <span>Masukkan Semua Perangkat ({{ recommendedDevices.length }})</span>
+                                </button>
+                            </div>
+
+                            <!-- List Rekomendasi -->
+                            <div v-if="recommendedDevices.length > 0" class="grid gap-2 sm:grid-cols-2">
+                                <div
+                                    v-for="rec in recommendedDevices"
+                                    :key="rec.id"
+                                    class="group flex items-center justify-between gap-2 rounded-xl border p-2.5 transition-all"
+                                    :class="isDeviceAlreadyAdded(rec)
+                                        ? 'border-emerald-500/30 bg-emerald-500/10'
+                                        : 'border-border bg-background/80 hover:border-rose-500/40 hover:bg-rose-500/5'"
+                                >
+                                    <div class="min-w-0 flex-1 space-y-0.5">
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="truncate text-xs font-bold text-foreground">
+                                                {{ rec.name }}
+                                            </span>
+                                            <span
+                                                class="rounded px-1.5 py-0.2 text-[9px] font-bold uppercase"
+                                                :class="rec.category === 'aktif' ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'bg-muted text-muted-foreground'"
+                                            >
+                                                {{ rec.category }}
+                                            </span>
+                                        </div>
+                                        <div class="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                                            <span v-if="rec.serial_number" class="font-mono font-bold text-rose-600 dark:text-rose-400">
+                                                SN: {{ rec.serial_number }}
+                                            </span>
+                                            <span v-else>
+                                                Jml: {{ rec.quantity }} unit
+                                            </span>
+                                            <span v-if="rec.matched_item_name" class="truncate text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                                                • Cocok: {{ rec.matched_item_name }}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <span
+                                            v-if="isDeviceAlreadyAdded(rec)"
+                                            class="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300"
+                                        >
+                                            <Check class="size-3" />
+                                            <span>Sudah Masuk</span>
+                                        </span>
+                                        <button
+                                            v-else
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-500/20 active:scale-95 dark:text-rose-400"
+                                            @click="addRecommendedDeviceToForm(rec)"
+                                        >
+                                            <Plus class="size-3" />
+                                            <span>+ Masukkan</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div v-else class="rounded-xl border border-dashed border-border/80 bg-background/50 p-4 text-center text-xs text-muted-foreground">
+                                Belum ada riwayat perangkat aktif/pasif yang terdaftar pada profil pelanggan ini. Anda dapat menginput manual barang yang ditarik pada daftar di bawah.
+                            </div>
                         </div>
 
                         <div

@@ -9,6 +9,8 @@ export type CustomerOption = {
     nama_pelanggan: string;
     cid: string | null;
     tipe_pelanggan: string;
+    devices?: any[];
+    serial_numbers?: any[];
 };
 
 export type ItemOption = {

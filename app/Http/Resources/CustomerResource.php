@@ -64,7 +64,17 @@ class CustomerResource extends JsonResource
                 'status_label' => method_exists($this->latestWorkOrder->status, 'label') ? $this->latestWorkOrder->status->label() : (string) $this->latestWorkOrder->status,
                 'badge_class' => method_exists($this->latestWorkOrder->status, 'badgeClass') ? $this->latestWorkOrder->status->badgeClass() : 'bg-muted text-muted-foreground',
             ] : null,
-            'devices' => $this->relationLoaded('devices') ? array_values($this->devices->map(fn ($d) => [
+            'devices' => $this->relationLoaded('devices') ? array_values($this->devices->filter(function ($d) {
+                if ($d->category === 'aktif' && (empty($d->serial_number) || $d->serial_number === '-')) {
+                    $hasSerializedActive = $this->devices->contains(function ($other) {
+                        return $other->category === 'aktif' && !empty($other->serial_number) && $other->serial_number !== '-';
+                    });
+                    if ($hasSerializedActive) {
+                        return false;
+                    }
+                }
+                return true;
+            })->map(fn ($d) => [
                 'id' => $d->id,
                 'customer_id' => $d->customer_id,
                 'category' => $d->category,
@@ -83,8 +93,25 @@ class CustomerResource extends JsonResource
                 'lokasi_titik' => $d->lokasi_titik,
                 'keterangan' => $d->keterangan,
             ])->all()) : [],
-            'active_devices_count' => $this->relationLoaded('devices') ? $this->devices->where('category', 'aktif')->count() : 0,
+            'active_devices_count' => $this->relationLoaded('devices')
+                ? $this->devices->filter(function ($d) {
+                    if ($d->category !== 'aktif') {
+                        return false;
+                    }
+                    if (empty($d->serial_number) || $d->serial_number === '-') {
+                        return ! $this->devices->contains(fn ($o) => $o->category === 'aktif' && !empty($o->serial_number) && $o->serial_number !== '-');
+                    }
+                    return true;
+                })->count()
+                : 0,
             'passive_devices_count' => $this->relationLoaded('devices') ? $this->devices->where('category', 'pasif')->count() : 0,
+            'serial_numbers' => $this->relationLoaded('serialNumbers') ? array_values($this->serialNumbers->map(fn ($s) => [
+                'id' => $s->id,
+                'serial_number' => $s->serial_number,
+                'item_id' => $s->item_id,
+                'item_name' => $s->item?->name ?? 'Device',
+                'status' => $s->status?->value ?? (string) $s->status,
+            ])->all()) : [],
         ];
     }
 }
