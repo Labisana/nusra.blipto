@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TransactionDirection;
 use App\Enums\WorkOrderStatus;
+use App\Enums\WorkOrderType;
 use App\Models\StockTransaction;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -37,6 +38,7 @@ class WorkOrder extends Model
 
     protected $fillable = [
         'wo_number',
+        'type',
         'customer_id',
         'assigned_technician_id',
         'team_technician_ids',
@@ -56,6 +58,7 @@ class WorkOrder extends Model
      * @return array<string, string>
      */
     protected $casts = [
+        'type' => WorkOrderType::class,
         'status' => WorkOrderStatus::class,
         'scheduled_at' => 'datetime',
         'started_at' => 'datetime',
@@ -69,6 +72,9 @@ class WorkOrder extends Model
         'team_technicians',
         'warehouse_outgoing_items',
         'has_outgoing_stock',
+        'warehouse_incoming_items',
+        'has_incoming_stock',
+        'is_dismantle',
     ];
 
     public function customer(): BelongsTo
@@ -104,6 +110,31 @@ class WorkOrder extends Model
     public function stockTransactions(): HasMany
     {
         return $this->hasMany(StockTransaction::class);
+    }
+
+    public function isDismantle(): bool
+    {
+        return ($this->type === WorkOrderType::Dismantle) || ($this->type?->value ?? '') === 'DISMANTLE';
+    }
+
+    public function isInstalasi(): bool
+    {
+        return ! $this->isDismantle();
+    }
+
+    public function getIsDismantleAttribute(): bool
+    {
+        return $this->isDismantle();
+    }
+
+    public function scopeInstalasi(Builder $query): Builder
+    {
+        return $query->where('type', WorkOrderType::Instalasi);
+    }
+
+    public function scopeDismantle(Builder $query): Builder
+    {
+        return $query->where('type', WorkOrderType::Dismantle);
     }
 
     public function scopePendingSchedule(Builder $query): Builder
@@ -227,6 +258,92 @@ class WorkOrder extends Model
 
     public function getHasOutgoingStockAttribute(): bool
     {
+        return $this->hasOutgoingStock();
+    }
+
+    /**
+     * Data perangkat & material yang masuk ke Gudang (retur / dismantle) untuk WO ini atau pelanggan ini.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getWarehouseIncomingItemsAttribute(): array
+    {
+        $woTransactions = $this->relationLoaded('stockTransactions')
+            ? $this->stockTransactions
+            : $this->stockTransactions()->with(['items.item', 'items.serialNumbers'])->get();
+
+        $customerTransactions = collect();
+        if ($this->customer_id) {
+            $customerTransactions = StockTransaction::query()
+                ->where('customer_id', $this->customer_id)
+                ->where('direction', TransactionDirection::In)
+                ->with(['items.item', 'items.serialNumbers'])
+                ->get();
+        }
+
+        $allTransactions = $woTransactions->concat($customerTransactions)->unique('id');
+
+        $itemsList = [];
+        foreach ($allTransactions as $tx) {
+            if ($tx->direction !== TransactionDirection::In && ($tx->direction->value ?? '') !== 'in') {
+                continue;
+            }
+
+            foreach ($tx->items as $txItem) {
+                $item = $txItem->item;
+                if (! $item) {
+                    continue;
+                }
+
+                $serials = $txItem->relationLoaded('serialNumbers') && $txItem->serialNumbers->isNotEmpty()
+                    ? $txItem->serialNumbers->pluck('serial_number')->all()
+                    : ($txItem->serials_json ?? []);
+
+                $itemsList[] = [
+                    'transaction_id' => $tx->id,
+                    'reference' => $tx->reference,
+                    'item_id' => $item->id,
+                    'item_name' => $item->name,
+                    'item_type' => $item->type->value ?? ($item->isSerial() ? 'serial' : 'non_serial'),
+                    'quantity' => (float) $txItem->quantity,
+                    'serial_numbers' => $serials,
+                ];
+            }
+        }
+
+        return $itemsList;
+    }
+
+    /**
+     * Memeriksa apakah Work Order ini sudah memiliki proses penerimaan barang ke Gudang (khusus Dismantle).
+     */
+    public function hasIncomingStock(): bool
+    {
+        return StockTransaction::query()
+            ->where(function (Builder $query) {
+                $query->where('work_order_id', $this->id);
+                if ($this->customer_id) {
+                    $query->orWhere('customer_id', $this->customer_id);
+                }
+            })
+            ->where('direction', TransactionDirection::In)
+            ->exists();
+    }
+
+    public function getHasIncomingStockAttribute(): bool
+    {
+        return $this->hasIncomingStock();
+    }
+
+    /**
+     * Memeriksa apakah transaksi gudang yang diwajibkan (Barang Keluar untuk Instalasi, Barang Masuk untuk Dismantle) sudah terpenuhi.
+     */
+    public function hasRequiredStockProcess(): bool
+    {
+        if ($this->is_dismantle) {
+            return $this->hasIncomingStock();
+        }
+
         return $this->hasOutgoingStock();
     }
 

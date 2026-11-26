@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\CustomerStatus;
 use App\Enums\InstallationReportStatus;
 use App\Enums\WorkOrderStatus;
+use App\Enums\WorkOrderType;
 use App\Models\Customer;
 use App\Models\CustomerDevice;
 use App\Models\InstallationReport;
@@ -20,29 +21,36 @@ class WorkOrderService
     /**
      * Memicu pembuatan WO otomatis saat pelanggan baru ditambahkan (FR-01).
      */
-    public function createForCustomer(Customer $customer, ?string $notes, ?User $creator): WorkOrder
+    public function createForCustomer(Customer $customer, ?string $notes, ?User $creator, WorkOrderType $type = WorkOrderType::Instalasi): WorkOrder
     {
-        return DB::transaction(function () use ($customer, $notes, $creator): WorkOrder {
-            // Pastikan status pelanggan diset ke Pending Instalasi jika belum aktif
-            if ($customer->status !== CustomerStatus::Aktif) {
-                $customer->update(['status' => CustomerStatus::PendingInstalasi]);
+        return DB::transaction(function () use ($customer, $notes, $creator, $type): WorkOrder {
+            if ($type === WorkOrderType::Dismantle) {
+                $customer->update(['status' => CustomerStatus::PendingDismantle]);
+                $defaultNotes = "Dismantle / Berhenti berlangganan: {$customer->nama_pelanggan}";
+            } else {
+                // Pastikan status pelanggan diset ke Pending Instalasi jika belum aktif
+                if ($customer->status !== CustomerStatus::Aktif) {
+                    $customer->update(['status' => CustomerStatus::PendingInstalasi]);
+                }
+                $defaultNotes = "Instalasi pelanggan baru: {$customer->nama_pelanggan} (" . ($customer->tipe_pelanggan?->value ?? (string) $customer->tipe_pelanggan) . ")";
             }
 
             $wo = WorkOrder::query()->create([
                 'wo_number' => WorkOrder::generateWoNumber(),
+                'type' => $type,
                 'customer_id' => $customer->id,
                 'status' => WorkOrderStatus::PendingSchedule,
-                'notes' => $notes ?: "Instalasi pelanggan baru: {$customer->nama_pelanggan} ({$customer->tipe_pelanggan->value})",
+                'notes' => $notes ?: $defaultNotes,
                 'created_by' => $creator?->id,
             ]);
 
             ActivityLogger::log(
                 'CREATE',
                 'work_order',
-                "Menerbitkan Work Order baru {$wo->wo_number} untuk pelanggan {$customer->nama_pelanggan}",
+                "Menerbitkan Work Order baru {$wo->wo_number} ({$type->label()}) untuk pelanggan {$customer->nama_pelanggan}",
                 $wo,
                 $wo->wo_number,
-                ['customer' => $customer->nama_pelanggan, 'tipe' => $customer->tipe_pelanggan->value],
+                ['customer' => $customer->nama_pelanggan, 'type' => $type->value],
                 $creator,
             );
 
@@ -302,11 +310,19 @@ class WorkOrderService
             );
         }
 
-        abort_unless(
-            $wo->hasOutgoingStock(),
-            422,
-            'Work Order belum memiliki proses barang keluar. Silakan lakukan proses pengeluaran barang dari gudang terlebih dahulu.',
-        );
+        if ($wo->is_dismantle) {
+            abort_unless(
+                $wo->hasIncomingStock(),
+                422,
+                'Work Order Dismantle belum memiliki proses barang masuk. Silakan lakukan proses penerimaan barang retur/dismantle ke gudang terlebih dahulu.',
+            );
+        } else {
+            abort_unless(
+                $wo->hasOutgoingStock(),
+                422,
+                'Work Order belum memiliki proses barang keluar. Silakan lakukan proses pengeluaran barang dari gudang terlebih dahulu.',
+            );
+        }
 
         return DB::transaction(function () use ($wo, $data, $technician): InstallationReport {
             $report = InstallationReport::query()->create([
@@ -370,217 +386,218 @@ class WorkOrderService
                         'verified_at' => now(),
                     ]);
 
-                    // Mengikat Serial Number yang terpasang ke customer dan mendaftarkan perangkat aktif/pasif pelanggan
-                    if (is_array($report->materials)) {
-                        foreach ($report->materials as $material) {
-                            $item = !empty($material['item_id']) ? Item::find($material['item_id']) : null;
-                            $serials = $material['serial_numbers'] ?? [];
-                            $qty = (float) ($material['quantity'] ?? 1);
-                            $itemName = $material['item_name'] ?? ($item?->name ?? 'Material');
-                            $isSerial = ($item && $item->isSerial()) || (is_array($serials) && count($serials) > 0);
+                    if (! $wo->is_dismantle) {
+                        // Mengikat Serial Number yang terpasang ke customer dan mendaftarkan perangkat aktif/pasif pelanggan
+                        if (is_array($report->materials)) {
+                            foreach ($report->materials as $material) {
+                                $item = !empty($material['item_id']) ? Item::find($material['item_id']) : null;
+                                $serials = $material['serial_numbers'] ?? [];
+                                $qty = (float) ($material['quantity'] ?? 1);
+                                $itemName = $material['item_name'] ?? ($item?->name ?? 'Material');
+                                $isSerial = ($item && $item->isSerial()) || (is_array($serials) && count($serials) > 0);
 
-                            if ($isSerial && is_array($serials) && count($serials) > 0) {
-                                SerialNumber::query()
-                                    ->whereIn('serial_number', $serials)
-                                    ->update([
-                                        'customer_id' => $wo->customer_id,
-                                        'status' => 'issued',
-                                        'issued_at' => now(),
-                                    ]);
-
-                                foreach ($serials as $sn) {
-                                    CustomerDevice::query()->updateOrCreate(
-                                        [
+                                if ($isSerial && is_array($serials) && count($serials) > 0) {
+                                    SerialNumber::query()
+                                        ->whereIn('serial_number', $serials)
+                                        ->update([
                                             'customer_id' => $wo->customer_id,
-                                            'serial_number' => $sn,
-                                        ],
-                                        [
-                                            'category' => 'aktif',
-                                            'jenis_perangkat' => $itemName,
-                                            'merk' => $item?->name ?? $itemName,
-                                            'tipe_model' => $item?->sku ?? null,
-                                            'jumlah' => 1,
-                                            'satuan' => 'Unit',
-                                            'tahun_pasang' => (int) date('Y'),
-                                            'tanggal_pasang' => $report->actual_finished_at ?? now(),
-                                            'kondisi' => 'Baik',
-                                            'status' => 'Terpasang',
-                                            'keterangan' => "Pemasangan instalasi via WO {$wo->wo_number}",
-                                        ]
-                                    );
+                                            'status' => 'issued',
+                                            'issued_at' => now(),
+                                        ]);
+
+                                    foreach ($serials as $sn) {
+                                        CustomerDevice::query()->updateOrCreate(
+                                            [
+                                                'customer_id' => $wo->customer_id,
+                                                'serial_number' => $sn,
+                                            ],
+                                            [
+                                                'category' => 'aktif',
+                                                'jenis_perangkat' => $itemName,
+                                                'merk' => $item?->name ?? $itemName,
+                                                'tipe_model' => $item?->sku ?? null,
+                                                'jumlah' => 1,
+                                                'satuan' => 'Unit',
+                                                'tahun_pasang' => (int) date('Y'),
+                                                'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                                'kondisi' => 'Baik',
+                                                'status' => 'Terpasang',
+                                                'keterangan' => "Pemasangan instalasi via WO {$wo->wo_number}",
+                                            ]
+                                        );
+                                    }
+                                } else {
+                                    // Material pasif (Drop Core FO, Patch Cord, Roset, UTP, etc.)
+                                    CustomerDevice::query()->create([
+                                        'customer_id' => $wo->customer_id,
+                                        'category' => 'pasif',
+                                        'jenis_perangkat' => $itemName,
+                                        'tipe_model' => $item?->sku ?? null,
+                                        'spesifikasi' => $item?->unit ?? null,
+                                        'jumlah' => $qty > 0 ? $qty : 1,
+                                        'satuan' => $item?->unit ?? 'Pcs',
+                                        'tahun_pasang' => (int) date('Y'),
+                                        'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                        'kondisi' => 'Baik',
+                                        'status' => 'Terpasang',
+                                        'keterangan' => "Material terpasang via WO {$wo->wo_number}",
+                                    ]);
                                 }
-                            } else {
-                                // Material pasif (Drop Core FO, Patch Cord, Roset, UTP, etc.)
-                                CustomerDevice::query()->create([
-                                    'customer_id' => $wo->customer_id,
-                                    'category' => 'pasif',
-                                    'jenis_perangkat' => $itemName,
-                                    'tipe_model' => $item?->sku ?? null,
-                                    'spesifikasi' => $item?->unit ?? null,
-                                    'jumlah' => $qty > 0 ? $qty : 1,
-                                    'satuan' => $item?->unit ?? 'Pcs',
-                                    'tahun_pasang' => (int) date('Y'),
-                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
-                                    'kondisi' => 'Baik',
-                                    'status' => 'Terpasang',
-                                    'keterangan' => "Material terpasang via WO {$wo->wo_number}",
-                                ]);
                             }
                         }
-                    }
 
-                    // Mengikat parameter perangkat & jaringan terpasang dari teknisi ke customer
-                    if (is_array($report->network_details) && count($report->network_details) > 0) {
-                        $isFo = strtoupper((string) ($wo->customer->lastmile ?? '')) === 'FO';
-                        $isWireless = strtoupper((string) ($wo->customer->lastmile ?? '')) === 'WIRELESS';
+                        // Mengikat parameter perangkat & jaringan terpasang dari teknisi ke customer
+                        if (is_array($report->network_details) && count($report->network_details) > 0) {
+                            $isFo = strtoupper((string) ($wo->customer->lastmile ?? '')) === 'FO';
+                            $isWireless = strtoupper((string) ($wo->customer->lastmile ?? '')) === 'WIRELESS';
 
-                        $networkUpdate = [
-                            'bts_bsc_id' => $report->network_details['bts_bsc_id'] ?? null,
-                            'jenis_router' => $report->network_details['jenis_router'] ?? null,
-                        ];
+                            $networkUpdate = [
+                                'bts_bsc_id' => $report->network_details['bts_bsc_id'] ?? null,
+                                'jenis_router' => $report->network_details['jenis_router'] ?? null,
+                            ];
 
-                        if ($isFo) {
-                            $networkUpdate['onu_ont'] = $report->network_details['onu_ont'] ?? null;
-                            $networkUpdate['odp'] = $report->network_details['odp'] ?? null;
-                            $networkUpdate['pon_port'] = $report->network_details['pon_port'] ?? null;
-                            $networkUpdate['radio_station'] = null;
-                            $networkUpdate['ap_sektor'] = null;
-                        } elseif ($isWireless) {
-                            $networkUpdate['radio_station'] = $report->network_details['radio_station'] ?? null;
-                            $networkUpdate['ap_sektor'] = $report->network_details['ap_sektor'] ?? null;
-                            $networkUpdate['onu_ont'] = null;
-                            $networkUpdate['odp'] = null;
-                            $networkUpdate['pon_port'] = null;
-                        } else {
-                            $networkUpdate['onu_ont'] = $report->network_details['onu_ont'] ?? null;
-                            $networkUpdate['odp'] = $report->network_details['odp'] ?? null;
-                            $networkUpdate['pon_port'] = $report->network_details['pon_port'] ?? null;
-                            $networkUpdate['radio_station'] = $report->network_details['radio_station'] ?? null;
-                            $networkUpdate['ap_sektor'] = $report->network_details['ap_sektor'] ?? null;
-                        }
+                            if ($isFo) {
+                                $networkUpdate['onu_ont'] = $report->network_details['onu_ont'] ?? null;
+                                $networkUpdate['odp'] = $report->network_details['odp'] ?? null;
+                                $networkUpdate['pon_port'] = $report->network_details['pon_port'] ?? null;
+                                $networkUpdate['radio_station'] = null;
+                                $networkUpdate['ap_sektor'] = null;
+                            } elseif ($isWireless) {
+                                $networkUpdate['radio_station'] = $report->network_details['radio_station'] ?? null;
+                                $networkUpdate['ap_sektor'] = $report->network_details['ap_sektor'] ?? null;
+                                $networkUpdate['onu_ont'] = null;
+                                $networkUpdate['odp'] = null;
+                                $networkUpdate['pon_port'] = null;
+                            } else {
+                                $networkUpdate['onu_ont'] = $report->network_details['onu_ont'] ?? null;
+                                $networkUpdate['odp'] = $report->network_details['odp'] ?? null;
+                                $networkUpdate['pon_port'] = $report->network_details['pon_port'] ?? null;
+                                $networkUpdate['radio_station'] = $report->network_details['radio_station'] ?? null;
+                                $networkUpdate['ap_sektor'] = $report->network_details['ap_sektor'] ?? null;
+                            }
 
-                        $wo->customer->update($networkUpdate);
+                            $wo->customer->update($networkUpdate);
 
-                        // Helper untuk memeriksa apakah perangkat aktif sejenis sudah terdaftar untuk pelanggan ini
-                        $hasActiveDevice = function (string $keyword, ?string $model) use ($wo) {
-                            return CustomerDevice::query()
-                                ->where('customer_id', $wo->customer_id)
-                                ->where('category', 'aktif')
-                                ->where(function ($q) use ($keyword, $model) {
-                                    $q->where('jenis_perangkat', 'like', "%{$keyword}%")
-                                      ->orWhere('tipe_model', 'like', "%{$keyword}%");
-                                    if (!empty($model)) {
-                                        $q->orWhere('jenis_perangkat', $model)
-                                          ->orWhere('merk', $model)
-                                          ->orWhere('tipe_model', $model);
-                                    }
-                                })
-                                ->exists();
-                        };
-
-                        // 1.3: Catat perangkat aktif hasil instalasi ke rekap pelanggan HANYA JIKA belum terdaftar via materials / serial number
-                        // Catat ONT/ONU aktif jika ada (FO)
-                        if (!empty($networkUpdate['onu_ont']) && !$hasActiveDevice('ONT', $networkUpdate['onu_ont']) && !$hasActiveDevice('ONU', $networkUpdate['onu_ont'])) {
-                            CustomerDevice::query()->firstOrCreate(
-                                [
-                                    'customer_id' => $wo->customer_id,
-                                    'jenis_perangkat' => 'ONT/ONU',
-                                    'tipe_model' => $networkUpdate['onu_ont'],
-                                ],
-                                [
-                                    'category' => 'aktif',
-                                    'merk' => 'ZTE / Huawei',
-                                    'jumlah' => 1,
-                                    'satuan' => 'Unit',
-                                    'tahun_pasang' => (int) date('Y'),
-                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
-                                    'kondisi' => 'Baik',
-                                    'status' => 'Terpasang',
-                                    'keterangan' => 'Terpasang di lokasi pelanggan (PON: ' . ($report->network_details['pon_port'] ?? '-') . ', ODP: ' . ($report->network_details['odp'] ?? '-') . ')',
-                                ]
-                            );
-                        }
-
-                        // Catat Radio Station aktif jika ada (Wireless)
-                        if (!empty($networkUpdate['radio_station']) && !$hasActiveDevice('Radio', $networkUpdate['radio_station'])) {
-                            CustomerDevice::query()->firstOrCreate(
-                                [
-                                    'customer_id' => $wo->customer_id,
-                                    'jenis_perangkat' => 'Radio Station',
-                                    'tipe_model' => $networkUpdate['radio_station'],
-                                ],
-                                [
-                                    'category' => 'aktif',
-                                    'merk' => 'Ubiquiti / Mikrotik',
-                                    'jumlah' => 1,
-                                    'satuan' => 'Unit',
-                                    'tahun_pasang' => (int) date('Y'),
-                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
-                                    'kondisi' => 'Baik',
-                                    'status' => 'Terpasang',
-                                    'keterangan' => 'Wireless Radio CPE (Sektor: ' . ($report->network_details['ap_sektor'] ?? '-') . ')',
-                                ]
-                            );
-                        }
-
-                        // Catat Router aktif jika ada
-                        if (!empty($networkUpdate['jenis_router']) && !$hasActiveDevice('Router', $networkUpdate['jenis_router'])) {
-                            CustomerDevice::query()->firstOrCreate(
-                                [
-                                    'customer_id' => $wo->customer_id,
-                                    'jenis_perangkat' => 'Router',
-                                    'tipe_model' => $networkUpdate['jenis_router'],
-                                ],
-                                [
-                                    'category' => 'aktif',
-                                    'merk' => 'Mikrotik',
-                                    'jumlah' => 1,
-                                    'satuan' => 'Unit',
-                                    'tahun_pasang' => (int) date('Y'),
-                                    'tanggal_pasang' => $report->actual_finished_at ?? now(),
-                                    'kondisi' => 'Baik',
-                                    'status' => 'Terpasang',
-                                    'keterangan' => 'Router Gateway / Main Link',
-                                ]
-                            );
-                        }
-
-                        // Bersihkan duplikat perangkat aktif tanpa serial number jika sudah ada perangkat aktif ber-serial number riil
-                        $serializedActiveDevices = CustomerDevice::query()
-                            ->where('customer_id', $wo->customer_id)
-                            ->where('category', 'aktif')
-                            ->whereNotNull('serial_number')
-                            ->where('serial_number', '!=', '-')
-                            ->where('serial_number', '!=', '')
-                            ->get();
-
-                        if ($serializedActiveDevices->isNotEmpty()) {
-                            foreach ($serializedActiveDevices as $sDev) {
-                                $devName = strtolower($sDev->jenis_perangkat . ' ' . ($sDev->tipe_model ?? ''));
-                                CustomerDevice::query()
+                            // Helper untuk memeriksa apakah perangkat aktif sejenis sudah terdaftar untuk pelanggan ini
+                            $hasActiveDevice = function (string $keyword, ?string $model) use ($wo) {
+                                return CustomerDevice::query()
                                     ->where('customer_id', $wo->customer_id)
                                     ->where('category', 'aktif')
-                                    ->where(function ($q) {
-                                        $q->whereNull('serial_number')
-                                          ->orWhere('serial_number', '-')
-                                          ->orWhere('serial_number', '');
+                                    ->where(function ($q) use ($keyword, $model) {
+                                        $q->where('jenis_perangkat', 'like', "%{$keyword}%")
+                                          ->orWhere('tipe_model', 'like', "%{$keyword}%");
+                                        if (!empty($model)) {
+                                            $q->orWhere('jenis_perangkat', $model)
+                                              ->orWhere('merk', $model)
+                                              ->orWhere('tipe_model', $model);
+                                        }
                                     })
-                                    ->where(function ($q) use ($sDev, $devName) {
-                                        $q->where('tipe_model', $sDev->jenis_perangkat)
-                                          ->orWhere('tipe_model', $sDev->tipe_model)
-                                          ->orWhere(function ($sub) use ($devName) {
-                                              if (str_contains($devName, 'router')) {
-                                                  $sub->where('jenis_perangkat', 'Router');
-                                              }
-                                              if (str_contains($devName, 'ont') || str_contains($devName, 'onu')) {
-                                                  $sub->orWhere('jenis_perangkat', 'ONT/ONU');
-                                              }
-                                              if (str_contains($devName, 'radio')) {
-                                                  $sub->orWhere('jenis_perangkat', 'Radio Station');
-                                              }
-                                          });
-                                    })
-                                    ->delete();
+                                    ->exists();
+                            };
+
+                            // Catat ONT/ONU aktif jika ada (FO)
+                            if (!empty($networkUpdate['onu_ont']) && !$hasActiveDevice('ONT', $networkUpdate['onu_ont']) && !$hasActiveDevice('ONU', $networkUpdate['onu_ont'])) {
+                                CustomerDevice::query()->firstOrCreate(
+                                    [
+                                        'customer_id' => $wo->customer_id,
+                                        'jenis_perangkat' => 'ONT/ONU',
+                                        'tipe_model' => $networkUpdate['onu_ont'],
+                                    ],
+                                    [
+                                        'category' => 'aktif',
+                                        'merk' => 'ZTE / Huawei',
+                                        'jumlah' => 1,
+                                        'satuan' => 'Unit',
+                                        'tahun_pasang' => (int) date('Y'),
+                                        'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                        'kondisi' => 'Baik',
+                                        'status' => 'Terpasang',
+                                        'keterangan' => 'Terpasang di lokasi pelanggan (PON: ' . ($report->network_details['pon_port'] ?? '-') . ', ODP: ' . ($report->network_details['odp'] ?? '-') . ')',
+                                    ]
+                                );
+                            }
+
+                            // Catat Radio Station aktif jika ada (Wireless)
+                            if (!empty($networkUpdate['radio_station']) && !$hasActiveDevice('Radio', $networkUpdate['radio_station'])) {
+                                CustomerDevice::query()->firstOrCreate(
+                                    [
+                                        'customer_id' => $wo->customer_id,
+                                        'jenis_perangkat' => 'Radio Station',
+                                        'tipe_model' => $networkUpdate['radio_station'],
+                                    ],
+                                    [
+                                        'category' => 'aktif',
+                                        'merk' => 'Ubiquiti / Mikrotik',
+                                        'jumlah' => 1,
+                                        'satuan' => 'Unit',
+                                        'tahun_pasang' => (int) date('Y'),
+                                        'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                        'kondisi' => 'Baik',
+                                        'status' => 'Terpasang',
+                                        'keterangan' => 'Wireless Radio CPE (Sektor: ' . ($report->network_details['ap_sektor'] ?? '-') . ')',
+                                    ]
+                                );
+                            }
+
+                            // Catat Router aktif jika ada
+                            if (!empty($networkUpdate['jenis_router']) && !$hasActiveDevice('Router', $networkUpdate['jenis_router'])) {
+                                CustomerDevice::query()->firstOrCreate(
+                                    [
+                                        'customer_id' => $wo->customer_id,
+                                        'jenis_perangkat' => 'Router',
+                                        'tipe_model' => $networkUpdate['jenis_router'],
+                                    ],
+                                    [
+                                        'category' => 'aktif',
+                                        'merk' => 'Mikrotik',
+                                        'jumlah' => 1,
+                                        'satuan' => 'Unit',
+                                        'tahun_pasang' => (int) date('Y'),
+                                        'tanggal_pasang' => $report->actual_finished_at ?? now(),
+                                        'kondisi' => 'Baik',
+                                        'status' => 'Terpasang',
+                                        'keterangan' => 'Router Gateway / Main Link',
+                                    ]
+                                );
+                            }
+
+                            // Bersihkan duplikat perangkat aktif tanpa serial number jika sudah ada perangkat aktif ber-serial number riil
+                            $serializedActiveDevices = CustomerDevice::query()
+                                ->where('customer_id', $wo->customer_id)
+                                ->where('category', 'aktif')
+                                ->whereNotNull('serial_number')
+                                ->where('serial_number', '!=', '-')
+                                ->where('serial_number', '!=', '')
+                                ->get();
+
+                            if ($serializedActiveDevices->isNotEmpty()) {
+                                foreach ($serializedActiveDevices as $sDev) {
+                                    $devName = strtolower($sDev->jenis_perangkat . ' ' . ($sDev->tipe_model ?? ''));
+                                    CustomerDevice::query()
+                                        ->where('customer_id', $wo->customer_id)
+                                        ->where('category', 'aktif')
+                                        ->where(function ($q) {
+                                            $q->whereNull('serial_number')
+                                              ->orWhere('serial_number', '-')
+                                              ->orWhere('serial_number', '');
+                                        })
+                                        ->where(function ($q) use ($sDev, $devName) {
+                                            $q->where('tipe_model', $sDev->jenis_perangkat)
+                                              ->orWhere('tipe_model', $sDev->tipe_model)
+                                              ->orWhere(function ($sub) use ($devName) {
+                                                  if (str_contains($devName, 'router')) {
+                                                      $sub->where('jenis_perangkat', 'Router');
+                                                  }
+                                                  if (str_contains($devName, 'ont') || str_contains($devName, 'onu')) {
+                                                      $sub->orWhere('jenis_perangkat', 'ONT/ONU');
+                                                  }
+                                                  if (str_contains($devName, 'radio')) {
+                                                      $sub->orWhere('jenis_perangkat', 'Radio Station');
+                                                  }
+                                              });
+                                        })
+                                        ->delete();
+                                }
                             }
                         }
                     }
@@ -591,20 +608,50 @@ class WorkOrderService
                     'completed_at' => now(),
                 ]);
 
-                // Status pelanggan berubah menjadi Aktif
-                $wo->customer->update([
-                    'status' => CustomerStatus::Aktif,
-                ]);
+                if ($wo->is_dismantle) {
+                    // Status pelanggan berubah menjadi Non Aktif karena berhenti berlangganan / dismantle
+                    $wo->customer->update([
+                        'status' => CustomerStatus::NonAktif,
+                    ]);
 
-                ActivityLogger::log(
-                    'APPROVE',
-                    'work_order',
-                    "Menyetujui verifikasi instalasi {$wo->wo_number} & mengaktifkan status pelanggan {$wo->customer->name}",
-                    $wo,
-                    $wo->wo_number,
-                    ['notes' => $notes, 'customer_id' => $wo->customer_id],
-                    $verifier,
-                );
+                    // Update status perangkat pelanggan menjadi Dismantle
+                    CustomerDevice::query()
+                        ->where('customer_id', $wo->customer_id)
+                        ->update(['status' => 'Dismantle']);
+
+                    // Lepas serial number dari customer
+                    SerialNumber::query()
+                        ->where('customer_id', $wo->customer_id)
+                        ->update([
+                            'customer_id' => null,
+                            'status' => 'available',
+                        ]);
+
+                    ActivityLogger::log(
+                        'APPROVE',
+                        'work_order',
+                        "Menyetujui verifikasi dismantle {$wo->wo_number} & mengubah status pelanggan {$wo->customer->nama_pelanggan} menjadi Non Aktif",
+                        $wo,
+                        $wo->wo_number,
+                        ['notes' => $notes, 'customer_id' => $wo->customer_id, 'type' => 'DISMANTLE'],
+                        $verifier,
+                    );
+                } else {
+                    // Status pelanggan berubah menjadi Aktif
+                    $wo->customer->update([
+                        'status' => CustomerStatus::Aktif,
+                    ]);
+
+                    ActivityLogger::log(
+                        'APPROVE',
+                        'work_order',
+                        "Menyetujui verifikasi instalasi {$wo->wo_number} & mengaktifkan status pelanggan {$wo->customer->nama_pelanggan}",
+                        $wo,
+                        $wo->wo_number,
+                        ['notes' => $notes, 'customer_id' => $wo->customer_id, 'type' => 'INSTALASI'],
+                        $verifier,
+                    );
+                }
             } else {
                 abort_if(
                     empty(trim((string) $notes)),

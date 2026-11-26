@@ -11,7 +11,7 @@ import {
     X,
     XCircle,
 } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import WhatsAppReportModal from '@/components/WhatsAppReportModal.vue';
 import { useRole } from '@/composables/useRole';
 import type {
@@ -36,6 +36,7 @@ const props = defineProps<{
     customers: CustomerOption[];
     items: ItemOption[];
     activities: SelectOption[];
+    workOrders?: any[];
 }>();
 
 const { roleLabel, canManage, canApprove } = useRole();
@@ -127,10 +128,42 @@ function createLine(): Line {
 const form = useForm({
     activity: '',
     customer_id: '' as number | '',
+    work_order_id: '' as number | '',
     transaction_date: new Date().toISOString().slice(0, 10),
     reference: '',
     note: '',
     items: [createLine()] as Line[],
+});
+
+function onWorkOrderSelect() {
+    if (!form.work_order_id) return;
+    const wo = props.workOrders?.find((w: any) => w.id === form.work_order_id);
+    if (wo) {
+        form.customer_id = wo.customer_id;
+        if (wo.type === 'DISMANTLE' || wo.is_dismantle) {
+            form.activity = 'Dismantle';
+        }
+    }
+}
+
+onMounted(() => {
+    const params = new URLSearchParams(window.location.search);
+    const woId = params.get('work_order_id');
+    const act = params.get('activity');
+    const custId = params.get('customer_id');
+    if (woId || act || custId) {
+        openForm();
+        if (woId) {
+            form.work_order_id = Number(woId);
+            onWorkOrderSelect();
+        }
+        if (custId && !form.customer_id) {
+            form.customer_id = Number(custId);
+        }
+        if (act) {
+            form.activity = act;
+        }
+    }
 });
 
 const selectedCustomer = computed(
@@ -201,6 +234,7 @@ function openForm() {
     editingId.value = null;
     form.reset();
     form.clearErrors();
+    form.work_order_id = '';
     form.transaction_date = new Date().toISOString().slice(0, 10);
     form.items = [createLine()];
     showForm.value = true;
@@ -213,6 +247,7 @@ function openEdit(transaction: StockTransaction) {
     form.clearErrors();
     form.activity = transaction.activity;
     form.customer_id = transaction.customer_id ?? '';
+    form.work_order_id = (transaction as any).work_order_id ?? '';
     form.transaction_date = transaction.transaction_date;
     form.reference = transaction.reference;
     form.note = transaction.note ?? '';
@@ -762,6 +797,32 @@ function lineError(
                 </div>
                 <form class="overflow-y-auto p-5" @submit.prevent="submit">
                     <div class="grid gap-4">
+                        <div v-if="workOrders && workOrders.length > 0" class="grid gap-1.5">
+                            <label class="text-xs font-semibold text-foreground">
+                                Terkait Work Order (Khusus Retur Dismantle / Lapangan)
+                            </label>
+                            <select
+                                v-model="form.work_order_id"
+                                class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                @change="onWorkOrderSelect"
+                            >
+                                <option :value="''">-- Tidak Terkait Work Order --</option>
+                                <option
+                                    v-for="wo in workOrders"
+                                    :key="wo.id"
+                                    :value="wo.id"
+                                >
+                                    {{ wo.wo_number }} - {{ wo.customer?.nama_pelanggan }} ({{ wo.type || 'INSTALASI' }})
+                                </option>
+                            </select>
+                            <p
+                                v-if="form.errors.work_order_id"
+                                class="text-xs text-destructive"
+                            >
+                                {{ form.errors.work_order_id }}
+                            </p>
+                        </div>
+
                         <div class="grid gap-1.5">
                             <label class="text-xs font-semibold text-foreground"
                                 >Jenis Activity

@@ -19,6 +19,7 @@ import {
     ShieldAlert,
     ShieldCheck,
     Trash2,
+    Unplug,
     User,
     UserCheck,
     Users,
@@ -111,6 +112,8 @@ type WarehouseItem = {
 type WorkOrderRow = {
     id: number;
     wo_number: string;
+    type?: string;
+    is_dismantle?: boolean;
     customer_id: number;
     customer: Customer;
     assigned_technician_id: number | null;
@@ -132,6 +135,8 @@ type WorkOrderRow = {
     stock_transactions?: any[];
     warehouse_outgoing_items?: WarehouseItem[];
     has_outgoing_stock?: boolean;
+    warehouse_incoming_items?: WarehouseItem[];
+    has_incoming_stock?: boolean;
 };
 
 const props = defineProps<{
@@ -150,6 +155,8 @@ const props = defineProps<{
         pending_continuation?: number;
         waiting_verification: number;
         completed: number;
+        instalasi_count?: number;
+        dismantle_count?: number;
         my_tasks_count: number;
     };
     technicians: Technician[];
@@ -157,7 +164,10 @@ const props = defineProps<{
     items: ItemOption[];
     btsOptions: { id: number; nama: string; status: string }[];
     statuses: { value: string; label: string }[];
+    types?: { value: string; label: string }[];
+    currentType?: string | null;
     filters: {
+        type?: string | null;
         status: string | null;
         technician_id: number | null;
         q: string;
@@ -169,6 +179,7 @@ const { user, isTeknisi, canManage, canApprove } = useRole();
 
 // Search & Filter state
 const search = ref(props.filters.q ?? '');
+const currentType = ref(props.filters.type ?? (props.currentType ?? ''));
 const selectedStatus = ref(props.filters.status ?? '');
 const selectedTech = ref(props.filters.technician_id ? String(props.filters.technician_id) : '');
 const myTasks = ref(props.filters.my_tasks);
@@ -177,6 +188,7 @@ function applyFilters() {
     router.get(
         '/work-orders',
         {
+            type: currentType.value || undefined,
             q: search.value || undefined,
             status: selectedStatus.value || undefined,
             technician_id: selectedTech.value || undefined,
@@ -188,6 +200,7 @@ function applyFilters() {
 
 function resetFilters() {
     search.value = '';
+    currentType.value = '';
     selectedStatus.value = '';
     selectedTech.value = '';
     myTasks.value = false;
@@ -355,26 +368,39 @@ function autoSyncAllWarehouseItems() {
 }
 
 // -------------------------------------------------------------
-// Pengecekan Barang Keluar Sebelum Lapor Selesai (SOP)
+// Pengecekan Barang Masuk / Keluar Sebelum Lapor Selesai (SOP)
 // -------------------------------------------------------------
-const showOutgoingRequiredModal = ref(false);
-const activeWoForOutgoingRequired = ref<WorkOrderRow | null>(null);
+const showStockRequiredModal = ref(false);
+const activeWoForStockRequired = ref<WorkOrderRow | null>(null);
 
 function handleReportClick(wo: WorkOrderRow) {
-    const hasOutgoing = wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0);
-    if (!hasOutgoing) {
-        activeWoForOutgoingRequired.value = wo;
-        showOutgoingRequiredModal.value = true;
-        return;
+    if (wo.is_dismantle) {
+        const hasIncoming = wo.has_incoming_stock || (wo.warehouse_incoming_items && wo.warehouse_incoming_items.length > 0);
+        if (!hasIncoming) {
+            activeWoForStockRequired.value = wo;
+            showStockRequiredModal.value = true;
+            return;
+        }
+    } else {
+        const hasOutgoing = wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0);
+        if (!hasOutgoing) {
+            activeWoForStockRequired.value = wo;
+            showStockRequiredModal.value = true;
+            return;
+        }
     }
     openReportModal(wo);
 }
 
-function proceedToOutgoing() {
-    if (!activeWoForOutgoingRequired.value) return;
-    const woId = activeWoForOutgoingRequired.value.id;
-    showOutgoingRequiredModal.value = false;
-    router.visit(`/barang-keluar?work_order_id=${woId}`);
+function proceedToStockTransaction() {
+    if (!activeWoForStockRequired.value) return;
+    const wo = activeWoForStockRequired.value;
+    showStockRequiredModal.value = false;
+    if (wo.is_dismantle) {
+        router.visit(`/barang-masuk?work_order_id=${wo.id}&customer_id=${wo.customer_id}&activity=Dismantle`);
+    } else {
+        router.visit(`/barang-keluar?work_order_id=${wo.id}`);
+    }
 }
 
 function openReportModal(wo: WorkOrderRow) {
@@ -398,28 +424,41 @@ function openReportModal(wo: WorkOrderRow) {
         ap_sektor: net?.ap_sektor ?? '',
     };
 
-    // Jika belum pernah lapor dan ada barang keluar yang dibawa teknisi dari Gudang, pre-populate
-    if (!existing && wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0) {
-        const outgoing = wo.warehouse_outgoing_items;
-        const routerCandidate = outgoing.find(i => /router|mikrotik|rb\d|tenda|cisco|totolink/i.test(i.item_name));
-        if (routerCandidate) {
-            reportForm.network_details.jenis_router = routerCandidate.item_name;
-        }
-        const onuCandidate = outgoing.find(i => /onu|ont|modem|gpon|epon|zte|huawei|fiberhome/i.test(i.item_name));
-        if (onuCandidate) {
-            reportForm.network_details.onu_ont = onuCandidate.item_name;
-        }
-        const radioCandidate = outgoing.find(i => /radio|ubiquiti|ubnt|litebeam|powerbeam|groove|basebox|airmax/i.test(i.item_name));
-        if (radioCandidate) {
-            reportForm.network_details.radio_station = radioCandidate.item_name;
-        }
+    // Pre-populate dari gudang jika belum pernah lapor
+    if (!existing) {
+        if (wo.is_dismantle && wo.warehouse_incoming_items && wo.warehouse_incoming_items.length > 0) {
+            const incoming = wo.warehouse_incoming_items;
+            reportForm.materials = incoming.map(w => ({
+                item_id: w.item_id,
+                item_name: w.item_name,
+                quantity: w.quantity || 1,
+                serial_numbers: w.serial_numbers ? [...w.serial_numbers] : [],
+            }));
+            if (!reportForm.technical_summary) {
+                reportForm.technical_summary = 'Pekerjaan dismantle selesai. Perangkat eks-pelanggan telah dilepas dan diserahkan ke gudang.';
+            }
+        } else if (!wo.is_dismantle && wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0) {
+            const outgoing = wo.warehouse_outgoing_items;
+            const routerCandidate = outgoing.find(i => /router|mikrotik|rb\d|tenda|cisco|totolink/i.test(i.item_name));
+            if (routerCandidate) {
+                reportForm.network_details.jenis_router = routerCandidate.item_name;
+            }
+            const onuCandidate = outgoing.find(i => /onu|ont|modem|gpon|epon|zte|huawei|fiberhome/i.test(i.item_name));
+            if (onuCandidate) {
+                reportForm.network_details.onu_ont = onuCandidate.item_name;
+            }
+            const radioCandidate = outgoing.find(i => /radio|ubiquiti|ubnt|litebeam|powerbeam|groove|basebox|airmax/i.test(i.item_name));
+            if (radioCandidate) {
+                reportForm.network_details.radio_station = radioCandidate.item_name;
+            }
 
-        reportForm.materials = outgoing.map(w => ({
-            item_id: w.item_id,
-            item_name: w.item_name,
-            quantity: w.quantity || 1,
-            serial_numbers: w.serial_numbers ? [...w.serial_numbers] : [],
-        }));
+            reportForm.materials = outgoing.map(w => ({
+                item_id: w.item_id,
+                item_name: w.item_name,
+                quantity: w.quantity || 1,
+                serial_numbers: w.serial_numbers ? [...w.serial_numbers] : [],
+            }));
+        }
     }
 
     showReportModal.value = true;
@@ -598,11 +637,13 @@ function resumeWork(wo: WorkOrderRow) {
 const showCreateModal = ref(false);
 const createForm = useForm({
     customer_id: '' as number | '',
+    type: 'INSTALASI' as 'INSTALASI' | 'DISMANTLE',
     notes: '',
 });
 
 function openCreateModal() {
     createForm.reset();
+    createForm.type = currentType.value === 'DISMANTLE' ? 'DISMANTLE' : 'INSTALASI';
     showCreateModal.value = true;
 }
 
@@ -673,10 +714,12 @@ function statusBadge(status: string) {
                         </span>
                     </div>
                     <h1 class="mt-2 text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                        Work Order Instalasi
+                        {{ currentType === 'DISMANTLE' ? 'Work Order Dismantle' : currentType === 'INSTALASI' ? 'Work Order Instalasi Baru' : 'Work Order Lapangan' }}
                     </h1>
                     <p class="mt-1 text-sm text-muted-foreground">
-                        Integrasi pendaftaran pelanggan baru, jadwal & penugasan teknisi, pengeluaran barang gudang, serta verifikasi hasil instalasi.
+                        {{ currentType === 'DISMANTLE'
+                            ? 'Alur pelepasan perangkat pelanggan berhenti berlangganan, jadwal teknisi, retur barang masuk ke gudang, dan penonaktifan pelanggan.'
+                            : 'Integrasi pendaftaran pelanggan baru, jadwal & penugasan teknisi, pengeluaran barang gudang, serta verifikasi hasil instalasi.' }}
                     </p>
                 </div>
 
@@ -700,6 +743,42 @@ function statusBadge(status: string) {
                         <span>Buat WO Manual</span>
                     </button>
                 </div>
+            </div>
+
+            <!-- Type Switcher Tabs (Semua / Instalasi / Dismantle) -->
+            <div class="relative z-10 mt-6 flex flex-wrap items-center gap-2 border-t border-border/60 pt-4">
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95"
+                    :class="!currentType ? 'bg-[#fb4f00] text-white shadow-xs' : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'"
+                    @click="currentType = ''; applyFilters()"
+                >
+                    <ClipboardList class="size-3.5" />
+                    <span>Semua Work Order</span>
+                    <span class="rounded-full bg-black/20 dark:bg-white/20 px-1.5 py-0.2 text-[10px] font-extrabold">{{ stats.total }}</span>
+                </button>
+
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95"
+                    :class="currentType === 'INSTALASI' ? 'bg-[#fb4f00] text-white shadow-xs' : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'"
+                    @click="currentType = 'INSTALASI'; applyFilters()"
+                >
+                    <Wrench class="size-3.5" />
+                    <span>Instalasi Baru</span>
+                    <span v-if="stats.instalasi_count !== undefined" class="rounded-full bg-black/20 dark:bg-white/20 px-1.5 py-0.2 text-[10px] font-extrabold">{{ stats.instalasi_count }}</span>
+                </button>
+
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95"
+                    :class="currentType === 'DISMANTLE' ? 'bg-[#fb4f00] text-white shadow-xs' : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'"
+                    @click="currentType = 'DISMANTLE'; applyFilters()"
+                >
+                    <Unplug class="size-3.5" />
+                    <span>Dismantle</span>
+                    <span v-if="stats.dismantle_count !== undefined" class="rounded-full bg-black/20 dark:bg-white/20 px-1.5 py-0.2 text-[10px] font-extrabold">{{ stats.dismantle_count }}</span>
+                </button>
             </div>
         </div>
 
@@ -878,7 +957,23 @@ function statusBadge(status: string) {
                     <!-- Card Top Header -->
                     <div class="flex items-start justify-between gap-2 border-b border-border/60 pb-3">
                         <div>
-                            <span class="font-mono text-xs font-bold text-foreground">{{ wo.wo_number }}</span>
+                            <div class="flex items-center gap-1.5">
+                                <span class="font-mono text-xs font-bold text-foreground">{{ wo.wo_number }}</span>
+                                <span
+                                    v-if="wo.type === 'DISMANTLE' || wo.is_dismantle"
+                                    class="inline-flex items-center gap-1 rounded-md bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-700 dark:text-rose-400"
+                                >
+                                    <Unplug class="size-2.5" />
+                                    DISMANTLE
+                                </span>
+                                <span
+                                    v-else
+                                    class="inline-flex items-center gap-1 rounded-md bg-blue-500/10 border border-blue-500/30 px-1.5 py-0.5 text-[9px] font-extrabold text-blue-700 dark:text-blue-400"
+                                >
+                                    <Wrench class="size-2.5" />
+                                    INSTALASI
+                                </span>
+                            </div>
                             <p class="text-[10px] text-muted-foreground">Dibuat {{ formatDateTime(wo.created_at) }}</p>
                         </div>
                         <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold" :class="statusBadge(wo.status).class">
@@ -931,38 +1026,65 @@ function statusBadge(status: string) {
                         </div>
                     </div>
 
-                    <!-- Linked Stock Outgoing / Materials Badge -->
+                    <!-- Linked Stock Status (Barang Masuk Retur untuk Dismantle, Barang Keluar untuk Instalasi) -->
                     <div
                         class="rounded-xl border p-2.5 text-xs"
-                        :class="wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)
-                            ? 'border-emerald-500/30 bg-emerald-500/5'
-                            : 'border-amber-500/30 bg-amber-500/5'"
+                        :class="wo.is_dismantle
+                            ? (wo.has_incoming_stock || (wo.warehouse_incoming_items && wo.warehouse_incoming_items.length > 0)
+                                ? 'border-emerald-500/30 bg-emerald-500/5'
+                                : 'border-amber-500/30 bg-amber-500/5')
+                            : (wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)
+                                ? 'border-emerald-500/30 bg-emerald-500/5'
+                                : 'border-amber-500/30 bg-amber-500/5')"
                     >
                         <div class="flex items-center justify-between text-[11px] font-bold">
                             <span
                                 class="flex items-center gap-1.5"
-                                :class="wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-amber-700 dark:text-amber-400'"
+                                :class="wo.is_dismantle
+                                    ? (wo.has_incoming_stock || (wo.warehouse_incoming_items && wo.warehouse_incoming_items.length > 0)
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-amber-700 dark:text-amber-400')
+                                    : (wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-amber-700 dark:text-amber-400')"
                             >
                                 <Package class="size-3.5" />
-                                <span>Status Barang Keluar:</span>
+                                <span>{{ wo.is_dismantle ? 'Status Barang Masuk (Retur):' : 'Status Barang Keluar:' }}</span>
                             </span>
-                            <span
-                                v-if="wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)"
-                                class="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-1"
-                            >
-                                <CheckCircle2 class="size-3" />
-                                <span>Sudah Ada ({{ wo.warehouse_outgoing_items?.length ?? 1 }} item)</span>
-                            </span>
-                            <Link
-                                v-else
-                                :href="`/barang-keluar?work_order_id=${wo.id}`"
-                                class="text-amber-600 dark:text-amber-400 font-extrabold hover:underline flex items-center gap-1"
-                            >
-                                <AlertCircle class="size-3" />
-                                <span>Belum Ada (Keluarkan Dulu &rarr;)</span>
-                            </Link>
+                            <template v-if="wo.is_dismantle">
+                                <span
+                                    v-if="wo.has_incoming_stock || (wo.warehouse_incoming_items && wo.warehouse_incoming_items.length > 0)"
+                                    class="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-1"
+                                >
+                                    <CheckCircle2 class="size-3" />
+                                    <span>Sudah Ada ({{ wo.warehouse_incoming_items?.length ?? 1 }} item)</span>
+                                </span>
+                                <Link
+                                    v-else
+                                    :href="`/barang-masuk?work_order_id=${wo.id}&customer_id=${wo.customer_id}&activity=Dismantle`"
+                                    class="text-amber-600 dark:text-amber-400 font-extrabold hover:underline flex items-center gap-1"
+                                >
+                                    <AlertCircle class="size-3" />
+                                    <span>Belum Ada (Masuk Retur Dulu &rarr;)</span>
+                                </Link>
+                            </template>
+                            <template v-else>
+                                <span
+                                    v-if="wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)"
+                                    class="text-emerald-600 dark:text-emerald-400 font-extrabold flex items-center gap-1"
+                                >
+                                    <CheckCircle2 class="size-3" />
+                                    <span>Sudah Ada ({{ wo.warehouse_outgoing_items?.length ?? 1 }} item)</span>
+                                </span>
+                                <Link
+                                    v-else
+                                    :href="`/barang-keluar?work_order_id=${wo.id}`"
+                                    class="text-amber-600 dark:text-amber-400 font-extrabold hover:underline flex items-center gap-1"
+                                >
+                                    <AlertCircle class="size-3" />
+                                    <span>Belum Ada (Keluarkan Dulu &rarr;)</span>
+                                </Link>
+                            </template>
                         </div>
                     </div>
 
@@ -1088,18 +1210,18 @@ function statusBadge(status: string) {
                             @click="handleReportClick(wo)"
                         >
                             <CheckCircle2 class="size-3.5" />
-                            <span>{{ wo.status === 'REVISION_NEEDED' ? 'Revisi Laporan' : 'Lapor Selesai' }}</span>
+                            <span>{{ wo.status === 'REVISION_NEEDED' ? 'Revisi Laporan' : (wo.is_dismantle ? 'Lapor Dismantle' : 'Lapor Selesai') }}</span>
                         </button>
                     </template>
 
-                    <!-- Keluar Barang Shortcut Link -->
+                    <!-- Gudang Shortcut Link -->
                     <Link
                         v-if="wo.status !== 'COMPLETED' && wo.status !== 'CANCELLED'"
-                        :href="`/barang-keluar?work_order_id=${wo.id}`"
+                        :href="wo.is_dismantle ? `/barang-masuk?work_order_id=${wo.id}&customer_id=${wo.customer_id}&activity=Dismantle` : `/barang-keluar?work_order_id=${wo.id}`"
                         class="inline-flex items-center justify-center rounded-xl border border-border bg-background px-3 py-2 text-xs font-bold text-foreground hover:border-[#fb4f00]/40 hover:text-[#fb4f00] active:scale-95"
-                        :title="wo.has_outgoing_stock ? 'Lihat / Tambah Barang Keluar' : 'Wajib: Lakukan Pengeluaran Barang Gudang Dulu'"
+                        :title="wo.is_dismantle ? (wo.has_incoming_stock ? 'Lihat / Tambah Barang Masuk Retur' : 'Wajib: Lakukan Penerimaan Barang Masuk Retur Dulu') : (wo.has_outgoing_stock ? 'Lihat / Tambah Barang Keluar' : 'Wajib: Lakukan Pengeluaran Barang Gudang Dulu')"
                     >
-                        <Package class="size-3.5" :class="wo.has_outgoing_stock ? 'text-emerald-500' : 'text-amber-500'" />
+                        <Package class="size-3.5" :class="(wo.is_dismantle ? wo.has_incoming_stock : wo.has_outgoing_stock) ? 'text-emerald-500' : 'text-amber-500'" />
                     </Link>
                 </div>
             </div>
@@ -1225,7 +1347,9 @@ function statusBadge(status: string) {
                         <div class="flex items-center gap-2">
                             <CheckCircle2 class="size-5 text-emerald-600" />
                             <div>
-                                <h3 class="text-base font-bold text-foreground">Form Penyelesaian Instalasi</h3>
+                                <h3 class="text-base font-bold text-foreground">
+                                    {{ activeWoForReport?.is_dismantle ? 'Laporan Penyelesaian Dismantle' : 'Form Penyelesaian Instalasi' }}
+                                </h3>
                                 <p class="text-xs text-muted-foreground">{{ activeWoForReport?.wo_number }} - {{ activeWoForReport?.customer?.nama_pelanggan }}</p>
                             </div>
                         </div>
@@ -1562,7 +1686,9 @@ function statusBadge(status: string) {
                         <div class="flex items-center gap-2">
                             <ShieldCheck class="size-5 text-purple-600" />
                             <div>
-                                <h3 class="text-base font-bold text-foreground">Verifikasi Penyelesaian Instalasi</h3>
+                                <h3 class="text-base font-bold text-foreground">
+                                    {{ activeWoForVerify?.is_dismantle ? 'Verifikasi Penyelesaian Dismantle' : 'Verifikasi Penyelesaian Instalasi' }}
+                                </h3>
                                 <p class="text-xs text-muted-foreground">{{ activeWoForVerify?.wo_number }} - {{ activeWoForVerify?.customer?.nama_pelanggan }}</p>
                             </div>
                         </div>
@@ -1677,7 +1803,12 @@ function statusBadge(status: string) {
                             </div>
 
                             <div class="rounded-lg bg-muted/60 p-2 text-[10px] text-muted-foreground">
-                                ℹ️ Persetujuan ini akan mengubah status pelanggan menjadi <strong>Aktif</strong> dan otomatis mendaftarkan item di atas ke <strong>Rekap Perangkat Pelanggan</strong> tahun berjalan.
+                                <template v-if="activeWoForVerify?.is_dismantle">
+                                    ℹ️ Persetujuan ini akan mengubah status pelanggan menjadi <strong>Non Aktif</strong>, menandai perangkat sebagai <strong>Dismantle</strong>, dan melepaskan nomor seri kembali menjadi tersedia di gudang.
+                                </template>
+                                <template v-else>
+                                    ℹ️ Persetujuan ini akan mengubah status pelanggan menjadi <strong>Aktif</strong> dan otomatis mendaftarkan item di atas ke <strong>Rekap Perangkat Pelanggan</strong> tahun berjalan.
+                                </template>
                             </div>
                         </div>
 
@@ -1723,7 +1854,7 @@ function statusBadge(status: string) {
                                 @click="submitVerification(true)"
                             >
                                 <CheckCircle2 class="size-4" />
-                                <span>Setujui & Aktifkan Pelanggan</span>
+                                <span>{{ activeWoForVerify?.is_dismantle ? 'Setujui & Nonaktifkan Pelanggan' : 'Setujui & Aktifkan Pelanggan' }}</span>
                             </button>
                         </div>
                     </div>
@@ -1749,6 +1880,28 @@ function statusBadge(status: string) {
 
                     <form class="mt-4 space-y-4" @submit.prevent="submitCreate">
                         <div>
+                            <label class="text-xs font-bold text-foreground">Tipe Work Order *</label>
+                            <div class="mt-1 grid grid-cols-2 gap-2">
+                                <label
+                                    class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-bold transition-all"
+                                    :class="createForm.type === 'INSTALASI' ? 'border-[#fb4f00] bg-[#fb4f00]/10 text-[#fb4f00] ring-1 ring-[#fb4f00]' : 'border-border bg-background text-muted-foreground hover:text-foreground'"
+                                >
+                                    <input type="radio" v-model="createForm.type" value="INSTALASI" class="sr-only" />
+                                    <Wrench class="size-3.5" />
+                                    <span>Instalasi Baru</span>
+                                </label>
+                                <label
+                                    class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-bold transition-all"
+                                    :class="createForm.type === 'DISMANTLE' ? 'border-rose-500 bg-rose-500/10 text-rose-600 ring-1 ring-rose-500 dark:text-rose-400' : 'border-border bg-background text-muted-foreground hover:text-foreground'"
+                                >
+                                    <input type="radio" v-model="createForm.type" value="DISMANTLE" class="sr-only" />
+                                    <Unplug class="size-3.5" />
+                                    <span>Dismantle</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div>
                             <label class="text-xs font-bold text-foreground">Pilih Pelanggan *</label>
                             <select
                                 v-model="createForm.customer_id"
@@ -1767,7 +1920,7 @@ function statusBadge(status: string) {
                             <textarea
                                 v-model="createForm.notes"
                                 rows="3"
-                                placeholder="Tuliskan detail pekerjaan / kebutuhan instalasi..."
+                                :placeholder="createForm.type === 'DISMANTLE' ? 'Contoh: Berhenti berlangganan, tarik router Mikrotik & ONT...' : 'Tuliskan detail pekerjaan / kebutuhan instalasi...'"
                                 class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
                             ></textarea>
                         </div>
@@ -1934,10 +2087,10 @@ function statusBadge(status: string) {
         </Teleport>
 
         <!-- ----------------------------------------------------------------- -->
-        <!-- MODAL: Peringatan Barang Keluar Diperlukan Sebelum Laporan        -->
+        <!-- MODAL: Peringatan SOP Gudang (Barang Masuk / Keluar)               -->
         <!-- ----------------------------------------------------------------- -->
         <Teleport to="body">
-            <div v-if="showOutgoingRequiredModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+            <div v-if="showStockRequiredModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
                 <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
                     <div class="flex items-center justify-between border-b border-border/70 pb-3">
                         <div class="flex items-center gap-2.5">
@@ -1945,11 +2098,15 @@ function statusBadge(status: string) {
                                 <Package class="size-5" />
                             </div>
                             <div>
-                                <h3 class="text-sm font-bold text-foreground">Proses Barang Keluar Diperlukan</h3>
-                                <p class="text-[11px] text-muted-foreground">SOP Pengeluaran Perangkat dari Gudang</p>
+                                <h3 class="text-sm font-bold text-foreground">
+                                    {{ activeWoForStockRequired?.is_dismantle ? 'SOP: Barang Masuk (Retur) Diperlukan' : 'SOP: Barang Keluar Diperlukan' }}
+                                </h3>
+                                <p class="text-[11px] text-muted-foreground">
+                                    {{ activeWoForStockRequired?.is_dismantle ? 'Penerimaan Perangkat Tarikan ke Gudang' : 'Pengeluaran Perangkat dari Gudang' }}
+                                </p>
                             </div>
                         </div>
-                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showOutgoingRequiredModal = false">
+                        <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="showStockRequiredModal = false">
                             <X class="size-5" />
                         </button>
                     </div>
@@ -1957,16 +2114,21 @@ function statusBadge(status: string) {
                     <div class="mt-4 space-y-3">
                         <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs space-y-1.5">
                             <div class="flex items-center justify-between font-bold text-foreground">
-                                <span>{{ activeWoForOutgoingRequired?.wo_number }}</span>
+                                <span>{{ activeWoForStockRequired?.wo_number }}</span>
                                 <span class="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-700 dark:text-amber-300">
-                                    Belum Ada Barang Keluar
+                                    {{ activeWoForStockRequired?.is_dismantle ? 'Belum Ada Barang Masuk' : 'Belum Ada Barang Keluar' }}
                                 </span>
                             </div>
                             <p class="text-[11px] text-muted-foreground">
-                                Pelanggan: <span class="font-semibold text-foreground">{{ activeWoForOutgoingRequired?.customer?.nama_pelanggan }}</span>
+                                Pelanggan: <span class="font-semibold text-foreground">{{ activeWoForStockRequired?.customer?.nama_pelanggan }}</span>
                             </p>
                             <p class="mt-2 text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
-                                Sebelum tim teknis mengisi <strong>Laporan Penyelesaian Instalasi</strong>, sistem mewajibkan adanya <strong>proses pengeluaran barang</strong> terlebih dahulu agar perangkat yang terpasang (Router, ONT/ONU, Radio, Material) tercatat dan tersinkronisasi dari Gudang.
+                                <template v-if="activeWoForStockRequired?.is_dismantle">
+                                    Sebelum tim teknis mengisi <strong>Laporan Penyelesaian Dismantle</strong>, sistem mewajibkan adanya <strong>proses barang masuk (retur dismantle)</strong> ke gudang terlebih dahulu agar perangkat yang ditarik dari pelanggan tercatat secara akurat di gudang.
+                                </template>
+                                <template v-else>
+                                    Sebelum tim teknis mengisi <strong>Laporan Penyelesaian Instalasi</strong>, sistem mewajibkan adanya <strong>proses pengeluaran barang</strong> terlebih dahulu agar perangkat yang terpasang (Router, ONT/ONU, Radio, Material) tercatat dan tersinkronisasi dari Gudang.
+                                </template>
                             </p>
                         </div>
                     </div>
@@ -1975,17 +2137,17 @@ function statusBadge(status: string) {
                         <button
                             type="button"
                             class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
-                            @click="showOutgoingRequiredModal = false"
+                            @click="showStockRequiredModal = false"
                         >
                             Batal
                         </button>
                         <button
                             type="button"
                             class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-600 via-[#fb4f00] to-[#ff6b26] px-4 py-2 text-xs font-bold text-white shadow-xs hover:brightness-105 active:scale-95"
-                            @click="proceedToOutgoing"
+                            @click="proceedToStockTransaction"
                         >
                             <Package class="size-4" />
-                            <span>Lakukan Barang Keluar Dulu &rarr;</span>
+                            <span>{{ activeWoForStockRequired?.is_dismantle ? 'Lakukan Barang Masuk Dulu &rarr;' : 'Lakukan Barang Keluar Dulu &rarr;' }}</span>
                         </button>
                     </div>
                 </div>

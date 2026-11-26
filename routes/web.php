@@ -78,6 +78,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('pelanggan/{customer}/perangkat/{device}', [CustomerDeviceController::class, 'destroy'])->name('customers.devices.destroy');
 
     // Data master
+    Route::post('pelanggan/{customer}/dismantle', [CustomerController::class, 'requestDismantle'])->name('customers.dismantle');
     Route::resource('pelanggan', CustomerController::class)
         ->only(['index', 'store', 'update', 'destroy'])
         ->parameters(['pelanggan' => 'customer'])

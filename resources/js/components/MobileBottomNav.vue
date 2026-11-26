@@ -12,7 +12,9 @@ import {
     RadioTower,
     ScrollText,
     ShieldCheck,
+    Unplug,
     Users,
+    Wrench,
     X,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
@@ -373,12 +375,21 @@ function closeQuickActions() {
                     class="mt-4 flex items-center justify-around border-t border-border/60 pt-3 text-xs text-muted-foreground"
                 >
                     <Link
-                        href="/work-orders"
+                        href="/work-orders?type=instalasi"
                         class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
                         @click="closeQuickActions"
                     >
-                        <ClipboardList class="size-3.5 text-muted-foreground" />
-                        <span>Work Order</span>
+                        <Wrench class="size-3.5 text-muted-foreground" />
+                        <span>Instalasi</span>
+                    </Link>
+                    <span class="text-border">•</span>
+                    <Link
+                        href="/work-orders?type=dismantle"
+                        class="flex items-center gap-1.5 py-1 font-medium hover:text-foreground active:scale-95"
+                        @click="closeQuickActions"
+                    >
+                        <Unplug class="size-3.5 text-muted-foreground" />
+                        <span>Dismantle</span>
                     </Link>
                     <span class="text-border">•</span>
                     <Link

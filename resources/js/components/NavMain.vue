@@ -37,7 +37,10 @@ function onNavigate() {
 const openMenus = ref<Record<string, boolean>>({});
 
 const hasActiveChild = (item: NavItem): boolean => {
-    return Boolean(item.items?.some((sub) => isCurrentUrl(sub.href)));
+    return Boolean(
+        item.items?.some((sub) => isCurrentUrl(sub.href)) ||
+        (item.href && isCurrentUrl(item.href, undefined, true))
+    );
 };
 
 // Auto-expand when a child route is active

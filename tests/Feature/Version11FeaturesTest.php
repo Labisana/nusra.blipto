@@ -518,3 +518,199 @@ test('installation verification creates serialized active devices without duplic
         ->and($activeDevices->whereNull('serial_number'))->toHaveCount(0)
         ->and($activeDevices->where('serial_number', '-'))->toHaveCount(0);
 });
+
+test('customer can be requested for dismantle creating a dismantle work order', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+    $customer = Customer::create([
+        'nama_pelanggan' => 'PT Pelanggan Berhenti',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::Aktif,
+        'alamat' => 'Jl. Bypass Ngurah Rai No. 10',
+    ]);
+
+    $response = $this->actingAs($admin)->post("/pelanggan/{$customer->id}/dismantle", [
+        'notes' => 'Pelanggan menutup kantor, cabut perangkat.',
+    ]);
+
+    $response->assertRedirect();
+    $customer->refresh();
+
+    expect($customer->status)->toBe(\App\Enums\CustomerStatus::PendingDismantle);
+
+    $wo = WorkOrder::query()->where('customer_id', $customer->id)->first();
+    expect($wo)->not->toBeNull()
+        ->and($wo->type)->toBe(\App\Enums\WorkOrderType::Dismantle)
+        ->and($wo->is_dismantle)->toBeTrue()
+        ->and($wo->status)->toBe(WorkOrderStatus::PendingSchedule);
+});
+
+test('work order dismantle requires incoming stock before technician report', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+    $technician = User::factory()->create(['role' => Role::Teknisi]);
+    $spv = User::factory()->create(['role' => Role::Spv]);
+
+    $customer = Customer::create([
+        'nama_pelanggan' => 'Cafe Bali Mandiri',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::Aktif,
+        'alamat' => 'Jl. Sunset Road No. 88',
+    ]);
+
+    $item = Item::create([
+        'name' => 'Router Mikrotik RB750Gr3',
+        'sku' => 'RT-RB750GR3',
+        'type' => 'serial',
+        'unit' => 'unit',
+    ]);
+
+    $serial = \App\Models\SerialNumber::create([
+        'item_id' => $item->id,
+        'serial_number' => 'RB750-DISM-01',
+        'status' => 'issued',
+        'customer_id' => $customer->id,
+    ]);
+
+    \App\Models\CustomerDevice::create([
+        'customer_id' => $customer->id,
+        'category' => 'aktif',
+        'jenis_perangkat' => 'Router',
+        'tipe_model' => 'RB750Gr3',
+        'serial_number' => 'RB750-DISM-01',
+        'jumlah' => 1,
+        'satuan' => 'Unit',
+        'status' => 'Terpasang',
+        'tahun_pasang' => 2026,
+    ]);
+
+    // Request dismantle
+    $this->actingAs($admin)->post("/pelanggan/{$customer->id}/dismantle", [
+        'notes' => 'Tarik router.',
+    ]);
+
+    $wo = WorkOrder::query()->where('customer_id', $customer->id)->first();
+    expect($wo)->not->toBeNull();
+
+    // Schedule WO
+    $this->actingAs($spv)->post("/work-orders/{$wo->id}/schedule", [
+        'assigned_technician_id' => $technician->id,
+        'scheduled_at' => now()->addHour()->toDateTimeString(),
+        'notes' => 'Jadwal penarikan dismantle',
+    ]);
+
+    // Start work
+    $this->actingAs($technician)->post("/work-orders/{$wo->id}/start");
+    $wo->refresh();
+    expect($wo->status)->toBe(WorkOrderStatus::InProgress);
+
+    // Technician tries to report without incoming stock -> blocked with warning toast
+    $responseNoStock = $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'technical_summary' => 'Perangkat sudah dicabut.',
+        'materials' => [
+            [
+                'item_id' => $item->id,
+                'item_name' => $item->name,
+                'quantity' => 1,
+                'serial_numbers' => ['RB750-DISM-01'],
+            ],
+        ],
+    ]);
+
+    $responseNoStock->assertRedirect();
+    $responseNoStock->assertSessionHas('toast.type', 'warning');
+
+    // Create incoming stock transaction for dismantle linked to WO
+    $incomingTx = StockTransaction::create([
+        'direction' => TransactionDirection::In,
+        'activity' => TransactionActivity::Dismantle,
+        'customer_id' => $customer->id,
+        'work_order_id' => $wo->id,
+        'transaction_date' => now()->toDateString(),
+        'reference' => 'IN-DISM-001',
+        'user_id' => $technician->id,
+        'status' => 'approved',
+    ]);
+
+    StockTransactionItem::create([
+        'stock_transaction_id' => $incomingTx->id,
+        'item_id' => $item->id,
+        'quantity' => 1,
+    ]);
+
+    $wo->refresh();
+    expect($wo->hasIncomingStock())->toBeTrue();
+
+    // Technician submits report again -> successful
+    $responseWithStock = $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'technical_summary' => 'Dismantle selesai, router telah diserahkan ke gudang.',
+        'materials' => [
+            [
+                'item_id' => $item->id,
+                'item_name' => $item->name,
+                'quantity' => 1,
+                'serial_numbers' => ['RB750-DISM-01'],
+            ],
+        ],
+    ]);
+
+    $responseWithStock->assertRedirect();
+    $wo->refresh();
+    expect($wo->status)->toBe(WorkOrderStatus::WaitingVerification);
+
+    // SPV approves the dismantle report
+    $this->actingAs($spv)->post("/work-orders/{$wo->id}/verify", [
+        'approved' => true,
+        'notes' => 'Dismantle selesai dan diverifikasi.',
+    ])->assertRedirect();
+
+    $wo->refresh();
+    $customer->refresh();
+    $serial->refresh();
+
+    expect($wo->status)->toBe(WorkOrderStatus::Completed)
+        ->and($customer->status)->toBe(\App\Enums\CustomerStatus::NonAktif)
+        ->and($serial->status)->toBe(\App\Enums\SerialStatus::Available)
+        ->and($serial->customer_id)->toBeNull();
+
+    $device = \App\Models\CustomerDevice::where('customer_id', $customer->id)->first();
+    expect($device->status)->toBe('Dismantle');
+});
+
+test('work order index supports filtering by type', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+    $c1 = Customer::create([
+        'nama_pelanggan' => 'Cust Instalasi',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::PendingInstalasi,
+    ]);
+    $c2 = Customer::create([
+        'nama_pelanggan' => 'Cust Dismantle',
+        'tipe_pelanggan' => CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::PendingDismantle,
+    ]);
+
+    WorkOrder::create([
+        'wo_number' => 'WO-TEST-INSTALASI',
+        'customer_id' => $c1->id,
+        'type' => \App\Enums\WorkOrderType::Instalasi,
+        'status' => WorkOrderStatus::PendingSchedule,
+    ]);
+
+    WorkOrder::create([
+        'wo_number' => 'WO-TEST-DISMANTLE',
+        'customer_id' => $c2->id,
+        'type' => \App\Enums\WorkOrderType::Dismantle,
+        'status' => WorkOrderStatus::PendingSchedule,
+    ]);
+
+    $responseInstalasi = $this->actingAs($admin)->get('/work-orders?type=instalasi');
+    $responseInstalasi->assertOk();
+    $dataInstalasi = $responseInstalasi->inertiaProps('workOrders')['data'];
+    expect(collect($dataInstalasi)->pluck('wo_number'))->toContain('WO-TEST-INSTALASI')
+        ->and(collect($dataInstalasi)->pluck('wo_number'))->not->toContain('WO-TEST-DISMANTLE');
+
+    $responseDismantle = $this->actingAs($admin)->get('/work-orders?type=dismantle');
+    $responseDismantle->assertOk();
+    $dataDismantle = $responseDismantle->inertiaProps('workOrders')['data'];
+    expect(collect($dataDismantle)->pluck('wo_number'))->toContain('WO-TEST-DISMANTLE')
+        ->and(collect($dataDismantle)->pluck('wo_number'))->not->toContain('WO-TEST-INSTALASI');
+});

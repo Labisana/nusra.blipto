@@ -11,9 +11,11 @@ import {
     RadioTower,
     ScrollText,
     ShieldCheck,
+    Unplug,
     UserCog,
     Users,
     Warehouse,
+    Wrench,
 } from '@lucide/vue';
 import { computed } from 'vue';
 import AppLogo from '@/components/AppLogo.vue';
@@ -116,19 +118,33 @@ const mainNavItems = computed<NavItem[]>(() => {
         });
     }
 
-    items.push({
-        title: 'Work Order',
-        href: '/work-orders',
-        icon: ClipboardList,
-    });
+    const workOrderSubItems: NavItem[] = [
+        {
+            title: 'Instalasi Baru',
+            href: '/work-orders?type=instalasi',
+            icon: Wrench,
+        },
+        {
+            title: 'Dismantle',
+            href: '/work-orders?type=dismantle',
+            icon: Unplug,
+        },
+    ];
 
     if (isSpv.value) {
-        items.push({
+        workOrderSubItems.push({
             title: 'Rekap Kegiatan',
             href: '/work-orders/rekap-kegiatan',
             icon: CalendarCheck2,
         });
     }
+
+    items.push({
+        title: 'Work Order',
+        href: '/work-orders',
+        icon: ClipboardList,
+        items: workOrderSubItems,
+    });
 
     if (canApprove.value) {
         items.push({

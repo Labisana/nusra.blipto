@@ -6,6 +6,7 @@ enum CustomerStatus: string
 {
     case PendingInstalasi = 'Pending Instalasi';
     case Aktif = 'Aktif';
+    case PendingDismantle = 'Pending Dismantle';
     case Suspend = 'Suspend';
     case NonAktif = 'Non Aktif';
 

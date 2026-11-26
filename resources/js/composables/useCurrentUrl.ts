@@ -42,6 +42,10 @@ export function useCurrentUrl(): UseCurrentUrlReturn {
         const urlToCompare = currentUrl ?? currentUrlReactive.value;
         const urlString = toUrl(urlToCheck);
 
+        if (urlString.includes('?')) {
+            return startsWith ? page.url.startsWith(urlString) : page.url === urlString;
+        }
+
         const comparePath = (path: string): boolean =>
             startsWith ? urlToCompare.startsWith(path) : path === urlToCompare;
 

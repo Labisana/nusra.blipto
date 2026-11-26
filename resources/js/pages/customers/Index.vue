@@ -14,6 +14,7 @@ import {
     Plus,
     Search,
     Trash2,
+    Unplug,
     UserRound,
     Wrench,
     X,
@@ -651,6 +652,36 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
         router.delete(`/pelanggan/${customer.id}/perangkat/${device.id}`, { preserveScroll: true });
     }
 }
+
+// -------------------------------------------------------------
+// Pengajuan Berhenti Berlangganan / Dismantle
+// -------------------------------------------------------------
+const showDismantleModal = ref(false);
+const activeCustomerForDismantle = ref<CustomerRow | null>(null);
+const dismantleForm = useForm({
+    notes: '',
+});
+
+function openDismantleModal(customer: CustomerRow) {
+    activeCustomerForDismantle.value = customer;
+    dismantleForm.notes = `Pelanggan ${customer.nama_pelanggan} mengajukan berhenti berlangganan. Mohon jadwalkan teknisi untuk penarikan/dismantle perangkat.`;
+    showDismantleModal.value = true;
+}
+
+function closeDismantleModal() {
+    showDismantleModal.value = false;
+    activeCustomerForDismantle.value = null;
+}
+
+function submitDismantle() {
+    if (!activeCustomerForDismantle.value) return;
+    dismantleForm.post(`/pelanggan/${activeCustomerForDismantle.value.id}/dismantle`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            closeDismantleModal();
+        },
+    });
+}
 </script>
 
 <template>
@@ -938,6 +969,24 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                             >
                                 <Pencil class="size-3" /> Edit Pelanggan
                             </button>
+
+                            <!-- Tombol Ajukan Berhenti / Dismantle -->
+                            <button
+                                v-if="c.status === 'Aktif' || c.status === 'Suspend'"
+                                class="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 transition-colors hover:bg-rose-500/20 disabled:opacity-40"
+                                :disabled="!canManage"
+                                @click.stop="openDismantleModal(c)"
+                            >
+                                <Unplug class="size-3" /> Berhenti / Dismantle
+                            </button>
+                            <Link
+                                v-else-if="c.status === 'Pending Dismantle'"
+                                :href="`/work-orders?type=dismantle&search=${encodeURIComponent(c.nama_pelanggan || c.id)}`"
+                                class="inline-flex items-center gap-1 rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 transition-colors hover:bg-rose-500/20"
+                            >
+                                <Unplug class="size-3" /> Lihat WO Dismantle
+                            </Link>
+
                             <button
                                 class="inline-flex items-center gap-1 rounded-xl border border-destructive/20 bg-background px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
                                 :disabled="!canManage"
@@ -2059,6 +2108,77 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                             class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#e04600] active:scale-95 disabled:opacity-50"
                         >
                             {{ deviceForm.processing ? 'Menyimpan...' : (deviceEditingId ? 'Simpan Perubahan' : 'Tambah Perangkat') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </Teleport>
+
+    <!-- Modal Konfirmasi Berhenti Berlangganan / Dismantle -->
+    <Teleport to="body">
+        <div
+            v-if="showDismantleModal"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+        >
+            <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                <div class="flex items-center justify-between border-b border-border/70 pb-3">
+                    <div class="flex items-center gap-2">
+                        <div class="flex size-9 items-center justify-center rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                            <Unplug class="size-5" />
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-bold text-foreground">Ajukan Berhenti Berlangganan</h3>
+                            <p class="text-[11px] text-muted-foreground">Penerbitan Work Order Dismantle</p>
+                        </div>
+                    </div>
+                    <button type="button" class="rounded-lg p-1 text-muted-foreground hover:bg-muted" @click="closeDismantleModal">
+                        <X class="size-5" />
+                    </button>
+                </div>
+
+                <form class="mt-4 space-y-4" @submit.prevent="submitDismantle">
+                    <div class="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs space-y-1.5">
+                        <div class="flex items-center justify-between font-bold text-foreground">
+                            <span>{{ activeCustomerForDismantle?.nama_pelanggan }}</span>
+                            <span class="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-700 dark:text-rose-300">
+                                {{ activeCustomerForDismantle?.status }}
+                            </span>
+                        </div>
+                        <p v-if="activeCustomerForDismantle?.cid" class="font-mono text-[11px] text-muted-foreground">
+                            CID: {{ activeCustomerForDismantle.cid }}
+                        </p>
+                        <p class="text-[11px] text-rose-900 dark:text-rose-300 leading-relaxed pt-1 border-t border-rose-500/20">
+                            Proses ini akan mengubah status pelanggan menjadi <strong>Pending Dismantle</strong> dan secara otomatis menerbitkan <strong>Work Order Dismantle</strong> baru untuk penugasan tim teknisi dan penarikan perangkat kembali ke gudang.
+                        </p>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-bold text-foreground">Catatan / Alasan Berhenti Berlangganan *</label>
+                        <textarea
+                            v-model="dismantleForm.notes"
+                            required
+                            rows="3"
+                            placeholder="Tuliskan catatan alasan pelanggan berhenti, instruksi penarikan perangkat..."
+                            class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                        ></textarea>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
+                        <button
+                            type="button"
+                            class="rounded-xl border border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                            @click="closeDismantleModal"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="dismantleForm.processing"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-[#fb4f00] px-4 py-2 text-xs font-bold text-white shadow-xs hover:brightness-105 active:scale-95 disabled:opacity-50"
+                        >
+                            <Unplug class="size-4" />
+                            <span>{{ dismantleForm.processing ? 'Memproses...' : 'Terbitkan WO Dismantle' }}</span>
                         </button>
                     </div>
                 </form>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\Role;
 use App\Enums\WorkOrderStatus;
+use App\Enums\WorkOrderType;
 use App\Models\BtsBsc;
 use App\Models\Customer;
 use App\Models\Item;
@@ -20,6 +21,7 @@ class WorkOrderController extends Controller
     public function index(Request $request): Response
     {
         $user = $request->user();
+        $type = $request->string('type')->toString();
         $status = $request->string('status')->toString();
         $technicianId = $request->integer('technician_id');
         $search = $request->string('q')->toString();
@@ -35,6 +37,7 @@ class WorkOrderController extends Controller
                 'latestInstallationReport.verifier:id,name',
                 'stockTransactions.items.item',
             ])
+            ->when($type, fn ($q) => $q->where('type', strtoupper($type)))
             ->when($status, fn ($q) => $q->where('status', $status))
             ->when($technicianId, fn ($q) => $q->forTechnician($technicianId))
             ->when($myTasksOnly && $user->isTeknisi(), fn ($q) => $q->forTechnician($user->id))
@@ -49,16 +52,20 @@ class WorkOrderController extends Controller
 
         $workOrders = $query->paginate(30)->withQueryString();
 
+        $statsBase = WorkOrder::query()->when($type, fn ($q) => $q->where('type', strtoupper($type)));
+
         $stats = [
-            'total' => WorkOrder::query()->count(),
-            'pending_schedule' => WorkOrder::query()->pendingSchedule()->count(),
-            'scheduled' => WorkOrder::query()->scheduled()->count(),
-            'in_progress' => WorkOrder::query()->inProgress()->count(),
-            'pending_continuation' => WorkOrder::query()->pendingContinuation()->count(),
-            'waiting_verification' => WorkOrder::query()->waitingVerification()->count(),
-            'completed' => WorkOrder::query()->completed()->count(),
+            'total' => (clone $statsBase)->count(),
+            'pending_schedule' => (clone $statsBase)->pendingSchedule()->count(),
+            'scheduled' => (clone $statsBase)->scheduled()->count(),
+            'in_progress' => (clone $statsBase)->inProgress()->count(),
+            'pending_continuation' => (clone $statsBase)->pendingContinuation()->count(),
+            'waiting_verification' => (clone $statsBase)->waitingVerification()->count(),
+            'completed' => (clone $statsBase)->completed()->count(),
+            'instalasi_count' => WorkOrder::query()->instalasi()->count(),
+            'dismantle_count' => WorkOrder::query()->dismantle()->count(),
             'my_tasks_count' => $user->isTeknisi()
-                ? WorkOrder::query()->forTechnician($user->id)->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])->count()
+                ? (clone $statsBase)->forTechnician($user->id)->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])->count()
                 : 0,
         ];
 
@@ -94,7 +101,10 @@ class WorkOrderController extends Controller
             'items' => $items,
             'btsOptions' => BtsBsc::query()->orderBy('nama')->get(['id', 'nama', 'status']),
             'statuses' => WorkOrderStatus::options(),
+            'types' => WorkOrderType::options(),
+            'currentType' => $type ?: null,
             'filters' => [
+                'type' => $type ?: null,
                 'status' => $status,
                 'technician_id' => $technicianId ?: null,
                 'q' => $search,
@@ -107,15 +117,17 @@ class WorkOrderController extends Controller
     {
         $validated = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
+            'type' => ['nullable', 'string', 'in:INSTALASI,DISMANTLE'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $customer = Customer::query()->findOrFail($validated['customer_id']);
-        $wo = $service->createForCustomer($customer, $validated['notes'] ?? null, $request->user());
+        $woType = WorkOrderType::tryFrom($request->string('type')->upper()->toString()) ?? WorkOrderType::Instalasi;
+        $wo = $service->createForCustomer($customer, $validated['notes'] ?? null, $request->user(), $woType);
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => "Work Order {$wo->wo_number} berhasil dibuat.",
+            'message' => "Work Order ({$wo->type->label()}) {$wo->wo_number} berhasil dibuat.",
         ]);
     }
 
@@ -156,11 +168,20 @@ class WorkOrderController extends Controller
 
     public function report(WorkOrder $workOrder, Request $request, WorkOrderService $service): RedirectResponse
     {
-        if (! $workOrder->hasOutgoingStock()) {
-            return back()->with('toast', [
-                'type' => 'warning',
-                'message' => "Work Order {$workOrder->wo_number} belum memiliki proses barang keluar. Silakan lakukan proses pengeluaran barang dari gudang terlebih dahulu.",
-            ]);
+        if ($workOrder->isDismantle()) {
+            if (! $workOrder->hasIncomingStock()) {
+                return back()->with('toast', [
+                    'type' => 'warning',
+                    'message' => "Work Order Dismantle {$workOrder->wo_number} belum memiliki proses barang masuk. Silakan lakukan penerimaan barang retur/dismantle ke gudang terlebih dahulu.",
+                ]);
+            }
+        } else {
+            if (! $workOrder->hasOutgoingStock()) {
+                return back()->with('toast', [
+                    'type' => 'warning',
+                    'message' => "Work Order {$workOrder->wo_number} belum memiliki proses barang keluar. Silakan lakukan proses pengeluaran barang dari gudang terlebih dahulu.",
+                ]);
+            }
         }
 
         $validated = $request->validate([
@@ -188,9 +209,11 @@ class WorkOrderController extends Controller
 
         $service->submitInstallationReport($workOrder, $validated, $request->user());
 
+        $typeLabel = $workOrder->isDismantle() ? 'dismantle' : 'instalasi';
+
         return back()->with('toast', [
             'type' => 'success',
-            'message' => "Laporan penyelesaian instalasi {$workOrder->wo_number} berhasil dikirim dan menunggu verifikasi SPV/Manager.",
+            'message' => "Laporan penyelesaian {$typeLabel} {$workOrder->wo_number} berhasil dikirim dan menunggu verifikasi SPV/Manager.",
         ]);
     }
 
@@ -208,8 +231,9 @@ class WorkOrderController extends Controller
             $request->user(),
         );
 
+        $statusMsg = $workOrder->isDismantle() ? 'Non Aktif' : 'Aktif';
         $msg = $validated['approved']
-            ? "Work Order {$workOrder->wo_number} berhasil diverifikasi & disetujui. Status pelanggan kini Aktif."
+            ? "Work Order {$workOrder->wo_number} berhasil diverifikasi & disetujui. Status pelanggan kini {$statusMsg}."
             : "Work Order {$workOrder->wo_number} ditolak dan status dikembalikan ke Perlu Revisi.";
 
         return back()->with('toast', [

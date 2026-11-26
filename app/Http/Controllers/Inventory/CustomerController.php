@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Inventory;
 
 use App\Enums\CustomerStatus;
 use App\Enums\CustomerType;
+use App\Enums\WorkOrderStatus;
+use App\Enums\WorkOrderType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customers\StoreCustomerRequest;
 use App\Http\Requests\Customers\UpdateCustomerRequest;
@@ -100,9 +102,26 @@ class CustomerController extends Controller
         ]);
     }
 
-    public function update(UpdateCustomerRequest $request, Customer $customer): RedirectResponse
+    public function update(UpdateCustomerRequest $request, Customer $customer, WorkOrderService $workOrderService): RedirectResponse
     {
+        $oldStatus = $customer->status;
         $customer->update($request->validated());
+
+        if ($customer->status === CustomerStatus::PendingDismantle && $oldStatus !== CustomerStatus::PendingDismantle) {
+            $hasActiveWo = $customer->workOrders()
+                ->where('type', WorkOrderType::Dismantle)
+                ->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])
+                ->exists();
+
+            if (! $hasActiveWo) {
+                $workOrderService->createForCustomer(
+                    $customer,
+                    'Pengajuan Berhenti Berlangganan (Dismantle) via Update Status Pelanggan',
+                    $request->user(),
+                    WorkOrderType::Dismantle,
+                );
+            }
+        }
 
         ActivityLogger::log(
             'UPDATE',
@@ -117,6 +136,25 @@ class CustomerController extends Controller
         return back()->with('toast', [
             'type' => 'success',
             'message' => "Pelanggan {$customer->nama_pelanggan} berhasil diperbarui.",
+        ]);
+    }
+
+    public function requestDismantle(Request $request, Customer $customer, WorkOrderService $workOrderService): RedirectResponse
+    {
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $wo = $workOrderService->createForCustomer(
+            $customer,
+            $validated['notes'] ?? 'Pengajuan Berhenti Berlangganan (Dismantle)',
+            $request->user(),
+            WorkOrderType::Dismantle,
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => "Pengajuan dismantle untuk {$customer->nama_pelanggan} berhasil dibuat. Work Order {$wo->wo_number} telah diterbitkan.",
         ]);
     }
 

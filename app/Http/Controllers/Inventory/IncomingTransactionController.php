@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Inventory;
 
 use App\Enums\TransactionActivity;
 use App\Enums\TransactionDirection;
+use App\Enums\WorkOrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inventory\StoreIncomingTransactionRequest;
 use App\Http\Requests\Inventory\UpdateIncomingTransactionRequest;
@@ -13,6 +14,7 @@ use App\Http\Resources\StockTransactionResource;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\StockTransaction;
+use App\Models\WorkOrder;
 use App\Services\Inventory\StockTransactionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,11 +27,17 @@ class IncomingTransactionController extends Controller
     {
         $transactions = StockTransaction::query()
             ->direction(TransactionDirection::In)
-            ->with(['customer', 'user', 'approvedBy', 'items.item', 'items.serialNumbers'])
+            ->with(['customer', 'workOrder', 'user', 'approvedBy', 'items.item', 'items.serialNumbers'])
             ->orderByDesc('transaction_date')
             ->orderByDesc('id')
             ->limit(100)
             ->get();
+
+        $activeWorkOrders = WorkOrder::query()
+            ->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])
+            ->with('customer:id,nama_pelanggan')
+            ->orderByDesc('id')
+            ->get(['id', 'wo_number', 'customer_id', 'type', 'status']);
 
         return Inertia::render('inventory/Incoming', [
             'transactions' => StockTransactionResource::collection($transactions),
@@ -39,6 +47,7 @@ class IncomingTransactionController extends Controller
             'items' => ItemResource::collection(
                 Item::query()->withStockTotals()->orderBy('name')->get(),
             ),
+            'workOrders' => $activeWorkOrders,
             'activities' => TransactionActivity::optionsFor(TransactionDirection::In),
         ]);
     }
