@@ -853,12 +853,23 @@ function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
                                     c.bandwidth_main ?? '-'
                                 }}</span></span
                             >
-                            <span
-                                >BTS/BSC:
+                            <span>
+                                BTS/BSC:
                                 <span class="font-medium text-foreground">{{
                                     c.bts_bsc?.nama ?? '-'
-                                }}</span></span
-                            >
+                                }}</span>
+                            </span>
+                            <span>
+                                Service:
+                                <span
+                                    class="font-medium"
+                                    :class="
+                                        c.service === 'MANAGE SERVICE'
+                                            ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                                            : 'text-foreground'
+                                    "
+                                >{{ c.service ?? '-' }}</span>
+                            </span>
                         </div>
                     </div>
                     <component
