@@ -1,0 +1,428 @@
+<script setup lang="ts">
+import {
+    Camera,
+    Check,
+    Flashlight,
+    RefreshCw,
+    ScanBarcode,
+    Volume2,
+    VolumeX,
+    X,
+    Zap,
+} from '@lucide/vue';
+import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+
+const props = withDefaults(
+    defineProps<{
+        modelValue: boolean;
+        title?: string;
+        description?: string;
+        continuous?: boolean;
+    }>(),
+    {
+        title: 'Scan Barcode / QR Code',
+        description: 'Arahkan kamera ke barcode atau serial number pada perangkat / kardus',
+        continuous: false,
+    },
+);
+
+const emit = defineEmits<{
+    (e: 'update:modelValue', value: boolean): void;
+    (e: 'scan', code: string): void;
+}>();
+
+const readerId = 'html5-barcode-scanner-' + Math.random().toString(36).substring(2, 9);
+let scannerInstance: Html5Qrcode | null = null;
+
+const isStarting = ref(false);
+const isScanning = ref(false);
+const errorMessage = ref<string | null>(null);
+const manualCode = ref('');
+const soundEnabled = ref(true);
+const torchEnabled = ref(false);
+const hasTorch = ref(false);
+const lastScanned = ref<string | null>(null);
+const scanCount = ref(0);
+const continuousMode = ref(props.continuous);
+
+// Audio Beep menggunakan Web Audio API (offline & instant)
+function playBeep() {
+    if (!soundEnabled.value) return;
+    try {
+        const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+        if (!AudioContextClass) return;
+        const ctx = new AudioContextClass();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime); // 880Hz A5
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.12);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start();
+        osc.stop(ctx.currentTime + 0.12);
+    } catch {
+        // Abaikan jika audio tidak diizinkan oleh browser
+    }
+}
+
+function triggerHaptic() {
+    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+            navigator.vibrate([60, 40, 60]);
+        } catch {
+            // Silently ignore
+        }
+    }
+}
+
+// Debounce deteksi untuk mencegah scan berulang kode yang sama dalam 1.8 detik
+let lastCode = '';
+let lastTime = 0;
+
+function handleScanSuccess(decodedText: string) {
+    const clean = decodedText.trim();
+    if (!clean) return;
+
+    const now = Date.now();
+    if (clean === lastCode && now - lastTime < 1800) {
+        return;
+    }
+
+    lastCode = clean;
+    lastTime = now;
+    lastScanned.value = clean;
+    scanCount.value++;
+
+    playBeep();
+    triggerHaptic();
+
+    emit('scan', clean);
+
+    if (!continuousMode.value) {
+        close();
+    }
+}
+
+async function startScanner() {
+    errorMessage.value = null;
+    isStarting.value = true;
+
+    await nextTick();
+
+    try {
+        if (!navigator?.mediaDevices?.getUserMedia) {
+            errorMessage.value =
+                'Akses kamera tidak didukung di browser ini. Pastikan menggunakan browser modern dan akses melalui HTTPS jika menggunakan HP.';
+            isStarting.value = false;
+            return;
+        }
+
+        if (scannerInstance) {
+            try {
+                if (scannerInstance.isScanning) {
+                    await scannerInstance.stop();
+                }
+                scannerInstance.clear();
+            } catch {
+                // Ignore cleanup error
+            }
+        }
+
+        scannerInstance = new Html5Qrcode(readerId, {
+            formatsToSupport: [
+                Html5QrcodeSupportedFormats.QR_CODE,
+                Html5QrcodeSupportedFormats.CODE_128,
+                Html5QrcodeSupportedFormats.CODE_39,
+                Html5QrcodeSupportedFormats.EAN_13,
+                Html5QrcodeSupportedFormats.EAN_8,
+                Html5QrcodeSupportedFormats.UPC_A,
+                Html5QrcodeSupportedFormats.UPC_E,
+                Html5QrcodeSupportedFormats.ITF,
+                Html5QrcodeSupportedFormats.DATA_MATRIX,
+                Html5QrcodeSupportedFormats.CODABAR,
+            ],
+            verbose: false,
+        });
+
+        const config = {
+            fps: 15,
+            qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+                const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+                const w = Math.min(Math.max(Math.floor(minEdge * 0.85), 260), viewfinderWidth - 20);
+                const h = Math.min(Math.max(Math.floor(w * 0.65), 180), viewfinderHeight - 20);
+                return { width: w, height: h };
+            },
+            aspectRatio: 1.0,
+        };
+
+        await scannerInstance.start(
+            { facingMode: 'environment' },
+            config,
+            (decodedText) => handleScanSuccess(decodedText),
+            () => {},
+        );
+
+        isScanning.value = true;
+
+        // Cek torch / senter
+        try {
+            const capabilities = scannerInstance.getRunningTrackCapabilities();
+            hasTorch.value = Boolean((capabilities as any)?.torch);
+        } catch {
+            hasTorch.value = false;
+        }
+    } catch (err: any) {
+        console.error('Failed to start barcode scanner:', err);
+        const name = err?.name ?? '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            errorMessage.value =
+                'Izin akses kamera ditolak. Silakan izinkan akses kamera di pengaturan browser HP Anda.';
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+            errorMessage.value = 'Kamera tidak ditemukan pada perangkat ini.';
+        } else {
+            errorMessage.value =
+                err?.message ||
+                'Gagal memulai kamera. Pastikan kamera tidak digunakan aplikasi lain dan koneksi aman (HTTPS).';
+        }
+    } finally {
+        isStarting.value = false;
+    }
+}
+
+async function stopScanner() {
+    if (scannerInstance) {
+        try {
+            if (scannerInstance.isScanning) {
+                await scannerInstance.stop();
+            }
+            scannerInstance.clear();
+        } catch (e) {
+            console.warn('Error stopping scanner:', e);
+        }
+    }
+    isScanning.value = false;
+    torchEnabled.value = false;
+}
+
+async function toggleTorch() {
+    if (!scannerInstance || !isScanning.value) return;
+    try {
+        torchEnabled.value = !torchEnabled.value;
+        await scannerInstance.applyVideoConstraints({
+            advanced: [{ torch: torchEnabled.value } as any],
+        });
+    } catch (e) {
+        console.warn('Torch toggle failed:', e);
+        torchEnabled.value = false;
+    }
+}
+
+function submitManual() {
+    const val = manualCode.value.trim();
+    if (!val) return;
+    manualCode.value = '';
+    handleScanSuccess(val);
+}
+
+function close() {
+    stopScanner();
+    emit('update:modelValue', false);
+}
+
+watch(
+    () => props.modelValue,
+    async (isOpen) => {
+        if (isOpen) {
+            lastScanned.value = null;
+            scanCount.value = 0;
+            lastCode = '';
+            await nextTick();
+            startScanner();
+        } else {
+            stopScanner();
+        }
+    },
+    { immediate: true },
+);
+
+onMounted(() => {
+    if (props.modelValue) {
+        startScanner();
+    }
+});
+
+onBeforeUnmount(() => {
+    stopScanner();
+});
+</script>
+
+<template>
+    <Teleport to="body">
+        <div
+            v-if="modelValue"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-2 backdrop-blur-xs sm:p-4"
+        >
+            <div
+                class="relative flex max-h-[96vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xl transition-all"
+            >
+                <!-- Header -->
+                <div class="flex items-center justify-between border-b border-border/70 bg-card px-4 py-3">
+                    <div class="flex items-center gap-2.5">
+                        <div class="flex size-8 items-center justify-center rounded-xl bg-[#fb4f00]/10 text-[#fb4f00]">
+                            <ScanBarcode class="size-4" />
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-bold text-foreground">{{ title }}</h3>
+                            <p class="text-[11px] text-muted-foreground">{{ description }}</p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        @click="close"
+                        aria-label="Tutup"
+                    >
+                        <X class="size-4" />
+                    </button>
+                </div>
+
+                <!-- Camera Viewport / Error State -->
+                <div class="relative flex flex-col items-center justify-center bg-black p-2 min-h-[300px]">
+                    <!-- Viewfinder element -->
+                    <div
+                        :id="readerId"
+                        class="w-full max-w-[420px] overflow-hidden rounded-xl"
+                    ></div>
+
+                    <!-- Loading Indicator -->
+                    <div
+                        v-if="isStarting"
+                        class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 text-white p-4"
+                    >
+                        <RefreshCw class="size-6 animate-spin text-[#fb4f00]" />
+                        <span class="text-xs font-semibold">Mengaktifkan kamera HP...</span>
+                    </div>
+
+                    <!-- Error Alert -->
+                    <div
+                        v-if="errorMessage"
+                        class="absolute inset-4 flex flex-col items-center justify-center rounded-xl bg-destructive/15 border border-destructive/30 p-5 text-center text-white"
+                    >
+                        <p class="text-xs font-bold text-rose-300">{{ errorMessage }}</p>
+                        <p class="mt-2 text-[11px] text-rose-200/80">
+                            Gunakan input manual di bawah ini untuk memasukkan serial number atau SKU secara langsung.
+                        </p>
+                        <button
+                            type="button"
+                            class="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-1.5 text-xs font-semibold hover:bg-white/30"
+                            @click="startScanner"
+                        >
+                            <RefreshCw class="size-3.5" />
+                            <span>Coba Lagi</span>
+                        </button>
+                    </div>
+
+                    <!-- Visual Laser / Targeting Overlay when Scanning -->
+                    <div
+                        v-if="isScanning && !errorMessage"
+                        class="pointer-events-none absolute inset-0 flex items-center justify-center"
+                    >
+                        <div class="relative size-60 rounded-xl border-2 border-[#fb4f00]/70 shadow-lg shadow-[#fb4f00]/20">
+                            <!-- Corner accents -->
+                            <div class="absolute -top-1 -left-1 size-4 border-t-4 border-l-4 border-[#fb4f00]"></div>
+                            <div class="absolute -top-1 -right-1 size-4 border-t-4 border-r-4 border-[#fb4f00]"></div>
+                            <div class="absolute -bottom-1 -left-1 size-4 border-b-4 border-l-4 border-[#fb4f00]"></div>
+                            <div class="absolute -bottom-1 -right-1 size-4 border-b-4 border-r-4 border-[#fb4f00]"></div>
+                            <!-- Laser scan line animation -->
+                            <div class="absolute inset-x-2 top-1/2 h-0.5 bg-gradient-to-r from-transparent via-[#fb4f00] to-transparent animate-pulse"></div>
+                        </div>
+                    </div>
+
+                    <!-- Controls bar (Torch & Sound) -->
+                    <div class="absolute top-3 right-3 flex items-center gap-1.5 z-10">
+                        <button
+                            v-if="hasTorch"
+                            type="button"
+                            class="rounded-lg p-2 text-white bg-black/60 backdrop-blur-xs transition-colors hover:bg-black/80"
+                            :class="torchEnabled ? 'text-amber-400 bg-amber-500/20' : ''"
+                            :title="torchEnabled ? 'Matikan Senter' : 'Nyalakan Senter'"
+                            @click="toggleTorch"
+                        >
+                            <Flashlight class="size-4" />
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-lg p-2 text-white bg-black/60 backdrop-blur-xs transition-colors hover:bg-black/80"
+                            :title="soundEnabled ? 'Matikan Bunyi Beep' : 'Nyalakan Bunyi Beep'"
+                            @click="soundEnabled = !soundEnabled"
+                        >
+                            <component :is="soundEnabled ? Volume2 : VolumeX" class="size-4" />
+                        </button>
+                    </div>
+
+                    <!-- Recent Scanned Toast Chip -->
+                    <div
+                        v-if="lastScanned"
+                        class="absolute bottom-3 inset-x-4 flex items-center justify-between rounded-xl bg-emerald-600/95 text-white px-3.5 py-2 text-xs font-bold shadow-lg backdrop-blur-xs animate-in fade-in duration-200"
+                    >
+                        <div class="flex items-center gap-2 truncate">
+                            <Check class="size-4 shrink-0 text-emerald-200" />
+                            <span class="truncate">Terscan: <span class="font-mono underline">{{ lastScanned }}</span></span>
+                        </div>
+                        <span class="rounded-full bg-white/20 px-2 py-0.5 text-[10px]">#{{ scanCount }}</span>
+                    </div>
+                </div>
+
+                <!-- Footer with Mode Toggle & Manual Input -->
+                <div class="flex flex-col gap-3 border-t border-border/70 bg-card p-3.5">
+                    <!-- Mode switch: Scan Beruntun -->
+                    <div class="flex items-center justify-between text-xs">
+                        <label class="flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                                v-model="continuousMode"
+                                type="checkbox"
+                                class="rounded border-border text-[#fb4f00] focus:ring-[#fb4f00]"
+                            />
+                            <span class="font-medium text-foreground">Mode Scan Beruntun (Cepat tanpa tutup kamera)</span>
+                        </label>
+                        <span class="text-[11px] text-muted-foreground">{{ scanCount }} berhasil</span>
+                    </div>
+
+                    <!-- Manual Input Row (if barcode is dirty / damaged) -->
+                    <form class="flex items-center gap-2" @submit.prevent="submitManual">
+                        <input
+                            v-model="manualCode"
+                            type="text"
+                            placeholder="Atau ketik manual SN / SKU..."
+                            class="h-9 flex-1 rounded-xl border border-border bg-background px-3 text-xs font-mono text-foreground placeholder:font-sans focus:border-[#fb4f00] focus:outline-none"
+                        />
+                        <button
+                            type="submit"
+                            :disabled="!manualCode.trim()"
+                            class="inline-flex h-9 items-center justify-center rounded-xl bg-[#fb4f00] px-3.5 text-xs font-bold text-white hover:brightness-105 disabled:opacity-40"
+                        >
+                            Input
+                        </button>
+                    </form>
+
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-[11px] text-muted-foreground">Mendukung Barcode 1D (Code 128, EAN) & 2D (QR Code).</span>
+                        <button
+                            type="button"
+                            class="rounded-lg px-3 py-1 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+                            @click="close"
+                        >
+                            Selesai
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </Teleport>
+</template>

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import {
+    Camera,
     Check,
     CheckCheck,
     CheckCircle2,
     Clock,
     MessageCircle,
     Plus,
+    ScanBarcode,
     Search,
     Sparkles,
     Trash2,
@@ -14,6 +16,7 @@ import {
     XCircle,
 } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
+import BarcodeScannerModal from '@/components/BarcodeScannerModal.vue';
 import WhatsAppReportModal from '@/components/WhatsAppReportModal.vue';
 import { useRole } from '@/composables/useRole';
 import type {
@@ -500,6 +503,106 @@ function onItemChange(line: Line) {
     line.serials = '';
     if (item?.type === 'non-serial') {
         line.serials = '';
+    }
+}
+
+// -------------------------------------------------------------
+// Fitur Scan Barcode / Serial Number dengan Kamera (Mobile / HP)
+// -------------------------------------------------------------
+const showScanner = ref(false);
+const activeScannerLineIndex = ref<number | null>(null);
+
+function openScannerForIncoming(lineIdx: number | null = null) {
+    activeScannerLineIndex.value = lineIdx;
+    showScanner.value = true;
+}
+
+function handleIncomingScan(scannedCode: string) {
+    const code = scannedCode.trim();
+    if (!code) return;
+
+    // 1. Cek apakah barcode cocok dengan SKU item di master items
+    const matchedItemBySku = props.items.find(
+        (i) => i.sku?.toLowerCase() === code.toLowerCase(),
+    );
+
+    // Jika scan dipicu dari baris tertentu:
+    if (activeScannerLineIndex.value !== null && form.items[activeScannerLineIndex.value]) {
+        const line = form.items[activeScannerLineIndex.value];
+        const currentItem = itemFor(line.item_id);
+
+        // Jika baris belum ada item dan barcode adalah SKU
+        if (!line.item_id && matchedItemBySku) {
+            line.item_id = matchedItemBySku.id;
+            onItemChange(line);
+            return;
+        }
+
+        // Jika baris adalah item ber-serial:
+        if (currentItem?.type === 'serial') {
+            const curSerials = line.serials
+                ? line.serials.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
+                : [];
+
+            if (!curSerials.some((s) => s.toUpperCase() === code.toUpperCase())) {
+                curSerials.push(code);
+                line.serials = curSerials.join('\n');
+                line.quantity = curSerials.length;
+            }
+            return;
+        }
+    }
+
+    // 2. Jika scan dipicu dari tombol umum atau baris belum ditentukan:
+    // A. Jika kode cocok dengan SKU item:
+    if (matchedItemBySku) {
+        let targetLine = form.items.find((l) => !l.item_id);
+        if (!targetLine) {
+            targetLine = createLine();
+            form.items.push(targetLine);
+        }
+        targetLine.item_id = matchedItemBySku.id;
+        onItemChange(targetLine);
+        return;
+    }
+
+    // B. Jika kode adalah Serial Number:
+    // Cek apakah ada di rekomendasi perangkat dismantle pelanggan
+    let matchedItem: ItemOption | null = null;
+    const rec = recommendedDevices.value.find(
+        (r) => r.serial_number && r.serial_number.toUpperCase() === code.toUpperCase(),
+    );
+    if (rec?.matched_item_id) {
+        matchedItem = props.items.find((i) => i.id === rec.matched_item_id) ?? null;
+    }
+
+    // Cari baris item yang cocok atau baris serial terakhir
+    let targetLine = form.items.find((l) => {
+        if (matchedItem && l.item_id === matchedItem.id) return true;
+        const it = itemFor(l.item_id);
+        return it?.type === 'serial';
+    });
+
+    if (!targetLine) {
+        if (form.items.length === 1 && !form.items[0].item_id && !form.items[0].serials) {
+            targetLine = form.items[0];
+        } else {
+            targetLine = createLine();
+            form.items.push(targetLine);
+        }
+        if (matchedItem) {
+            targetLine.item_id = matchedItem.id;
+        }
+    }
+
+    const curSerials = targetLine.serials
+        ? targetLine.serials.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
+        : [];
+
+    if (!curSerials.some((s) => s.toUpperCase() === code.toUpperCase())) {
+        curSerials.push(code);
+        targetLine.serials = curSerials.join('\n');
+        targetLine.quantity = curSerials.length;
     }
 }
 
@@ -1268,7 +1371,7 @@ function lineError(
                         </div>
 
                         <div
-                            class="mt-2 flex items-center justify-between border-t border-border/70 pt-3"
+                            class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-t border-border/70 pt-3"
                         >
                             <div>
                                 <h3
@@ -1277,16 +1380,26 @@ function lineError(
                                     Daftar Barang Masuk
                                 </h3>
                                 <p class="text-[11px] text-muted-foreground">
-                                    Dapat menambahkan beberapa barang sekaligus.
+                                    Dapat menambahkan beberapa barang sekaligus atau scan barcode via kamera HP.
                                 </p>
                             </div>
-                            <button
-                                type="button"
-                                class="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
-                                @click="addItem"
-                            >
-                                <Plus class="size-3.5" /> Tambah Baris
-                            </button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-600 transition-colors hover:bg-sky-500/20 active:scale-95 dark:text-sky-400"
+                                    @click="openScannerForIncoming(null)"
+                                >
+                                    <ScanBarcode class="size-3.5" />
+                                    <span>Scan Barcode / SN</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
+                                    @click="addItem"
+                                >
+                                    <Plus class="size-3.5" /> Tambah Baris
+                                </button>
+                            </div>
                         </div>
 
                         <p
@@ -1404,10 +1517,20 @@ function lineError(
                                         "
                                         class="grid gap-1.5"
                                     >
-                                        <label
-                                            class="text-xs font-semibold text-foreground"
-                                            >Daftar Serial Number</label
-                                        >
+                                        <div class="flex items-center justify-between">
+                                            <label
+                                                class="text-xs font-semibold text-foreground"
+                                                >Daftar Serial Number</label
+                                            >
+                                            <button
+                                                type="button"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-600 hover:bg-sky-500/20 active:scale-95 dark:text-sky-400"
+                                                @click="openScannerForIncoming(idx)"
+                                            >
+                                                <Camera class="size-3" />
+                                                <span>Scan Kamera</span>
+                                            </button>
+                                        </div>
                                         <textarea
                                             v-model="line.serials"
                                             rows="2"
@@ -1473,5 +1596,14 @@ function lineError(
         :show="showWhatsAppModal"
         :report="activeWhatsAppReport"
         @close="showWhatsAppModal = false"
+    />
+
+    <!-- Barcode Scanner Modal with Camera (Mobile/HP) -->
+    <BarcodeScannerModal
+        v-model="showScanner"
+        title="Scan Barcode Barang Masuk"
+        description="Arahkan kamera ke barcode SKU atau Serial Number perangkat"
+        :continuous="true"
+        @scan="handleIncomingScan"
     />
 </template>
