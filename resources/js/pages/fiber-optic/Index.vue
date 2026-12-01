@@ -313,21 +313,37 @@ function renderSegmentsOnMap(fitBounds = false) {
     }
 }
 
+const mapCardRef = ref<HTMLElement | null>(null);
+const unmappedNotice = ref<string | null>(null);
+
 function focusSegmentOnMap(seg: FiberOpticSegmentRow) {
     selectedSegmentId.value = seg.id;
+    unmappedNotice.value = null;
     renderSegmentsOnMap(false);
+
+    mapCardRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
     if (!mainMap) return;
     const layer = polylineMap.get(seg.id);
-    if (!layer) return;
-
-    if (layer instanceof L.Polyline) {
-        mainMap.fitBounds(layer.getBounds(), { padding: [48, 48], maxZoom: 16 });
-        layer.openPopup();
-    } else if (layer instanceof L.CircleMarker) {
-        mainMap.setView(layer.getLatLng(), 16);
-        layer.openPopup();
+    if (layer) {
+        if (layer instanceof L.Polyline) {
+            mainMap.fitBounds(layer.getBounds(), { padding: [48, 48], maxZoom: 16 });
+            layer.openPopup();
+        } else if (layer instanceof L.CircleMarker) {
+            mainMap.setView(layer.getLatLng(), 16);
+            layer.openPopup();
+        }
+        return;
     }
+
+    const nodes = seg.map_nodes ?? [];
+    if (nodes.length > 0) {
+        const bounds = L.latLngBounds(nodes.map((n) => [n.lat, n.lng] as CoordPoint));
+        mainMap.fitBounds(bounds, { padding: [48, 48], maxZoom: 16 });
+        return;
+    }
+
+    unmappedNotice.value = `Segmen ${seg.segmen_id} (${seg.nama_segmen}) belum memiliki titik koordinat di peta.`;
 }
 
 watch([filteredSegments, showInfraNodes], () => {
@@ -710,7 +726,7 @@ function submitImport() {
         </div>
 
         <!-- Interactive Map Card -->
-        <div class="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xs">
+        <div ref="mapCardRef" class="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xs">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
                 <div class="flex items-center gap-2">
                     <RouteIcon class="size-4 text-[#fb4f00]" />
@@ -756,6 +772,15 @@ function submitImport() {
 
             <div class="relative z-0">
                 <div ref="mapContainer" class="h-[520px] md:h-[600px] w-full z-0"></div>
+                <div
+                    v-if="unmappedNotice"
+                    class="absolute top-3 left-1/2 -translate-x-1/2 z-[400] flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/95 px-3.5 py-2 text-xs font-semibold text-white shadow-lg backdrop-blur-xs"
+                >
+                    <span>{{ unmappedNotice }}</span>
+                    <button type="button" class="rounded p-0.5 hover:bg-white/20" @click="unmappedNotice = null">
+                        <X class="size-3.5" />
+                    </button>
+                </div>
                 <!-- Legend -->
                 <div class="pointer-events-none absolute bottom-3 left-3 z-[400] flex flex-wrap gap-2 rounded-xl border border-border/80 bg-card/90 px-3 py-2 text-[10px] font-semibold shadow-md backdrop-blur-xs">
                     <span class="inline-flex items-center gap-1.5">
@@ -849,8 +874,26 @@ function submitImport() {
                             :class="selectedSegmentId === seg.id ? 'bg-[#fb4f00]/5' : ''"
                         >
                             <td class="px-3 py-2.5 font-mono text-muted-foreground">{{ seg.no ?? index + 1 }}</td>
-                            <td class="px-3 py-2.5 font-mono font-bold text-foreground">{{ seg.segmen_id }}</td>
-                            <td class="px-3 py-2.5 font-semibold text-foreground">{{ seg.nama_segmen }}</td>
+                            <td class="px-3 py-2.5 font-mono font-bold text-foreground">
+                                <button
+                                    type="button"
+                                    class="text-left hover:text-[#fb4f00] hover:underline cursor-pointer"
+                                    title="Arahkan ke peta"
+                                    @click="focusSegmentOnMap(seg)"
+                                >
+                                    {{ seg.segmen_id }}
+                                </button>
+                            </td>
+                            <td class="px-3 py-2.5 font-semibold text-foreground">
+                                <button
+                                    type="button"
+                                    class="text-left hover:text-[#fb4f00] hover:underline cursor-pointer"
+                                    title="Arahkan ke peta"
+                                    @click="focusSegmentOnMap(seg)"
+                                >
+                                    {{ seg.nama_segmen }}
+                                </button>
+                            </td>
                             <td class="px-3 py-2.5 text-muted-foreground">{{ seg.area_kota ?? '-' }}</td>
                             <td class="px-3 py-2.5">
                                 <span
