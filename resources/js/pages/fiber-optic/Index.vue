@@ -755,7 +755,7 @@ function submitImport() {
             </div>
 
             <div class="relative z-0">
-                <div ref="mapContainer" class="h-[420px] w-full z-0"></div>
+                <div ref="mapContainer" class="h-[520px] md:h-[600px] w-full z-0"></div>
                 <!-- Legend -->
                 <div class="pointer-events-none absolute bottom-3 left-3 z-[400] flex flex-wrap gap-2 rounded-xl border border-border/80 bg-card/90 px-3 py-2 text-[10px] font-semibold shadow-md backdrop-blur-xs">
                     <span class="inline-flex items-center gap-1.5">
@@ -1144,7 +1144,7 @@ function submitImport() {
                             />
                         </div>
 
-                        <div ref="drawMapContainer" class="relative z-0 h-[260px] w-full rounded-xl border border-border overflow-hidden"></div>
+                        <div ref="drawMapContainer" class="relative z-0 h-[320px] w-full rounded-xl border border-border overflow-hidden"></div>
 
                         <!-- Daftar Titik Peletakan (Tiang, Slack, ODC, JB, ODP) -->
                         <div v-if="form.map_nodes.length > 0" class="flex flex-wrap gap-1.5 pt-1">
