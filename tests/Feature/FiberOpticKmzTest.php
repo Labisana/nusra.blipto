@@ -1,0 +1,187 @@
+<?php
+
+use App\Enums\Role;
+use App\Models\FiberOpticSegment;
+use App\Models\User;
+use App\Services\KmzService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+
+uses(RefreshDatabase::class);
+
+test('authenticated users can view fiber optic infrastructure map page', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+
+    FiberOpticSegment::create([
+        'no' => 1,
+        'segmen_id' => 'FO-MTR-001',
+        'nama_segmen' => 'Backbone Mataram - Cakra',
+        'area_kota' => 'Mataram',
+        'klasifikasi' => 'Backbone',
+        'letak_kabel' => 'Udara',
+        'jumlah_core' => 48,
+        'panjang_kabel' => 2500,
+        'target_month' => 'Desember 2026',
+        'coordinates' => [
+            [-8.5833, 116.1167],
+            [-8.5900, 116.1350],
+        ],
+    ]);
+
+    $response = $this->actingAs($admin)->get('/infrastruktur-fo');
+
+    $response->assertOk();
+    $response->assertInertia(fn ($page) => $page
+        ->component('fiber-optic/Index')
+        ->has('segments', 1)
+        ->where('segments.0.segmen_id', 'FO-MTR-001')
+        ->where('stats.backbone_count', 1)
+    );
+});
+
+test('admin can create, update, and delete fiber optic segment with automatic distance calculation', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+    $teknisi = User::factory()->create(['role' => Role::Teknisi]);
+
+    // Teknisi cannot create segment
+    $this->actingAs($teknisi)->post('/infrastruktur-fo', [
+        'segmen_id' => 'FO-BLK-01',
+        'nama_segmen' => 'Test Teknisi',
+        'klasifikasi' => 'Distribusi',
+        'letak_kabel' => 'Udara',
+        'jumlah_core' => 12,
+    ])->assertForbidden();
+
+    // Admin creates segment without panjang_kabel -> auto calculated from coordinates
+    $this->actingAs($admin)->post('/infrastruktur-fo', [
+        'no' => 1,
+        'segmen_id' => 'FO-PRY-001',
+        'nama_segmen' => 'Distribusi Praya Kota',
+        'area_kota' => 'Lombok Tengah',
+        'klasifikasi' => 'Distribusi',
+        'letak_kabel' => 'Darat',
+        'jumlah_core' => 24,
+        'panjang_kabel' => 0,
+        'target_month' => 'Januari 2027',
+        'coordinates' => [
+            [-8.7050, 116.2700],
+            [-8.7150, 116.2800],
+        ],
+    ])->assertRedirect();
+
+    $segment = FiberOpticSegment::where('segmen_id', 'FO-PRY-001')->first();
+    expect($segment)->not->toBeNull()
+        ->and($segment->klasifikasi)->toBe('Distribusi')
+        ->and($segment->letak_kabel)->toBe('Darat')
+        ->and($segment->jumlah_core)->toBe(24)
+        ->and($segment->panjang_kabel)->toBeGreaterThan(1000)
+        ->and($segment->target_month)->toBe('Januari 2027');
+
+    // Admin updates segment
+    $this->actingAs($admin)->put("/infrastruktur-fo/{$segment->id}", [
+        'no' => 2,
+        'segmen_id' => 'FO-PRY-001',
+        'nama_segmen' => 'Backbone Praya - Bandara',
+        'area_kota' => 'Lombok Tengah',
+        'klasifikasi' => 'Backbone',
+        'letak_kabel' => 'Udara',
+        'jumlah_core' => 96,
+        'panjang_kabel' => 5400,
+        'target_month' => 'Februari 2027',
+        'coordinates' => [
+            [-8.7050, 116.2700],
+            [-8.7550, 116.2750],
+        ],
+    ])->assertRedirect();
+
+    expect($segment->fresh()->klasifikasi)->toBe('Backbone')
+        ->and($segment->fresh()->jumlah_core)->toBe(96)
+        ->and($segment->fresh()->panjang_kabel)->toBe(5400.0);
+
+    // Admin deletes segment
+    $this->actingAs($admin)->delete("/infrastruktur-fo/{$segment->id}")->assertRedirect();
+    expect(FiberOpticSegment::find($segment->id))->toBeNull();
+});
+
+test('can export fiber optic segments to KMZ and re-import KMZ cleanly', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+
+    $seg = FiberOpticSegment::create([
+        'no' => 10,
+        'segmen_id' => 'FO-EXP-010',
+        'nama_segmen' => 'Backbone Senggigi',
+        'area_kota' => 'Lombok Barat',
+        'klasifikasi' => 'Backbone',
+        'letak_kabel' => 'Udara',
+        'jumlah_core' => 48,
+        'panjang_kabel' => 3200.5,
+        'target_month' => 'Maret 2027',
+        'coordinates' => [
+            [-8.4900, 116.0400],
+            [-8.5100, 116.0550],
+        ],
+    ]);
+
+    // 1. Export KMZ via endpoint
+    $response = $this->actingAs($admin)->get('/infrastruktur-fo/export-kmz');
+    $response->assertOk();
+    $response->assertHeader('content-type', 'application/vnd.google-earth.kmz');
+
+    $file = $response->getFile();
+    $zip = new ZipArchive;
+    expect($zip->open($file->getPathname()))->toBeTrue();
+    $kml = $zip->getFromName('doc.kml');
+    $zip->close();
+
+    expect($kml)->toBeString()
+        ->and($kml)->toContain('FO-EXP-010')
+        ->and($kml)->toContain('Backbone Senggigi')
+        ->and($kml)->toContain('Lombok Barat')
+        ->and($kml)->toContain('48')
+        ->and($kml)->toContain('Maret 2027')
+        ->and($kml)->toContain('116.04,-8.49,0');
+
+    // 2. Delete existing data, then import the exported KMZ back
+    $seg->delete();
+    expect(FiberOpticSegment::count())->toBe(0);
+
+    $kmzPath = app(KmzService::class)->exportToKmz(collect([
+        new FiberOpticSegment([
+            'no' => 10,
+            'segmen_id' => 'FO-EXP-010',
+            'nama_segmen' => 'Backbone Senggigi',
+            'area_kota' => 'Lombok Barat',
+            'klasifikasi' => 'Backbone',
+            'letak_kabel' => 'Udara',
+            'jumlah_core' => 48,
+            'panjang_kabel' => 3200.5,
+            'target_month' => 'Maret 2027',
+            'coordinates' => [
+                [-8.4900, 116.0400],
+                [-8.5100, 116.0550],
+            ],
+        ]),
+    ]));
+
+    $uploaded = new UploadedFile($kmzPath, 'test-infra.kmz', 'application/vnd.google-earth.kmz', null, true);
+
+    $importRes = $this->actingAs($admin)->post('/infrastruktur-fo/import-kmz', [
+        'file' => $uploaded,
+    ]);
+    $importRes->assertRedirect();
+    $importRes->assertSessionHas('toast.type', 'success');
+
+    $imported = FiberOpticSegment::where('segmen_id', 'FO-EXP-010')->first();
+    expect($imported)->not->toBeNull()
+        ->and($imported->no)->toBe(10)
+        ->and($imported->nama_segmen)->toBe('Backbone Senggigi')
+        ->and($imported->area_kota)->toBe('Lombok Barat')
+        ->and($imported->klasifikasi)->toBe('Backbone')
+        ->and($imported->letak_kabel)->toBe('Udara')
+        ->and($imported->jumlah_core)->toBe(48)
+        ->and($imported->panjang_kabel)->toBe(3200.5)
+        ->and($imported->target_month)->toBe('Maret 2027')
+        ->and($imported->coordinates)->toHaveCount(2);
+
+    @unlink($kmzPath);
+});

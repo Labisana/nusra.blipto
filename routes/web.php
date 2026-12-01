@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\FiberOpticController;
 use App\Http\Controllers\Inventory\BtsBscController;
 use App\Http\Controllers\Inventory\CustomerController;
 use App\Http\Controllers\Inventory\CustomerDeviceController;
@@ -111,6 +112,14 @@ Route::middleware(['auth'])->group(function () {
         ->only(['index', 'store', 'update', 'destroy'])
         ->parameters(['bts-bsc' => 'bts_bsc'])
         ->names('bts');
+
+    // Infrastruktur Fiber Optik & Peta (KMZ Import / Export)
+    Route::get('infrastruktur-fo', [FiberOpticController::class, 'index'])->name('fiber-optic.index');
+    Route::post('infrastruktur-fo', [FiberOpticController::class, 'store'])->name('fiber-optic.store');
+    Route::put('infrastruktur-fo/{fiberOptic}', [FiberOpticController::class, 'update'])->name('fiber-optic.update');
+    Route::delete('infrastruktur-fo/{fiberOptic}', [FiberOpticController::class, 'destroy'])->name('fiber-optic.destroy');
+    Route::get('infrastruktur-fo/export-kmz', [FiberOpticController::class, 'exportKmz'])->name('fiber-optic.export-kmz');
+    Route::post('infrastruktur-fo/import-kmz', [FiberOpticController::class, 'importKmz'])->name('fiber-optic.import-kmz');
 
     // Notifikasi Aktivitas Sistem
     Route::get('notifikasi', [NotificationController::class, 'index'])->name('notifications.index');

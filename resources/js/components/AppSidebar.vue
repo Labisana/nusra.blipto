@@ -8,6 +8,7 @@ import {
     ClipboardList,
     FileBarChart2,
     LayoutGrid,
+    Map,
     RadioTower,
     ScrollText,
     ShieldCheck,
@@ -160,6 +161,12 @@ const mainNavItems = computed<NavItem[]>(() => {
         title: 'Data BTS/BSC',
         href: '/bts-bsc',
         icon: RadioTower,
+    });
+
+    items.push({
+        title: 'Infrastruktur FO',
+        href: '/infrastruktur-fo',
+        icon: Map,
     });
 
     if (canManageUsers.value) {
