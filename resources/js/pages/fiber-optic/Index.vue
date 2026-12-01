@@ -616,7 +616,7 @@ function submitImport() {
                 </div>
             </div>
 
-            <div class="relative">
+            <div class="relative z-0">
                 <div ref="mapContainer" class="h-[420px] w-full z-0"></div>
                 <!-- Legend -->
                 <div class="pointer-events-none absolute bottom-3 left-3 z-[400] flex flex-wrap gap-2 rounded-xl border border-border/80 bg-card/90 px-3 py-2 text-[10px] font-semibold shadow-md backdrop-blur-xs">
@@ -759,7 +759,7 @@ function submitImport() {
 
     <!-- Modal Tambah / Edit Segmen + Gambar Rute Peta -->
     <Teleport to="body">
-        <div v-if="showFormModal" class="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
+        <div v-if="showFormModal" class="fixed inset-0 z-[9999] flex items-end justify-center sm:items-center">
             <div class="absolute inset-0 bg-black/60 backdrop-blur-xs" @click="closeFormModal"></div>
             <div class="relative z-10 flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-2xl border bg-card shadow-2xl sm:max-w-4xl sm:rounded-2xl">
                 <div class="flex items-center justify-between border-b px-4 py-3">
@@ -905,7 +905,7 @@ function submitImport() {
                                 </button>
                             </div>
                         </div>
-                        <div ref="drawMapContainer" class="h-[260px] w-full rounded-xl border border-border overflow-hidden"></div>
+                        <div ref="drawMapContainer" class="relative z-0 h-[260px] w-full rounded-xl border border-border overflow-hidden"></div>
                     </div>
 
                     <div class="flex items-center justify-end gap-2 border-t border-border/70 pt-3">
@@ -931,7 +931,7 @@ function submitImport() {
 
     <!-- Modal Impor KMZ / KML -->
     <Teleport to="body">
-        <div v-if="showImportModal" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div v-if="showImportModal" class="fixed inset-0 z-[9999] flex items-center justify-center p-4">
             <div class="absolute inset-0 bg-black/60 backdrop-blur-xs" @click="showImportModal = false"></div>
             <div class="relative z-10 w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl">
                 <div class="flex items-center justify-between border-b pb-3">
