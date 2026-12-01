@@ -30,6 +30,15 @@ defineOptions({
 
 type CoordPoint = [number, number];
 
+type MapNodeType = 'Tiang' | 'Slack' | 'ODC' | 'JB' | 'ODP';
+
+type MapNode = {
+    type: MapNodeType;
+    name: string;
+    lat: number;
+    lng: number;
+};
+
 type FiberOpticSegmentRow = {
     id: number;
     no: number | null;
@@ -41,7 +50,13 @@ type FiberOpticSegmentRow = {
     jumlah_core: number;
     panjang_kabel: number;
     target_month: string | null;
+    jumlah_tiang: number;
+    jumlah_slack: number;
+    odc: string | null;
+    jb: string | null;
+    odp: string | null;
     coordinates: CoordPoint[] | null;
+    map_nodes: MapNode[] | null;
     color: string | null;
     keterangan: string | null;
 };
@@ -53,6 +68,8 @@ type Stats = {
     udara_count: number;
     darat_count: number;
     total_length_meters: number;
+    total_tiang: number;
+    total_slack: number;
 };
 
 const props = defineProps<{
@@ -71,7 +88,27 @@ const search = ref(props.filters?.q ?? '');
 const filterKlasifikasi = ref(props.filters?.klasifikasi ?? '');
 const filterLetakKabel = ref(props.filters?.letak_kabel ?? '');
 const mapStyle = ref<'osm' | 'satellite'>('osm');
+const showInfraNodes = ref(true);
 const selectedSegmentId = ref<number | null>(null);
+
+const NODE_STYLE: Record<MapNodeType, { short: string; bg: string; border: string }> = {
+    Tiang: { short: 'T', bg: '#475569', border: '#1e293b' },
+    Slack: { short: 'S', bg: '#7c3aed', border: '#5b21b6' },
+    ODC: { short: 'ODC', bg: '#059669', border: '#065f46' },
+    JB: { short: 'JB', bg: '#d97706', border: '#92400e' },
+    ODP: { short: 'ODP', bg: '#0284c7', border: '#075985' },
+};
+
+function createNodeDivIcon(type: MapNodeType): L.DivIcon {
+    const st = NODE_STYLE[type] ?? NODE_STYLE.Tiang;
+    const isWide = st.short.length > 1;
+    return L.divIcon({
+        className: 'fo-node-marker',
+        html: `<div style="display:inline-flex;align-items:center;justify-content:center;height:22px;min-width:${isWide ? '30px' : '22px'};padding:0 5px;border-radius:999px;background:${st.bg};border:2px solid #ffffff;box-shadow:0 2px 5px rgba(0,0,0,0.35);color:#ffffff;font-size:10px;font-weight:800;font-family:sans-serif;line-height:1;">${st.short}</div>`,
+        iconSize: [isWide ? 32 : 22, 22],
+        iconAnchor: [isWide ? 16 : 11, 11],
+    });
+}
 
 const filteredSegments = computed(() => {
     const term = search.value.trim().toLowerCase();
@@ -126,6 +163,7 @@ let mainMap: L.Map | null = null;
 let osmLayer: L.TileLayer | null = null;
 let satLayer: L.TileLayer | null = null;
 let segmentsLayerGroup: L.LayerGroup | null = null;
+let nodesLayerGroup: L.LayerGroup | null = null;
 const polylineMap = new Map<number, L.Polyline | L.CircleMarker>();
 
 function initMainMap() {
@@ -157,6 +195,7 @@ function initMainMap() {
     }
 
     segmentsLayerGroup = L.layerGroup().addTo(mainMap);
+    nodesLayerGroup = L.layerGroup().addTo(mainMap);
     renderSegmentsOnMap(true);
 }
 
@@ -187,6 +226,9 @@ function buildPopupHtml(seg: FiberOpticSegmentRow): string {
                 <tr><td style="color:#666;padding:2px 0;">Jumlah Core</td><td style="text-align:right;font-weight:600;">${seg.jumlah_core} Core</td></tr>
                 <tr><td style="color:#666;padding:2px 0;">Panjang Kabel</td><td style="text-align:right;font-weight:600;">${formatLength(seg.panjang_kabel)}</td></tr>
                 <tr><td style="color:#666;padding:2px 0;">Target Month (Visit)</td><td style="text-align:right;font-weight:600;">${seg.target_month ?? '-'}</td></tr>
+                <tr><td style="color:#666;padding:2px 0;">Jumlah Tiang</td><td style="text-align:right;font-weight:600;">${seg.jumlah_tiang ?? 0}</td></tr>
+                <tr><td style="color:#666;padding:2px 0;">Jumlah Slack</td><td style="text-align:right;font-weight:600;">${seg.jumlah_slack ?? 0}</td></tr>
+                <tr><td style="color:#666;padding:2px 0;">ODC / JB / ODP</td><td style="text-align:right;font-weight:600;">${seg.odc ?? '-'} / ${seg.jb ?? '-'} / ${seg.odp ?? '-'}</td></tr>
             </table>
         </div>
     `;
@@ -196,47 +238,73 @@ function renderSegmentsOnMap(fitBounds = false) {
     if (!mainMap || !segmentsLayerGroup) return;
 
     segmentsLayerGroup.clearLayers();
+    nodesLayerGroup?.clearLayers();
     polylineMap.clear();
 
     const bounds = L.latLngBounds([]);
 
     for (const seg of filteredSegments.value) {
         const coords = seg.coordinates ?? [];
-        if (coords.length === 0) continue;
+        const nodes = seg.map_nodes ?? [];
 
-        const color = segmentColor(seg);
-        const isSelected = selectedSegmentId.value === seg.id;
-        const isDarat = seg.letak_kabel === 'Darat';
+        if (coords.length > 0) {
+            const color = segmentColor(seg);
+            const isSelected = selectedSegmentId.value === seg.id;
+            const isDarat = seg.letak_kabel === 'Darat';
 
-        if (coords.length >= 2) {
-            const line = L.polyline(coords, {
-                color,
-                weight: isSelected ? 6 : seg.klasifikasi === 'Backbone' ? 4 : 3,
-                opacity: isSelected ? 1 : 0.88,
-                dashArray: isDarat ? '8, 6' : undefined,
-            });
-            line.bindPopup(buildPopupHtml(seg));
-            line.on('click', () => {
-                selectedSegmentId.value = seg.id;
-            });
-            line.addTo(segmentsLayerGroup);
-            polylineMap.set(seg.id, line);
+            if (coords.length >= 2) {
+                const line = L.polyline(coords, {
+                    color,
+                    weight: isSelected ? 6 : seg.klasifikasi === 'Backbone' ? 4 : 3,
+                    opacity: isSelected ? 1 : 0.88,
+                    dashArray: isDarat ? '8, 6' : undefined,
+                });
+                line.bindPopup(buildPopupHtml(seg));
+                line.on('click', () => {
+                    selectedSegmentId.value = seg.id;
+                });
+                line.addTo(segmentsLayerGroup);
+                polylineMap.set(seg.id, line);
 
-            coords.forEach((pt) => bounds.extend(pt));
-        } else {
-            const marker = L.circleMarker(coords[0], {
-                radius: isSelected ? 9 : 6,
-                color,
-                fillColor: color,
-                fillOpacity: 0.9,
-            });
-            marker.bindPopup(buildPopupHtml(seg));
-            marker.on('click', () => {
-                selectedSegmentId.value = seg.id;
-            });
-            marker.addTo(segmentsLayerGroup);
-            polylineMap.set(seg.id, marker);
-            bounds.extend(coords[0]);
+                coords.forEach((pt) => bounds.extend(pt));
+            } else {
+                const marker = L.circleMarker(coords[0], {
+                    radius: isSelected ? 9 : 6,
+                    color,
+                    fillColor: color,
+                    fillOpacity: 0.9,
+                });
+                marker.bindPopup(buildPopupHtml(seg));
+                marker.on('click', () => {
+                    selectedSegmentId.value = seg.id;
+                });
+                marker.addTo(segmentsLayerGroup);
+                polylineMap.set(seg.id, marker);
+                bounds.extend(coords[0]);
+            }
+        }
+
+        // Render titik peletakan Tiang, Slack, ODC, JB, ODP
+        if (showInfraNodes.value && nodesLayerGroup) {
+            for (const node of nodes) {
+                const marker = L.marker([node.lat, node.lng], {
+                    icon: createNodeDivIcon(node.type),
+                });
+                const st = NODE_STYLE[node.type] ?? NODE_STYLE.Tiang;
+                marker.bindPopup(`
+                    <div style="min-width:170px;font-family:sans-serif;font-size:12px;line-height:1.45;">
+                        <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                            <span style="background:${st.bg};color:#fff;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;">${node.type}</span>
+                            <strong>${node.name || node.type}</strong>
+                        </div>
+                        <div style="font-size:11px;color:#555;">Segmen: <strong>${seg.segmen_id}</strong></div>
+                        <div style="font-size:11px;color:#555;">${seg.nama_segmen}</div>
+                        <div style="font-size:10px;color:#888;margin-top:4px;font-family:monospace;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
+                    </div>
+                `);
+                marker.addTo(nodesLayerGroup);
+                bounds.extend([node.lat, node.lng]);
+            }
         }
     }
 
@@ -262,7 +330,7 @@ function focusSegmentOnMap(seg: FiberOpticSegmentRow) {
     }
 }
 
-watch(filteredSegments, () => {
+watch([filteredSegments, showInfraNodes], () => {
     renderSegmentsOnMap(false);
 });
 
@@ -297,9 +365,18 @@ const form = useForm({
     jumlah_core: 24,
     panjang_kabel: 0,
     target_month: '',
+    jumlah_tiang: 0,
+    jumlah_slack: 0,
+    odc: '',
+    jb: '',
+    odp: '',
     coordinates: [] as CoordPoint[],
+    map_nodes: [] as MapNode[],
     keterangan: '',
 });
+
+const drawMode = ref<'route' | MapNodeType>('route');
+const nodeLabelInput = ref('');
 
 const drawMapContainer = ref<HTMLElement | null>(null);
 let drawMap: L.Map | null = null;
@@ -352,6 +429,14 @@ function syncDrawMap() {
             }).addTo(drawMarkersGroup!);
         });
     }
+
+    for (const node of form.map_nodes) {
+        const m = L.marker([node.lat, node.lng], {
+            icon: createNodeDivIcon(node.type),
+        });
+        m.bindTooltip(`${node.type}: ${node.name || node.type}`);
+        m.addTo(drawMarkersGroup);
+    }
 }
 
 async function initDrawMap() {
@@ -364,11 +449,15 @@ async function initDrawMap() {
     }
 
     const initialCenter: CoordPoint =
-        form.coordinates.length > 0 ? form.coordinates[0] : [-8.5833, 116.1167];
+        form.coordinates.length > 0
+            ? form.coordinates[0]
+            : form.map_nodes.length > 0
+              ? [form.map_nodes[0].lat, form.map_nodes[0].lng]
+              : [-8.5833, 116.1167];
 
     drawMap = L.map(drawMapContainer.value, {
         center: initialCenter,
-        zoom: form.coordinates.length > 0 ? 14 : 12,
+        zoom: form.coordinates.length > 0 || form.map_nodes.length > 0 ? 14 : 12,
     });
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -379,12 +468,32 @@ async function initDrawMap() {
     drawMarkersGroup = L.layerGroup().addTo(drawMap);
 
     drawMap.on('click', (e: L.LeafletMouseEvent) => {
-        const pt: CoordPoint = [
-            Math.round(e.latlng.lat * 1000000) / 1000000,
-            Math.round(e.latlng.lng * 1000000) / 1000000,
-        ];
-        form.coordinates.push(pt);
-        form.panjang_kabel = calculateHaversineMeters(form.coordinates);
+        const lat = Math.round(e.latlng.lat * 1000000) / 1000000;
+        const lng = Math.round(e.latlng.lng * 1000000) / 1000000;
+
+        if (drawMode.value === 'route') {
+            form.coordinates.push([lat, lng]);
+            form.panjang_kabel = calculateHaversineMeters(form.coordinates);
+        } else {
+            const type = drawMode.value;
+            const sameTypeCount = form.map_nodes.filter((n) => n.type === type).length + 1;
+            const label = nodeLabelInput.value.trim() || `${type}-${String(sameTypeCount).padStart(2, '0')}`;
+            form.map_nodes.push({ type, name: label, lat, lng });
+
+            if (type === 'Tiang') {
+                form.jumlah_tiang = Math.max(form.jumlah_tiang, sameTypeCount);
+            } else if (type === 'Slack') {
+                form.jumlah_slack = Math.max(form.jumlah_slack, sameTypeCount);
+            } else if (type === 'ODC' && !form.odc.trim()) {
+                form.odc = label;
+            } else if (type === 'JB' && !form.jb.trim()) {
+                form.jb = label;
+            } else if (type === 'ODP' && !form.odp.trim()) {
+                form.odp = label;
+            }
+            nodeLabelInput.value = '';
+        }
+
         syncDrawMap();
     });
 
@@ -392,6 +501,11 @@ async function initDrawMap() {
     if (form.coordinates.length >= 2 && drawPolyline) {
         drawMap.fitBounds(drawPolyline.getBounds(), { padding: [24, 24], maxZoom: 15 });
     }
+}
+
+function removeNodeAt(index: number) {
+    form.map_nodes.splice(index, 1);
+    syncDrawMap();
 }
 
 function undoLastPoint() {
@@ -421,7 +535,15 @@ function openCreateModal() {
     form.letak_kabel = 'Udara';
     form.jumlah_core = 24;
     form.panjang_kabel = 0;
+    form.jumlah_tiang = 0;
+    form.jumlah_slack = 0;
+    form.odc = '';
+    form.jb = '';
+    form.odp = '';
     form.coordinates = [];
+    form.map_nodes = [];
+    drawMode.value = 'route';
+    nodeLabelInput.value = '';
     showFormModal.value = true;
     initDrawMap();
 }
@@ -439,8 +561,16 @@ function openEditModal(seg: FiberOpticSegmentRow) {
     form.jumlah_core = seg.jumlah_core;
     form.panjang_kabel = seg.panjang_kabel;
     form.target_month = seg.target_month ?? '';
+    form.jumlah_tiang = seg.jumlah_tiang ?? 0;
+    form.jumlah_slack = seg.jumlah_slack ?? 0;
+    form.odc = seg.odc ?? '';
+    form.jb = seg.jb ?? '';
+    form.odp = seg.odp ?? '';
     form.coordinates = seg.coordinates ? seg.coordinates.map((pt) => [...pt] as CoordPoint) : [];
+    form.map_nodes = seg.map_nodes ? seg.map_nodes.map((n) => ({ ...n })) : [];
     form.keterangan = seg.keterangan ?? '';
+    drawMode.value = 'route';
+    nodeLabelInput.value = '';
     showFormModal.value = true;
     initDrawMap();
 }
@@ -587,7 +717,15 @@ function submitImport() {
                     <span class="text-xs font-bold text-foreground">Peta Jalur Infrastruktur Fiber Optik</span>
                     <span class="text-[11px] text-muted-foreground">({{ filteredSegments.length }} segmen ditampilkan)</span>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all"
+                        :class="showInfraNodes ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-border bg-background text-muted-foreground'"
+                        @click="showInfraNodes = !showInfraNodes"
+                    >
+                        <MapPin class="size-3" /> Titik Infra ({{ showInfraNodes ? 'Tampil' : 'Sembunyi' }})
+                    </button>
                     <div class="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px] font-semibold">
                         <button
                             type="button"
@@ -631,6 +769,21 @@ function submitImport() {
                     </span>
                     <span class="inline-flex items-center gap-1.5">
                         <span class="inline-block h-1 w-4 border-b-2 border-dashed border-[#0ea5e9]"></span> Distribusi (Darat)
+                    </span>
+                    <span class="inline-flex items-center gap-1 text-slate-600 dark:text-slate-300">
+                        <span class="inline-flex size-4 items-center justify-center rounded-full bg-[#475569] text-[8px] font-bold text-white">T</span> Tiang
+                    </span>
+                    <span class="inline-flex items-center gap-1 text-violet-600 dark:text-violet-300">
+                        <span class="inline-flex size-4 items-center justify-center rounded-full bg-[#7c3aed] text-[8px] font-bold text-white">S</span> Slack
+                    </span>
+                    <span class="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                        <span class="inline-flex h-4 px-1 items-center justify-center rounded-full bg-[#059669] text-[8px] font-bold text-white">ODC</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
+                        <span class="inline-flex h-4 px-1 items-center justify-center rounded-full bg-[#d97706] text-[8px] font-bold text-white">JB</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
+                        <span class="inline-flex h-4 px-1 items-center justify-center rounded-full bg-[#0284c7] text-[8px] font-bold text-white">ODP</span>
                     </span>
                 </div>
             </div>
@@ -680,6 +833,11 @@ function submitImport() {
                             <th class="px-3 py-3 text-right">Jumlah Core</th>
                             <th class="px-3 py-3 text-right">Panjang Kabel</th>
                             <th class="px-3 py-3">Target Month (Visit)</th>
+                            <th class="px-3 py-3 text-right">Tiang</th>
+                            <th class="px-3 py-3 text-right">Slack</th>
+                            <th class="px-3 py-3">ODC</th>
+                            <th class="px-3 py-3">JB</th>
+                            <th class="px-3 py-3">ODP</th>
                             <th class="px-3 py-3 text-right">Aksi</th>
                         </tr>
                     </thead>
@@ -717,6 +875,11 @@ function submitImport() {
                             <td class="px-3 py-2.5 text-right font-mono font-semibold">{{ seg.jumlah_core }} Core</td>
                             <td class="px-3 py-2.5 text-right font-mono">{{ formatLength(seg.panjang_kabel) }}</td>
                             <td class="px-3 py-2.5">{{ seg.target_month ?? '-' }}</td>
+                            <td class="px-3 py-2.5 text-right font-mono">{{ seg.jumlah_tiang ?? 0 }}</td>
+                            <td class="px-3 py-2.5 text-right font-mono">{{ seg.jumlah_slack ?? 0 }}</td>
+                            <td class="px-3 py-2.5 font-mono text-[11px]">{{ seg.odc || '-' }}</td>
+                            <td class="px-3 py-2.5 font-mono text-[11px]">{{ seg.jb || '-' }}</td>
+                            <td class="px-3 py-2.5 font-mono text-[11px]">{{ seg.odp || '-' }}</td>
                             <td class="px-3 py-2.5 text-right whitespace-nowrap">
                                 <button
                                     type="button"
@@ -747,7 +910,7 @@ function submitImport() {
                             </td>
                         </tr>
                         <tr v-if="filteredSegments.length === 0">
-                            <td colspan="10" class="px-4 py-8 text-center text-xs text-muted-foreground">
+                            <td colspan="15" class="px-4 py-8 text-center text-xs text-muted-foreground">
                                 Belum ada data infrastruktur fiber optik. Klik <strong>Tambah Segmen</strong> atau <strong>Impor KMZ</strong> untuk memulai.
                             </td>
                         </tr>
@@ -868,7 +1031,52 @@ function submitImport() {
                             />
                             <p class="mt-0.5 text-[10px] text-muted-foreground">Otomatis dihitung saat titik jalur diklik di peta.</p>
                         </div>
-                        <div class="sm:col-span-2">
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">Jumlah Tiang</label>
+                            <input
+                                v-model.number="form.jumlah_tiang"
+                                type="number"
+                                min="0"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">Jumlah Slack</label>
+                            <input
+                                v-model.number="form.jumlah_slack"
+                                type="number"
+                                min="0"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">ODC</label>
+                            <input
+                                v-model="form.odc"
+                                type="text"
+                                placeholder="Contoh: ODC-MTR-01 / 2 Unit"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">JB (Joint Box)</label>
+                            <input
+                                v-model="form.jb"
+                                type="text"
+                                placeholder="Contoh: JB-01, JB-02"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">ODP</label>
+                            <input
+                                v-model="form.odp"
+                                type="text"
+                                placeholder="Contoh: ODP-MTR-01"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                        <div>
                             <label class="text-xs font-semibold text-foreground">Keterangan</label>
                             <input
                                 v-model="form.keterangan"
@@ -879,12 +1087,12 @@ function submitImport() {
                         </div>
                     </div>
 
-                    <!-- Mini Map Route Plotter -->
-                    <div class="rounded-xl border border-border/80 bg-muted/20 p-3">
-                        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <!-- Mini Map Route & Infra Node Plotter -->
+                    <div class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <p class="text-xs font-bold text-foreground">Gambar Jalur di Peta ({{ form.coordinates.length }} Titik)</p>
-                                <p class="text-[11px] text-muted-foreground">Klik pada peta di bawah untuk menandai jalur kabel fiber optik.</p>
+                                <p class="text-xs font-bold text-foreground">Peta Jalur ({{ form.coordinates.length }} Titik) &amp; Peletakan Infrastruktur ({{ form.map_nodes.length }} Titik)</p>
+                                <p class="text-[11px] text-muted-foreground">Pilih mode klik di bawah, lalu klik pada peta untuk menandai jalur kabel atau meletakkan Tiang, Slack, ODC, JB, dan ODP.</p>
                             </div>
                             <div class="flex items-center gap-1.5">
                                 <button
@@ -893,7 +1101,7 @@ function submitImport() {
                                     :disabled="form.coordinates.length === 0"
                                     @click="undoLastPoint"
                                 >
-                                    <RotateCcw class="size-3" /> Undo Titik
+                                    <RotateCcw class="size-3" /> Undo Jalur
                                 </button>
                                 <button
                                     type="button"
@@ -905,7 +1113,60 @@ function submitImport() {
                                 </button>
                             </div>
                         </div>
+
+                        <!-- Mode Klik Peta Selector -->
+                        <div class="flex flex-wrap items-center gap-1.5 rounded-xl border border-border/70 bg-background/80 p-2">
+                            <span class="text-[11px] font-bold text-muted-foreground mr-1">Mode Klik:</span>
+                            <button
+                                type="button"
+                                class="rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all"
+                                :class="drawMode === 'route' ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-muted/60 text-foreground hover:bg-muted'"
+                                @click="drawMode = 'route'"
+                            >
+                                Jalur Kabel
+                            </button>
+                            <button
+                                v-for="mType in (['Tiang', 'Slack', 'ODC', 'JB', 'ODP'] as MapNodeType[])"
+                                :key="mType"
+                                type="button"
+                                class="rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all"
+                                :class="drawMode === mType ? 'bg-sky-600 text-white shadow-2xs' : 'bg-muted/60 text-foreground hover:bg-muted'"
+                                @click="drawMode = mType"
+                            >
+                                + {{ mType }}
+                            </button>
+                            <input
+                                v-if="drawMode !== 'route'"
+                                v-model="nodeLabelInput"
+                                type="text"
+                                :placeholder="`Label ${drawMode} (opsional)...`"
+                                class="ml-auto h-7 w-44 rounded-lg border border-border bg-background px-2 text-[11px] focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+
                         <div ref="drawMapContainer" class="relative z-0 h-[260px] w-full rounded-xl border border-border overflow-hidden"></div>
+
+                        <!-- Daftar Titik Peletakan (Tiang, Slack, ODC, JB, ODP) -->
+                        <div v-if="form.map_nodes.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+                            <span
+                                v-for="(node, nIdx) in form.map_nodes"
+                                :key="nIdx"
+                                class="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium"
+                            >
+                                <span
+                                    class="inline-block size-2 rounded-full"
+                                    :style="{ backgroundColor: NODE_STYLE[node.type]?.bg ?? '#475569' }"
+                                ></span>
+                                <strong>{{ node.type }}</strong>: {{ node.name }}
+                                <button
+                                    type="button"
+                                    class="ml-0.5 text-muted-foreground hover:text-destructive"
+                                    @click="removeNodeAt(nIdx)"
+                                >
+                                    <X class="size-3" />
+                                </button>
+                            </span>
+                        </div>
                     </div>
 
                     <div class="flex items-center justify-end gap-2 border-t border-border/70 pt-3">

@@ -116,9 +116,18 @@ test('can export fiber optic segments to KMZ and re-import KMZ cleanly', functio
         'jumlah_core' => 48,
         'panjang_kabel' => 3200.5,
         'target_month' => 'Maret 2027',
+        'jumlah_tiang' => 15,
+        'jumlah_slack' => 3,
+        'odc' => 'ODC-SBG-01',
+        'jb' => 'JB-01, JB-02',
+        'odp' => 'ODP-SBG-05',
         'coordinates' => [
             [-8.4900, 116.0400],
             [-8.5100, 116.0550],
+        ],
+        'map_nodes' => [
+            ['type' => 'ODC', 'name' => 'ODC-SBG-01', 'lat' => -8.4910, 'lng' => 116.0410],
+            ['type' => 'ODP', 'name' => 'ODP-SBG-05', 'lat' => -8.5080, 'lng' => 116.0540],
         ],
     ]);
 
@@ -139,6 +148,8 @@ test('can export fiber optic segments to KMZ and re-import KMZ cleanly', functio
         ->and($kml)->toContain('Lombok Barat')
         ->and($kml)->toContain('48')
         ->and($kml)->toContain('Maret 2027')
+        ->and($kml)->toContain('ODC-SBG-01')
+        ->and($kml)->toContain('ODP-SBG-05')
         ->and($kml)->toContain('116.04,-8.49,0');
 
     // 2. Delete existing data, then import the exported KMZ back
@@ -156,9 +167,18 @@ test('can export fiber optic segments to KMZ and re-import KMZ cleanly', functio
             'jumlah_core' => 48,
             'panjang_kabel' => 3200.5,
             'target_month' => 'Maret 2027',
+            'jumlah_tiang' => 15,
+            'jumlah_slack' => 3,
+            'odc' => 'ODC-SBG-01',
+            'jb' => 'JB-01, JB-02',
+            'odp' => 'ODP-SBG-05',
             'coordinates' => [
                 [-8.4900, 116.0400],
                 [-8.5100, 116.0550],
+            ],
+            'map_nodes' => [
+                ['type' => 'ODC', 'name' => 'ODC-SBG-01', 'lat' => -8.4910, 'lng' => 116.0410],
+                ['type' => 'ODP', 'name' => 'ODP-SBG-05', 'lat' => -8.5080, 'lng' => 116.0540],
             ],
         ]),
     ]));
@@ -181,7 +201,13 @@ test('can export fiber optic segments to KMZ and re-import KMZ cleanly', functio
         ->and($imported->jumlah_core)->toBe(48)
         ->and($imported->panjang_kabel)->toBe(3200.5)
         ->and($imported->target_month)->toBe('Maret 2027')
-        ->and($imported->coordinates)->toHaveCount(2);
+        ->and($imported->jumlah_tiang)->toBe(15)
+        ->and($imported->jumlah_slack)->toBe(3)
+        ->and($imported->odc)->toBe('ODC-SBG-01')
+        ->and($imported->jb)->toBe('JB-01, JB-02')
+        ->and($imported->odp)->toBe('ODP-SBG-05')
+        ->and($imported->coordinates)->toHaveCount(2)
+        ->and($imported->map_nodes)->toHaveCount(2);
 
     @unlink($kmzPath);
 });

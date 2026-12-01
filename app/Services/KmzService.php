@@ -92,6 +92,11 @@ class KmzService
                     .'<tr><td><b>Jumlah Core</b></td><td>%d Core</td></tr>'
                     .'<tr><td><b>Panjang Kabel</b></td><td>%s m</td></tr>'
                     .'<tr><td><b>Target Month (Visit)</b></td><td>%s</td></tr>'
+                    .'<tr><td><b>Jumlah Tiang</b></td><td>%d</td></tr>'
+                    .'<tr><td><b>Jumlah Slack</b></td><td>%d</td></tr>'
+                    .'<tr><td><b>ODC</b></td><td>%s</td></tr>'
+                    .'<tr><td><b>JB</b></td><td>%s</td></tr>'
+                    .'<tr><td><b>ODP</b></td><td>%s</td></tr>'
                     .'</table>',
                     e((string) ($seg->no ?? '-')),
                     e($seg->segmen_id),
@@ -102,6 +107,11 @@ class KmzService
                     (int) $seg->jumlah_core,
                     number_format((float) $seg->panjang_kabel, 2, '.', ''),
                     e($seg->target_month ?? '-'),
+                    (int) $seg->jumlah_tiang,
+                    (int) $seg->jumlah_slack,
+                    e($seg->odc ?? '-'),
+                    e($seg->jb ?? '-'),
+                    e($seg->odp ?? '-'),
                 );
                 $placemark->addChild('description', htmlspecialchars($descHtml, ENT_XML1 | ENT_COMPAT, 'UTF-8'));
 
@@ -116,6 +126,11 @@ class KmzService
                     'jumlah_core' => (string) $seg->jumlah_core,
                     'panjang_kabel' => (string) $seg->panjang_kabel,
                     'target_month' => $seg->target_month ?? '',
+                    'jumlah_tiang' => (string) $seg->jumlah_tiang,
+                    'jumlah_slack' => (string) $seg->jumlah_slack,
+                    'odc' => $seg->odc ?? '',
+                    'jb' => $seg->jb ?? '',
+                    'odp' => $seg->odp ?? '',
                 ];
                 foreach ($fields as $key => $val) {
                     $dataNode = $extData->addChild('Data');
@@ -135,6 +150,30 @@ class KmzService
                 } elseif (count($coords) === 1) {
                     $point = $placemark->addChild('Point');
                     $point->addChild('coordinates', sprintf('%s,%s,0', (float) $coords[0][1], (float) $coords[0][0]));
+                }
+
+                // Export node peletakan infrastruktur (Tiang, Slack, ODC, JB, ODP)
+                foreach ($seg->map_nodes ?? [] as $nodeItem) {
+                    if (! isset($nodeItem['lat'], $nodeItem['lng'], $nodeItem['type'])) {
+                        continue;
+                    }
+                    $nodePm = $folder->addChild('Placemark');
+                    $nodeLabel = trim((string) ($nodeItem['name'] ?? $nodeItem['type']));
+                    $nodePm->addChild('name', htmlspecialchars("{$nodeItem['type']}: {$nodeLabel}", ENT_XML1 | ENT_COMPAT, 'UTF-8'));
+
+                    $nodeExt = $nodePm->addChild('ExtendedData');
+                    foreach ([
+                        'node_type' => (string) $nodeItem['type'],
+                        'node_name' => $nodeLabel,
+                        'segmen_id' => $seg->segmen_id,
+                    ] as $k => $v) {
+                        $dn = $nodeExt->addChild('Data');
+                        $dn->addAttribute('name', $k);
+                        $dn->addChild('value', htmlspecialchars($v, ENT_XML1 | ENT_COMPAT, 'UTF-8'));
+                    }
+
+                    $nodePt = $nodePm->addChild('Point');
+                    $nodePt->addChild('coordinates', sprintf('%s,%s,0', (float) $nodeItem['lng'], (float) $nodeItem['lat']));
                 }
             }
         }
@@ -208,6 +247,7 @@ class KmzService
 
         DB::transaction(function () use ($placemarks, &$created, &$updated, &$skipped): void {
             $nextNo = ((int) FiberOpticSegment::query()->max('no')) + 1;
+            $pendingNodesBySegmen = [];
 
             foreach ($placemarks as $entry) {
                 /** @var SimpleXMLElement $pm */
@@ -227,6 +267,21 @@ class KmzService
                 // Fallback parse dari description jika ExtendedData kosong
                 if (empty($ext) && $desc !== '') {
                     $ext = $this->parseDescriptionFallback($desc);
+                }
+
+                // Cek apakah placemark ini adalah titik peletakan infrastruktur (Tiang, Slack, ODC, JB, ODP)
+                $nodeType = trim((string) ($ext['node_type'] ?? ''));
+                if ($nodeType !== '' && in_array($nodeType, ['Tiang', 'Slack', 'ODC', 'JB', 'ODP'], true) && count($coords) >= 1) {
+                    $nodeSegmenId = trim((string) ($ext['segmen_id'] ?? ''));
+                    if ($nodeSegmenId !== '') {
+                        $pendingNodesBySegmen[$nodeSegmenId][] = [
+                            'type' => $nodeType,
+                            'name' => trim((string) ($ext['node_name'] ?? $rawName ?: $nodeType)),
+                            'lat' => (float) $coords[0][0],
+                            'lng' => (float) $coords[0][1],
+                        ];
+                        continue;
+                    }
                 }
 
                 $segmenId = trim((string) ($ext['segmen_id'] ?? $ext['segment_id'] ?? $ext['id_segmen'] ?? ''));
@@ -274,6 +329,12 @@ class KmzService
 
                 $targetMonth = trim((string) ($ext['target_month'] ?? $ext['target_visit'] ?? $ext['visit'] ?? $ext['target'] ?? '')) ?: null;
 
+                $tiangRaw = preg_replace('/[^0-9]/', '', (string) ($ext['jumlah_tiang'] ?? $ext['tiang'] ?? ''));
+                $slackRaw = preg_replace('/[^0-9]/', '', (string) ($ext['jumlah_slack'] ?? $ext['slack'] ?? ''));
+                $odcVal = trim((string) ($ext['odc'] ?? '')) ?: null;
+                $jbVal = trim((string) ($ext['jb'] ?? '')) ?: null;
+                $odpVal = trim((string) ($ext['odp'] ?? '')) ?: null;
+
                 $existing = FiberOpticSegment::query()->where('segmen_id', $segmenId)->first();
 
                 $payload = [
@@ -285,6 +346,11 @@ class KmzService
                     'jumlah_core' => $jumlahCore,
                     'panjang_kabel' => $panjangKabel,
                     'target_month' => $targetMonth,
+                    'jumlah_tiang' => $tiangRaw !== '' ? (int) $tiangRaw : ($existing?->jumlah_tiang ?? 0),
+                    'jumlah_slack' => $slackRaw !== '' ? (int) $slackRaw : ($existing?->jumlah_slack ?? 0),
+                    'odc' => $odcVal ?? $existing?->odc,
+                    'jb' => $jbVal ?? $existing?->jb,
+                    'odp' => $odpVal ?? $existing?->odp,
                     'coordinates' => $coords,
                 ];
 
@@ -297,6 +363,13 @@ class KmzService
                     ]));
                     $created++;
                     $nextNo++;
+                }
+            }
+
+            foreach ($pendingNodesBySegmen as $nodeSegId => $nodes) {
+                $seg = FiberOpticSegment::query()->where('segmen_id', $nodeSegId)->first();
+                if ($seg) {
+                    $seg->update(['map_nodes' => $nodes]);
                 }
             }
         });

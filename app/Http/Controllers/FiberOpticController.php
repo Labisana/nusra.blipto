@@ -38,6 +38,8 @@ class FiberOpticController extends Controller
             'udara_count' => $allSegments->where('letak_kabel', 'Udara')->count(),
             'darat_count' => $allSegments->where('letak_kabel', 'Darat')->count(),
             'total_length_meters' => round((float) $allSegments->sum('panjang_kabel'), 2),
+            'total_tiang' => (int) $allSegments->sum('jumlah_tiang'),
+            'total_slack' => (int) $allSegments->sum('jumlah_slack'),
         ];
 
         $btsPoints = BtsBsc::query()
@@ -236,10 +238,20 @@ class FiberOpticController extends Controller
             'jumlah_core' => ['required', 'integer', 'min:1', 'max:2048'],
             'panjang_kabel' => ['nullable', 'numeric', 'min:0'],
             'target_month' => ['nullable', 'string', 'max:100'],
+            'jumlah_tiang' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'jumlah_slack' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'odc' => ['nullable', 'string', 'max:255'],
+            'jb' => ['nullable', 'string', 'max:255'],
+            'odp' => ['nullable', 'string', 'max:255'],
             'coordinates' => ['nullable', 'array'],
             'coordinates.*' => ['array', 'size:2'],
             'coordinates.*.0' => ['numeric', 'between:-90,90'],
             'coordinates.*.1' => ['numeric', 'between:-180,180'],
+            'map_nodes' => ['nullable', 'array'],
+            'map_nodes.*.type' => ['required', 'string', Rule::in(['Tiang', 'Slack', 'ODC', 'JB', 'ODP'])],
+            'map_nodes.*.name' => ['nullable', 'string', 'max:100'],
+            'map_nodes.*.lat' => ['required', 'numeric', 'between:-90,90'],
+            'map_nodes.*.lng' => ['required', 'numeric', 'between:-180,180'],
             'color' => ['nullable', 'string', 'max:30'],
             'keterangan' => ['nullable', 'string', 'max:1000'],
         ]);

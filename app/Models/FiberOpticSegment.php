@@ -18,7 +18,13 @@ use Illuminate\Support\Carbon;
  * @property int $jumlah_core
  * @property float $panjang_kabel
  * @property string|null $target_month
+ * @property int $jumlah_tiang
+ * @property int $jumlah_slack
+ * @property string|null $odc
+ * @property string|null $jb
+ * @property string|null $odp
  * @property array<int, array{0: float, 1: float}>|null $coordinates
+ * @property array<int, array{type: string, name: string, lat: float, lng: float}>|null $map_nodes
  * @property string|null $color
  * @property string|null $keterangan
  * @property Carbon|null $created_at
@@ -38,7 +44,13 @@ class FiberOpticSegment extends Model
         'jumlah_core',
         'panjang_kabel',
         'target_month',
+        'jumlah_tiang',
+        'jumlah_slack',
+        'odc',
+        'jb',
+        'odp',
         'coordinates',
+        'map_nodes',
         'color',
         'keterangan',
     ];
@@ -49,7 +61,10 @@ class FiberOpticSegment extends Model
             'no' => 'integer',
             'jumlah_core' => 'integer',
             'panjang_kabel' => 'float',
+            'jumlah_tiang' => 'integer',
+            'jumlah_slack' => 'integer',
             'coordinates' => 'array',
+            'map_nodes' => 'array',
         ];
     }
 
