@@ -477,8 +477,20 @@ const form = useForm({
     keterangan: '',
 });
 
-const drawMode = ref<'route' | MapNodeType>('route');
+const drawMode = ref<'route' | 'move' | MapNodeType>('route');
 const nodeLabelInput = ref('');
+
+function createRouteVertexIcon(idx: number, total: number): L.DivIcon {
+    const isEnd = idx === 0 || idx === total - 1;
+    const size = isEnd ? 14 : 10;
+    const bg = idx === 0 ? '#10b981' : '#fb4f00';
+    return L.divIcon({
+        className: 'fo-route-vertex',
+        html: `<div style="width:${size}px;height:${size}px;border-radius:999px;background:${bg};border:2px solid #ffffff;box-shadow:0 1px 4px rgba(0,0,0,0.45);cursor:grab;"></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+    });
+}
 
 const drawMapContainer = ref<HTMLElement | null>(null);
 let drawMap: L.Map | null = null;
@@ -522,36 +534,82 @@ function syncDrawMap() {
         }).addTo(drawMap);
 
         pts.forEach((pt, idx) => {
-            L.circleMarker(pt, {
-                radius: idx === 0 || idx === pts.length - 1 ? 6 : 4,
-                color: '#fff',
-                weight: 2,
-                fillColor: idx === 0 ? '#10b981' : '#fb4f00',
-                fillOpacity: 1,
-            }).addTo(drawMarkersGroup!);
+            const vm = L.marker(pt, {
+                draggable: true,
+                icon: createRouteVertexIcon(idx, pts.length),
+            });
+            vm.bindTooltip(`Titik Kabel #${idx + 1} (Seret untuk pindah)`);
+
+            vm.on('drag', () => {
+                const ll = vm.getLatLng();
+                form.coordinates[idx] = [ll.lat, ll.lng];
+                drawPolyline?.setLatLngs(form.coordinates);
+            });
+
+            vm.on('dragend', () => {
+                const ll = vm.getLatLng();
+                form.coordinates[idx] = [
+                    Math.round(ll.lat * 1000000) / 1000000,
+                    Math.round(ll.lng * 1000000) / 1000000,
+                ];
+                form.panjang_kabel = calculateHaversineMeters(form.coordinates);
+                drawPolyline?.setLatLngs(form.coordinates);
+            });
+
+            const vPopup = document.createElement('div');
+            vPopup.style.cssText = 'font-family:sans-serif;font-size:12px;min-width:140px;';
+            vPopup.innerHTML = `<div style="font-weight:700;margin-bottom:6px;">Titik Kabel #${idx + 1}</div>`;
+            const vDelBtn = document.createElement('button');
+            vDelBtn.type = 'button';
+            vDelBtn.textContent = 'Hapus Titik Ini';
+            vDelBtn.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;width:100%;';
+            vDelBtn.onclick = () => {
+                form.coordinates.splice(idx, 1);
+                form.panjang_kabel = calculateHaversineMeters(form.coordinates);
+                syncDrawMap();
+            };
+            vPopup.appendChild(vDelBtn);
+            vm.bindPopup(vPopup);
+            vm.addTo(drawMarkersGroup!);
         });
     }
 
     form.map_nodes.forEach((node, nIdx) => {
         const m = L.marker([node.lat, node.lng], {
+            draggable: true,
             icon: createNodeDivIcon(node.type),
         });
-        m.bindTooltip(`${node.type}: ${node.name || node.type}`);
-        const popupEl = document.createElement('div');
-        popupEl.style.cssText = 'font-family:sans-serif;font-size:12px;min-width:150px;';
-        popupEl.innerHTML = `
-            <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(node.type)}: ${escapeHtml(node.name || node.type)}</div>
-            <div style="font-size:10px;color:#64748b;margin-bottom:6px;font-family:monospace;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
-        `;
-        const delBtn = document.createElement('button');
-        delBtn.type = 'button';
-        delBtn.textContent = 'Hapus Titik Ini';
-        delBtn.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;width:100%;';
-        delBtn.onclick = () => {
-            removeNodeAt(nIdx);
+        m.bindTooltip(`${node.type}: ${node.name || node.type} (Seret untuk pindah)`);
+
+        const buildNodePopup = (latVal: number, lngVal: number) => {
+            const popupEl = document.createElement('div');
+            popupEl.style.cssText = 'font-family:sans-serif;font-size:12px;min-width:150px;';
+            popupEl.innerHTML = `
+                <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(node.type)}: ${escapeHtml(node.name || node.type)}</div>
+                <div style="font-size:10px;color:#64748b;margin-bottom:6px;font-family:monospace;">${latVal.toFixed(6)}, ${lngVal.toFixed(6)}</div>
+            `;
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.textContent = 'Hapus Titik Ini';
+            delBtn.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;width:100%;';
+            delBtn.onclick = () => {
+                removeNodeAt(nIdx);
+            };
+            popupEl.appendChild(delBtn);
+            return popupEl;
         };
-        popupEl.appendChild(delBtn);
-        m.bindPopup(popupEl);
+
+        m.bindPopup(buildNodePopup(node.lat, node.lng));
+
+        m.on('dragend', () => {
+            const ll = m.getLatLng();
+            const newLat = Math.round(ll.lat * 1000000) / 1000000;
+            const newLng = Math.round(ll.lng * 1000000) / 1000000;
+            form.map_nodes[nIdx].lat = newLat;
+            form.map_nodes[nIdx].lng = newLng;
+            m.setPopupContent(buildNodePopup(newLat, newLng));
+        });
+
         m.addTo(drawMarkersGroup!);
     });
 }
@@ -585,6 +643,10 @@ async function initDrawMap() {
     drawMarkersGroup = L.layerGroup().addTo(drawMap);
 
     drawMap.on('click', (e: L.LeafletMouseEvent) => {
+        if (drawMode.value === 'move') {
+            return;
+        }
+
         const lat = Math.round(e.latlng.lat * 1000000) / 1000000;
         const lng = Math.round(e.latlng.lng * 1000000) / 1000000;
 
@@ -1311,7 +1373,7 @@ function submitImport() {
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <p class="text-xs font-bold text-foreground">Peta Jalur ({{ form.coordinates.length }} Titik) &amp; Peletakan Infrastruktur ({{ form.map_nodes.length }} Titik)</p>
-                                <p class="text-[11px] text-muted-foreground">Pilih mode klik di bawah, lalu klik pada peta untuk menandai jalur kabel atau meletakkan Tiang, Slack, ODC, JB, dan ODP.</p>
+                                <p class="text-[11px] text-muted-foreground">Pilih mode klik, atau seret (drag) titik kabel &amp; ikon Tiang, Slack, ODC, JB, ODP langsung di peta untuk memindahkannya.</p>
                             </div>
                             <div class="flex items-center gap-1.5">
                                 <button
@@ -1345,6 +1407,14 @@ function submitImport() {
                                 Jalur Kabel
                             </button>
                             <button
+                                type="button"
+                                class="rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all"
+                                :class="drawMode === 'move' ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-muted/60 text-foreground hover:bg-muted'"
+                                @click="drawMode = 'move'"
+                            >
+                                Geser / Pindah
+                            </button>
+                            <button
                                 v-for="mType in (['Tiang', 'Slack', 'ODC', 'JB', 'ODP'] as MapNodeType[])"
                                 :key="mType"
                                 type="button"
@@ -1355,7 +1425,7 @@ function submitImport() {
                                 + {{ mType }}
                             </button>
                             <input
-                                v-if="drawMode !== 'route'"
+                                v-if="drawMode !== 'route' && drawMode !== 'move'"
                                 v-model="nodeLabelInput"
                                 type="text"
                                 :list="drawMode === 'ODP' ? 'customer-odp-list' : undefined"
