@@ -72,15 +72,40 @@ type Stats = {
     total_slack: number;
 };
 
+type OdpCustomer = {
+    id: number;
+    nama_pelanggan: string;
+    cid: string | null;
+    status: string;
+    odp: string;
+};
+
 const props = defineProps<{
     segments: FiberOpticSegmentRow[];
     stats: Stats;
+    odpCustomers?: Record<string, OdpCustomer[]>;
+    customerOdpOptions?: string[];
     filters: {
         q?: string;
         klasifikasi?: string;
         letak_kabel?: string;
     };
 }>();
+
+function escapeHtml(value: string | null | undefined): string {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getCustomersForOdp(odpName: string | null | undefined): OdpCustomer[] {
+    const key = String(odpName ?? '').trim().toUpperCase();
+    if (!key || !props.odpCustomers) return [];
+    return props.odpCustomers[key] ?? [];
+}
 
 const { canManage } = useRole();
 
@@ -131,6 +156,31 @@ const filteredSegments = computed(() => {
             .filter(Boolean)
             .some((v) => String(v).toLowerCase().includes(term));
     });
+});
+
+const mapInfraSummary = computed(() => {
+    let tiang = 0;
+    let slack = 0;
+    let odc = 0;
+    let jb = 0;
+    let odp = 0;
+
+    for (const seg of filteredSegments.value) {
+        const nodes = seg.map_nodes ?? [];
+        const nTiang = nodes.filter((n) => n.type === 'Tiang').length;
+        const nSlack = nodes.filter((n) => n.type === 'Slack').length;
+        const nOdc = nodes.filter((n) => n.type === 'ODC').length;
+        const nJb = nodes.filter((n) => n.type === 'JB').length;
+        const nOdp = nodes.filter((n) => n.type === 'ODP').length;
+
+        tiang += Math.max(seg.jumlah_tiang || 0, nTiang);
+        slack += Math.max(seg.jumlah_slack || 0, nSlack);
+        odc += nOdc > 0 ? nOdc : seg.odc ? 1 : 0;
+        jb += nJb > 0 ? nJb : seg.jb ? 1 : 0;
+        odp += nOdp > 0 ? nOdp : seg.odp ? 1 : 0;
+    }
+
+    return { tiang, slack, odc, jb, odp };
 });
 
 const exportKmzUrl = computed(() => {
@@ -284,22 +334,58 @@ function renderSegmentsOnMap(fitBounds = false) {
             }
         }
 
-        // Render titik peletakan Tiang, Slack, ODC, JB, ODP
+        // Render titik peletakan Tiang, Slack, ODC, JB, ODP beserta nama & pelanggan ODP
         if (showInfraNodes.value && nodesLayerGroup) {
             for (const node of nodes) {
                 const marker = L.marker([node.lat, node.lng], {
                     icon: createNodeDivIcon(node.type),
                 });
                 const st = NODE_STYLE[node.type] ?? NODE_STYLE.Tiang;
+                const displayName = node.name || node.type;
+                marker.bindTooltip(`${node.type}: ${displayName}`, {
+                    direction: 'top',
+                    offset: [0, -10],
+                });
+
+                let customerHtml = '';
+                if (node.type === 'ODP') {
+                    const linkedCustomers = getCustomersForOdp(node.name);
+                    if (linkedCustomers.length > 0) {
+                        const listItems = linkedCustomers
+                            .map(
+                                (c) => `
+                                    <li style="margin:3px 0;padding:3px 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                                        <a href="/pelanggan?q=${encodeURIComponent(c.nama_pelanggan)}" style="color:#0284c7;font-weight:700;text-decoration:none;">${escapeHtml(c.nama_pelanggan)}</a>
+                                        <span style="font-size:10px;color:#64748b;">${escapeHtml(c.cid || c.status)}</span>
+                                    </li>
+                                `,
+                            )
+                            .join('');
+                        customerHtml = `
+                            <div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;">
+                                <div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:4px;">Pelanggan Terhubung (${linkedCustomers.length}):</div>
+                                <ul style="list-style:none;padding:0;margin:0;max-height:130px;overflow-y:auto;">${listItems}</ul>
+                            </div>
+                        `;
+                    } else {
+                        customerHtml = `
+                            <div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;">
+                                Belum ada pelanggan terhubung dengan nama ODP <strong>${escapeHtml(displayName)}</strong>.
+                            </div>
+                        `;
+                    }
+                }
+
                 marker.bindPopup(`
-                    <div style="min-width:170px;font-family:sans-serif;font-size:12px;line-height:1.45;">
+                    <div style="min-width:210px;font-family:sans-serif;font-size:12px;line-height:1.45;">
                         <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-                            <span style="background:${st.bg};color:#fff;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;">${node.type}</span>
-                            <strong>${node.name || node.type}</strong>
+                            <span style="background:${st.bg};color:#fff;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;">${escapeHtml(node.type)}</span>
+                            <strong>${escapeHtml(displayName)}</strong>
                         </div>
-                        <div style="font-size:11px;color:#555;">Segmen: <strong>${seg.segmen_id}</strong></div>
-                        <div style="font-size:11px;color:#555;">${seg.nama_segmen}</div>
+                        <div style="font-size:11px;color:#555;">Segmen: <strong>${escapeHtml(seg.segmen_id)}</strong></div>
+                        <div style="font-size:11px;color:#555;">${escapeHtml(seg.nama_segmen)}</div>
                         <div style="font-size:10px;color:#888;margin-top:4px;font-family:monospace;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
+                        ${customerHtml}
                     </div>
                 `);
                 marker.addTo(nodesLayerGroup);
@@ -446,13 +532,28 @@ function syncDrawMap() {
         });
     }
 
-    for (const node of form.map_nodes) {
+    form.map_nodes.forEach((node, nIdx) => {
         const m = L.marker([node.lat, node.lng], {
             icon: createNodeDivIcon(node.type),
         });
         m.bindTooltip(`${node.type}: ${node.name || node.type}`);
-        m.addTo(drawMarkersGroup);
-    }
+        const popupEl = document.createElement('div');
+        popupEl.style.cssText = 'font-family:sans-serif;font-size:12px;min-width:150px;';
+        popupEl.innerHTML = `
+            <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(node.type)}: ${escapeHtml(node.name || node.type)}</div>
+            <div style="font-size:10px;color:#64748b;margin-bottom:6px;font-family:monospace;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
+        `;
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.textContent = 'Hapus Titik Ini';
+        delBtn.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;width:100%;';
+        delBtn.onclick = () => {
+            removeNodeAt(nIdx);
+        };
+        popupEl.appendChild(delBtn);
+        m.bindPopup(popupEl);
+        m.addTo(drawMarkersGroup!);
+    });
 }
 
 async function initDrawMap() {
@@ -519,8 +620,46 @@ async function initDrawMap() {
     }
 }
 
+function syncCountsFromNodes(removedType?: MapNodeType) {
+    const nodes = form.map_nodes;
+    const tiangCount = nodes.filter((n) => n.type === 'Tiang').length;
+    const slackCount = nodes.filter((n) => n.type === 'Slack').length;
+
+    if (removedType === 'Tiang') {
+        form.jumlah_tiang = Math.max(0, tiangCount);
+    } else if (removedType === 'Slack') {
+        form.jumlah_slack = Math.max(0, slackCount);
+    } else if (removedType === 'ODC') {
+        const odcNames = nodes.filter((n) => n.type === 'ODC').map((n) => n.name).filter(Boolean);
+        form.odc = odcNames.join(', ');
+    } else if (removedType === 'JB') {
+        const jbNames = nodes.filter((n) => n.type === 'JB').map((n) => n.name).filter(Boolean);
+        form.jb = jbNames.join(', ');
+    } else if (removedType === 'ODP') {
+        const odpNames = nodes.filter((n) => n.type === 'ODP').map((n) => n.name).filter(Boolean);
+        form.odp = odpNames.join(', ');
+    }
+}
+
 function removeNodeAt(index: number) {
+    const removed = form.map_nodes[index];
     form.map_nodes.splice(index, 1);
+    syncCountsFromNodes(removed?.type);
+    syncDrawMap();
+}
+
+function clearAllNodes() {
+    if (form.map_nodes.length === 0) return;
+    form.map_nodes = [];
+    form.jumlah_tiang = 0;
+    form.jumlah_slack = 0;
+    form.odc = '';
+    form.jb = '';
+    form.odp = '';
+    syncDrawMap();
+}
+
+function onNodeEdited() {
     syncDrawMap();
 }
 
@@ -728,10 +867,17 @@ function submitImport() {
         <!-- Interactive Map Card -->
         <div ref="mapCardRef" class="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xs">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5">
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <RouteIcon class="size-4 text-[#fb4f00]" />
                     <span class="text-xs font-bold text-foreground">Peta Jalur Infrastruktur Fiber Optik</span>
-                    <span class="text-[11px] text-muted-foreground">({{ filteredSegments.length }} segmen ditampilkan)</span>
+                    <span class="text-[11px] text-muted-foreground">({{ filteredSegments.length }} segmen)</span>
+                    <div class="flex flex-wrap items-center gap-1.5 ml-1">
+                        <span class="rounded-full bg-slate-500/15 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">Tiang: {{ mapInfraSummary.tiang }}</span>
+                        <span class="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">Slack: {{ mapInfraSummary.slack }}</span>
+                        <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">ODC: {{ mapInfraSummary.odc }}</span>
+                        <span class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">JB: {{ mapInfraSummary.jb }}</span>
+                        <span class="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">ODP: {{ mapInfraSummary.odp }}</span>
+                    </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <button
@@ -1115,9 +1261,13 @@ function submitImport() {
                             <input
                                 v-model="form.odp"
                                 type="text"
-                                placeholder="Contoh: ODP-MTR-01"
+                                list="customer-odp-list"
+                                placeholder="Contoh: ODP-MTR-01 (sesuai Data Pelanggan)"
                                 class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
                             />
+                            <datalist id="customer-odp-list">
+                                <option v-for="odpOpt in (customerOdpOptions ?? [])" :key="odpOpt" :value="odpOpt" />
+                            </datalist>
                         </div>
                         <div>
                             <label class="text-xs font-semibold text-foreground">Keterangan</label>
@@ -1182,33 +1332,80 @@ function submitImport() {
                                 v-if="drawMode !== 'route'"
                                 v-model="nodeLabelInput"
                                 type="text"
-                                :placeholder="`Label ${drawMode} (opsional)...`"
-                                class="ml-auto h-7 w-44 rounded-lg border border-border bg-background px-2 text-[11px] focus:border-[#fb4f00] focus:outline-none"
+                                :list="drawMode === 'ODP' ? 'customer-odp-list' : undefined"
+                                :placeholder="drawMode === 'ODP' ? 'Nama ODP (sesuai Pelanggan)...' : `Label ${drawMode} (opsional)...`"
+                                class="ml-auto h-7 w-48 rounded-lg border border-border bg-background px-2 text-[11px] focus:border-[#fb4f00] focus:outline-none"
                             />
                         </div>
 
                         <div ref="drawMapContainer" class="relative z-0 h-[320px] w-full rounded-xl border border-border overflow-hidden"></div>
 
-                        <!-- Daftar Titik Peletakan (Tiang, Slack, ODC, JB, ODP) -->
-                        <div v-if="form.map_nodes.length > 0" class="flex flex-wrap gap-1.5 pt-1">
-                            <span
-                                v-for="(node, nIdx) in form.map_nodes"
-                                :key="nIdx"
-                                class="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium"
-                            >
-                                <span
-                                    class="inline-block size-2 rounded-full"
-                                    :style="{ backgroundColor: NODE_STYLE[node.type]?.bg ?? '#475569' }"
-                                ></span>
-                                <strong>{{ node.type }}</strong>: {{ node.name }}
+                        <!-- CRUD Daftar Item Infrastruktur (Tiang, Slack, ODC, JB, ODP) -->
+                        <div v-if="form.map_nodes.length > 0" class="rounded-xl border border-border/70 bg-background/90 p-2.5 space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-bold text-foreground">
+                                    Daftar Item Infrastruktur Terpasang ({{ form.map_nodes.length }})
+                                </span>
                                 <button
                                     type="button"
-                                    class="ml-0.5 text-muted-foreground hover:text-destructive"
-                                    @click="removeNodeAt(nIdx)"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive hover:bg-destructive/20"
+                                    @click="clearAllNodes"
                                 >
-                                    <X class="size-3" />
+                                    <Trash2 class="size-3" /> Hapus Semua Item
                                 </button>
-                            </span>
+                            </div>
+                            <div class="max-h-44 overflow-y-auto overflow-x-auto">
+                                <table class="w-full text-left text-[11px]">
+                                    <thead class="border-b bg-muted/40 text-[10px] font-bold text-muted-foreground uppercase">
+                                        <tr>
+                                            <th class="px-2 py-1.5">Jenis</th>
+                                            <th class="px-2 py-1.5">Nama / Label</th>
+                                            <th class="px-2 py-1.5">Koordinat</th>
+                                            <th class="px-2 py-1.5 text-right">Hapus</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-border/50">
+                                        <tr v-for="(node, nIdx) in form.map_nodes" :key="nIdx">
+                                            <td class="px-2 py-1.5">
+                                                <select
+                                                    v-model="node.type"
+                                                    class="h-7 rounded-lg border border-border bg-background px-1.5 text-[11px] font-semibold focus:border-[#fb4f00] focus:outline-none"
+                                                    @change="onNodeEdited"
+                                                >
+                                                    <option value="Tiang">Tiang</option>
+                                                    <option value="Slack">Slack</option>
+                                                    <option value="ODC">ODC</option>
+                                                    <option value="JB">JB</option>
+                                                    <option value="ODP">ODP</option>
+                                                </select>
+                                            </td>
+                                            <td class="px-2 py-1.5">
+                                                <input
+                                                    v-model="node.name"
+                                                    type="text"
+                                                    :list="node.type === 'ODP' ? 'customer-odp-list' : undefined"
+                                                    placeholder="Nama item..."
+                                                    class="h-7 w-full min-w-[130px] rounded-lg border border-border bg-background px-2 text-[11px] focus:border-[#fb4f00] focus:outline-none"
+                                                    @input="onNodeEdited"
+                                                />
+                                            </td>
+                                            <td class="px-2 py-1.5 font-mono text-[10px] text-muted-foreground whitespace-nowrap">
+                                                {{ node.lat.toFixed(5) }}, {{ node.lng.toFixed(5) }}
+                                            </td>
+                                            <td class="px-2 py-1.5 text-right">
+                                                <button
+                                                    type="button"
+                                                    class="inline-flex items-center justify-center rounded-lg p-1 text-rose-500 hover:bg-destructive/10"
+                                                    title="Hapus Item Ini"
+                                                    @click="removeNodeAt(nIdx)"
+                                                >
+                                                    <Trash2 class="size-3.5" />
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
 

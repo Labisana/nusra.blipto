@@ -211,3 +211,59 @@ test('can export fiber optic segments to KMZ and re-import KMZ cleanly', functio
 
     @unlink($kmzPath);
 });
+
+test('odp nodes link to matching customers and segment edit can delete map_nodes', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+
+    \App\Models\Customer::create([
+        'nama_pelanggan' => 'PT Pelanggan ODP 1',
+        'tipe_pelanggan' => \App\Enums\CustomerType::Broadband,
+        'status' => \App\Enums\CustomerStatus::Aktif,
+        'cid' => 'CID-ODP-01',
+        'odp' => 'ODP-MTR-01',
+    ]);
+
+    $seg = FiberOpticSegment::create([
+        'no' => 1,
+        'segmen_id' => 'FO-LINK-01',
+        'nama_segmen' => 'Distribusi ODP Link',
+        'klasifikasi' => 'Distribusi',
+        'letak_kabel' => 'Udara',
+        'jumlah_core' => 12,
+        'panjang_kabel' => 500,
+        'jumlah_tiang' => 2,
+        'odp' => 'ODP-MTR-01',
+        'map_nodes' => [
+            ['type' => 'Tiang', 'name' => 'Tiang-01', 'lat' => -8.58, 'lng' => 116.11],
+            ['type' => 'ODP', 'name' => 'ODP-MTR-01', 'lat' => -8.581, 'lng' => 116.111],
+        ],
+    ]);
+
+    $response = $this->actingAs($admin)->get('/infrastruktur-fo');
+    $response->assertOk();
+    $response->assertInertia(fn ($page) => $page
+        ->component('fiber-optic/Index')
+        ->has('odpCustomers.ODP-MTR-01', 1)
+        ->where('odpCustomers.ODP-MTR-01.0.nama_pelanggan', 'PT Pelanggan ODP 1')
+        ->where('customerOdpOptions.0', 'ODP-MTR-01')
+    );
+
+    // Edit segment to delete the Tiang node and keep only ODP
+    $this->actingAs($admin)->put("/infrastruktur-fo/{$seg->id}", [
+        'no' => 1,
+        'segmen_id' => 'FO-LINK-01',
+        'nama_segmen' => 'Distribusi ODP Link',
+        'klasifikasi' => 'Distribusi',
+        'letak_kabel' => 'Udara',
+        'jumlah_core' => 12,
+        'panjang_kabel' => 500,
+        'jumlah_tiang' => 0,
+        'odp' => 'ODP-MTR-01',
+        'map_nodes' => [
+            ['type' => 'ODP', 'name' => 'ODP-MTR-01', 'lat' => -8.581, 'lng' => 116.111],
+        ],
+    ])->assertRedirect();
+
+    expect($seg->fresh()->map_nodes)->toHaveCount(1)
+        ->and($seg->fresh()->jumlah_tiang)->toBe(0);
+});

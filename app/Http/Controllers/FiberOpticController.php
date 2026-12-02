@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\CustomerStatus;
 use App\Models\BtsBsc;
+use App\Models\Customer;
 use App\Models\FiberOpticSegment;
 use App\Services\KmzService;
 use App\Support\ActivityLogger;
@@ -46,10 +48,61 @@ class FiberOpticController extends Controller
             ->orderBy('nama')
             ->get(['id', 'nama', 'alamat', 'status']);
 
+        // Hubungkan nama ODP di peta dengan data pelanggan (berdasarkan kolom odp & perangkat pasif ODP)
+        $customersWithOdp = Customer::query()
+            ->where('status', '!=', CustomerStatus::NonAktif)
+            ->with(['passiveDevices'])
+            ->orderBy('nama_pelanggan')
+            ->get(['id', 'nama_pelanggan', 'cid', 'status', 'odp']);
+
+        $odpCustomers = [];
+        $odpNamesSet = [];
+
+        foreach ($customersWithOdp as $cust) {
+            $odpCandidates = [];
+
+            if (! empty(trim((string) $cust->odp))) {
+                $odpCandidates[] = trim((string) $cust->odp);
+            }
+
+            foreach ($cust->passiveDevices as $dev) {
+                $combined = trim(($dev->jenis_perangkat ?? '') . ' ' . ($dev->lokasi_titik ?? ''));
+                if (stripos($combined, 'odp') !== false) {
+                    $devOdp = trim((string) ($dev->lokasi_titik ?: $dev->jenis_perangkat));
+                    if ($devOdp !== '') {
+                        $odpCandidates[] = $devOdp;
+                    }
+                }
+            }
+
+            $uniqueKeysForCust = [];
+            foreach ($odpCandidates as $rawOdp) {
+                $key = strtoupper($rawOdp);
+                if (isset($uniqueKeysForCust[$key])) {
+                    continue;
+                }
+                $uniqueKeysForCust[$key] = true;
+                $odpNamesSet[$key] = $rawOdp;
+
+                $odpCustomers[$key][] = [
+                    'id' => $cust->id,
+                    'nama_pelanggan' => $cust->nama_pelanggan,
+                    'cid' => $cust->cid,
+                    'status' => $cust->status?->value ?? (string) $cust->status,
+                    'odp' => $rawOdp,
+                ];
+            }
+        }
+
+        $customerOdpOptions = array_values($odpNamesSet);
+        sort($customerOdpOptions);
+
         return Inertia::render('fiber-optic/Index', [
             'segments' => $segments,
             'stats' => $stats,
             'btsPoints' => $btsPoints,
+            'odpCustomers' => $odpCustomers,
+            'customerOdpOptions' => $customerOdpOptions,
             'filters' => [
                 'q' => $search,
                 'klasifikasi' => $klasifikasi,
