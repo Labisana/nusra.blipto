@@ -596,18 +596,7 @@ async function initDrawMap() {
             const sameTypeCount = form.map_nodes.filter((n) => n.type === type).length + 1;
             const label = nodeLabelInput.value.trim() || `${type}-${String(sameTypeCount).padStart(2, '0')}`;
             form.map_nodes.push({ type, name: label, lat, lng });
-
-            if (type === 'Tiang') {
-                form.jumlah_tiang = Math.max(form.jumlah_tiang, sameTypeCount);
-            } else if (type === 'Slack') {
-                form.jumlah_slack = Math.max(form.jumlah_slack, sameTypeCount);
-            } else if (type === 'ODC' && !form.odc.trim()) {
-                form.odc = label;
-            } else if (type === 'JB' && !form.jb.trim()) {
-                form.jb = label;
-            } else if (type === 'ODP' && !form.odp.trim()) {
-                form.odp = label;
-            }
+            syncFormFieldsFromNodes();
             nodeLabelInput.value = '';
         }
 
@@ -620,46 +609,54 @@ async function initDrawMap() {
     }
 }
 
-function syncCountsFromNodes(removedType?: MapNodeType) {
+const formNodeCounts = computed(() => {
     const nodes = form.map_nodes;
-    const tiangCount = nodes.filter((n) => n.type === 'Tiang').length;
-    const slackCount = nodes.filter((n) => n.type === 'Slack').length;
+    const countTextOrNodes = (type: MapNodeType, textVal: string) => {
+        const mapCount = nodes.filter((n) => n.type === type).length;
+        if (mapCount > 0) return mapCount;
+        return textVal.split(',').map((s) => s.trim()).filter(Boolean).length;
+    };
 
-    if (removedType === 'Tiang') {
-        form.jumlah_tiang = Math.max(0, tiangCount);
-    } else if (removedType === 'Slack') {
-        form.jumlah_slack = Math.max(0, slackCount);
-    } else if (removedType === 'ODC') {
-        const odcNames = nodes.filter((n) => n.type === 'ODC').map((n) => n.name).filter(Boolean);
-        form.odc = odcNames.join(', ');
-    } else if (removedType === 'JB') {
-        const jbNames = nodes.filter((n) => n.type === 'JB').map((n) => n.name).filter(Boolean);
-        form.jb = jbNames.join(', ');
-    } else if (removedType === 'ODP') {
-        const odpNames = nodes.filter((n) => n.type === 'ODP').map((n) => n.name).filter(Boolean);
-        form.odp = odpNames.join(', ');
-    }
+    return {
+        tiang: nodes.filter((n) => n.type === 'Tiang').length || form.jumlah_tiang || 0,
+        slack: nodes.filter((n) => n.type === 'Slack').length || form.jumlah_slack || 0,
+        odc: countTextOrNodes('ODC', form.odc),
+        jb: countTextOrNodes('JB', form.jb),
+        odp: countTextOrNodes('ODP', form.odp),
+    };
+});
+
+function segNodeCount(seg: FiberOpticSegmentRow, type: MapNodeType, textVal: string | null): number {
+    const mapCount = (seg.map_nodes ?? []).filter((n) => n.type === type).length;
+    if (mapCount > 0) return mapCount;
+    if (!textVal) return 0;
+    return textVal.split(',').map((s) => s.trim()).filter(Boolean).length;
+}
+
+function syncFormFieldsFromNodes() {
+    const nodes = form.map_nodes;
+    form.jumlah_tiang = nodes.filter((n) => n.type === 'Tiang').length;
+    form.jumlah_slack = nodes.filter((n) => n.type === 'Slack').length;
+    form.odc = nodes.filter((n) => n.type === 'ODC').map((n) => n.name.trim()).filter(Boolean).join(', ');
+    form.jb = nodes.filter((n) => n.type === 'JB').map((n) => n.name.trim()).filter(Boolean).join(', ');
+    form.odp = nodes.filter((n) => n.type === 'ODP').map((n) => n.name.trim()).filter(Boolean).join(', ');
 }
 
 function removeNodeAt(index: number) {
-    const removed = form.map_nodes[index];
     form.map_nodes.splice(index, 1);
-    syncCountsFromNodes(removed?.type);
+    syncFormFieldsFromNodes();
     syncDrawMap();
 }
 
 function clearAllNodes() {
     if (form.map_nodes.length === 0) return;
     form.map_nodes = [];
-    form.jumlah_tiang = 0;
-    form.jumlah_slack = 0;
-    form.odc = '';
-    form.jb = '';
-    form.odp = '';
+    syncFormFieldsFromNodes();
     syncDrawMap();
 }
 
 function onNodeEdited() {
+    syncFormFieldsFromNodes();
     syncDrawMap();
 }
 
@@ -1066,9 +1063,18 @@ function submitImport() {
                             <td class="px-3 py-2.5">{{ seg.target_month ?? '-' }}</td>
                             <td class="px-3 py-2.5 text-right font-mono">{{ seg.jumlah_tiang ?? 0 }}</td>
                             <td class="px-3 py-2.5 text-right font-mono">{{ seg.jumlah_slack ?? 0 }}</td>
-                            <td class="px-3 py-2.5 font-mono text-[11px]">{{ seg.odc || '-' }}</td>
-                            <td class="px-3 py-2.5 font-mono text-[11px]">{{ seg.jb || '-' }}</td>
-                            <td class="px-3 py-2.5 font-mono text-[11px]">{{ seg.odp || '-' }}</td>
+                            <td class="px-3 py-2.5 font-mono text-[11px]">
+                                <span v-if="segNodeCount(seg, 'ODC', seg.odc) > 0" class="mr-1 inline-flex rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">{{ segNodeCount(seg, 'ODC', seg.odc) }}</span>
+                                <span>{{ seg.odc || '-' }}</span>
+                            </td>
+                            <td class="px-3 py-2.5 font-mono text-[11px]">
+                                <span v-if="segNodeCount(seg, 'JB', seg.jb) > 0" class="mr-1 inline-flex rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">{{ segNodeCount(seg, 'JB', seg.jb) }}</span>
+                                <span>{{ seg.jb || '-' }}</span>
+                            </td>
+                            <td class="px-3 py-2.5 font-mono text-[11px]">
+                                <span v-if="segNodeCount(seg, 'ODP', seg.odp) > 0" class="mr-1 inline-flex rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">{{ segNodeCount(seg, 'ODP', seg.odp) }}</span>
+                                <span>{{ seg.odp || '-' }}</span>
+                            </td>
                             <td class="px-3 py-2.5 text-right whitespace-nowrap">
                                 <button
                                     type="button"
@@ -1221,43 +1227,62 @@ function submitImport() {
                             <p class="mt-0.5 text-[10px] text-muted-foreground">Otomatis dihitung saat titik jalur diklik di peta.</p>
                         </div>
                         <div>
-                            <label class="text-xs font-semibold text-foreground">Jumlah Tiang</label>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-semibold text-foreground">Jumlah Tiang</label>
+                                <span class="rounded-full bg-slate-500/15 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:text-slate-300">{{ formNodeCounts.tiang }} Tiang</span>
+                            </div>
                             <input
                                 v-model.number="form.jumlah_tiang"
                                 type="number"
                                 min="0"
                                 class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
                             />
+                            <p class="mt-0.5 text-[10px] text-muted-foreground">Otomatis terisi dari titik Tiang di peta.</p>
                         </div>
                         <div>
-                            <label class="text-xs font-semibold text-foreground">Jumlah Slack</label>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-semibold text-foreground">Jumlah Slack</label>
+                                <span class="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">{{ formNodeCounts.slack }} Slack</span>
+                            </div>
                             <input
                                 v-model.number="form.jumlah_slack"
                                 type="number"
                                 min="0"
                                 class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
                             />
+                            <p class="mt-0.5 text-[10px] text-muted-foreground">Otomatis terisi dari titik Slack di peta.</p>
                         </div>
                         <div>
-                            <label class="text-xs font-semibold text-foreground">ODC</label>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-semibold text-foreground">ODC</label>
+                                <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">Jumlah: {{ formNodeCounts.odc }}</span>
+                            </div>
                             <input
                                 v-model="form.odc"
                                 type="text"
-                                placeholder="Contoh: ODC-MTR-01 / 2 Unit"
+                                placeholder="Contoh: ODC-MTR-01, ODC-MTR-02"
                                 class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
                             />
+                            <p class="mt-0.5 text-[10px] text-muted-foreground">Otomatis terisi dari titik ODC di peta.</p>
                         </div>
                         <div>
-                            <label class="text-xs font-semibold text-foreground">JB (Joint Box)</label>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-semibold text-foreground">JB (Joint Box)</label>
+                                <span class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">Jumlah: {{ formNodeCounts.jb }}</span>
+                            </div>
                             <input
                                 v-model="form.jb"
                                 type="text"
                                 placeholder="Contoh: JB-01, JB-02"
                                 class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
                             />
+                            <p class="mt-0.5 text-[10px] text-muted-foreground">Otomatis terisi dari titik JB di peta.</p>
                         </div>
                         <div>
-                            <label class="text-xs font-semibold text-foreground">ODP</label>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-semibold text-foreground">ODP</label>
+                                <span class="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">Jumlah: {{ formNodeCounts.odp }}</span>
+                            </div>
                             <input
                                 v-model="form.odp"
                                 type="text"
@@ -1265,6 +1290,7 @@ function submitImport() {
                                 placeholder="Contoh: ODP-MTR-01 (sesuai Data Pelanggan)"
                                 class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
                             />
+                            <p class="mt-0.5 text-[10px] text-muted-foreground">Otomatis terisi dari titik ODP di peta.</p>
                             <datalist id="customer-odp-list">
                                 <option v-for="odpOpt in (customerOdpOptions ?? [])" :key="odpOpt" :value="odpOpt" />
                             </datalist>
