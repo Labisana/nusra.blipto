@@ -136,13 +136,13 @@ function createNodeDivIcon(type: MapNodeType): L.DivIcon {
 }
 
 function createStackedNodeDivIcon(items: { type: MapNodeType }[]): L.DivIcon {
-    const uniqueShorts = Array.from(new Set(items.map((i) => NODE_STYLE[i.type]?.short ?? i.type)));
-    const label = uniqueShorts.slice(0, 2).join('+');
+    const first = items[0]?.type ?? 'ODP';
+    const st = NODE_STYLE[first] ?? NODE_STYLE.Tiang;
     return L.divIcon({
         className: 'fo-node-cluster-marker',
-        html: `<div style="display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 7px;border-radius:999px;background:#0f172a;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);color:#ffffff;font-size:10px;font-weight:800;font-family:sans-serif;line-height:1;white-space:nowrap;"><span>${escapeHtml(label)}</span><span style="background:#fb4f00;color:#fff;border-radius:999px;padding:1px 5px;font-size:9px;">${items.length}</span></div>`,
-        iconSize: [72, 24],
-        iconAnchor: [36, 12],
+        html: `<div style="display:inline-flex;align-items:center;justify-content:center;height:22px;min-width:30px;padding:0 5px;border-radius:999px;background:${st.bg};border:2px solid #ffffff;box-shadow:0 2px 5px rgba(0,0,0,0.35);color:#ffffff;font-size:10px;font-weight:800;font-family:sans-serif;line-height:1;white-space:nowrap;">${escapeHtml(st.short)}·${items.length}</div>`,
+        iconSize: [32, 22],
+        iconAnchor: [16, 11],
     });
 }
 
@@ -484,7 +484,8 @@ function renderSegmentsOnMap(fitBounds = false) {
                             </span>
                             <span style="font-size:10px;color:#64748b;flex-shrink:0;">&rarr;</span>
                         `;
-                        btn.onclick = () => {
+                        btn.onclick = (ev) => {
+                            ev.stopPropagation();
                             marker.setPopupContent(buildMainNodeDetailEl(entry, () => {
                                 marker.setPopupContent(renderPicker());
                             }));
@@ -497,6 +498,9 @@ function renderSegmentsOnMap(fitBounds = false) {
                 };
 
                 marker.bindPopup(() => renderPicker());
+                marker.on('popupclose', () => {
+                    marker.setPopupContent(renderPicker());
+                });
                 marker.addTo(nodesLayerGroup);
                 bounds.extend([anchor.lat, anchor.lng]);
             }
@@ -785,7 +789,8 @@ function syncDrawMap() {
                         </span>
                         <span style="font-size:10px;color:#64748b;flex-shrink:0;">&rarr;</span>
                     `;
-                    btn.onclick = () => {
+                    btn.onclick = (ev) => {
+                        ev.stopPropagation();
                         m.setPopupContent(buildDrawSinglePopup(node, nIdx, () => {
                             m.setPopupContent(renderDrawPicker());
                         }));
@@ -798,6 +803,9 @@ function syncDrawMap() {
             };
 
             m.bindPopup(() => renderDrawPicker());
+            m.on('popupclose', () => {
+                m.setPopupContent(renderDrawPicker());
+            });
 
             m.on('dragend', () => {
                 const ll = m.getLatLng();
