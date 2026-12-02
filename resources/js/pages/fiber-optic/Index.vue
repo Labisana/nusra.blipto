@@ -135,6 +135,33 @@ function createNodeDivIcon(type: MapNodeType): L.DivIcon {
     });
 }
 
+function createStackedNodeDivIcon(items: { type: MapNodeType }[]): L.DivIcon {
+    const uniqueShorts = Array.from(new Set(items.map((i) => NODE_STYLE[i.type]?.short ?? i.type)));
+    const label = uniqueShorts.slice(0, 2).join('+');
+    return L.divIcon({
+        className: 'fo-node-cluster-marker',
+        html: `<div style="display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 7px;border-radius:999px;background:#0f172a;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);color:#ffffff;font-size:10px;font-weight:800;font-family:sans-serif;line-height:1;white-space:nowrap;"><span>${escapeHtml(label)}</span><span style="background:#fb4f00;color:#fff;border-radius:999px;padding:1px 5px;font-size:9px;">${items.length}</span></div>`,
+        iconSize: [72, 24],
+        iconAnchor: [36, 12],
+    });
+}
+
+function groupCoLocatedNodes<T extends { lat: number; lng: number }>(items: T[], threshold = 0.00008): T[][] {
+    const groups: T[][] = [];
+    for (const item of items) {
+        const match = groups.find((g) => {
+            const refPt = g[0];
+            return Math.abs(refPt.lat - item.lat) <= threshold && Math.abs(refPt.lng - item.lng) <= threshold;
+        });
+        if (match) {
+            match.push(item);
+        } else {
+            groups.push([item]);
+        }
+    }
+    return groups;
+}
+
 const filteredSegments = computed(() => {
     const term = search.value.trim().toLowerCase();
     return props.segments.filter((seg) => {
@@ -293,6 +320,8 @@ function renderSegmentsOnMap(fitBounds = false) {
 
     const bounds = L.latLngBounds([]);
 
+    const allNodeEntries: { node: MapNode; seg: FiberOpticSegmentRow; lat: number; lng: number }[] = [];
+
     for (const seg of filteredSegments.value) {
         const coords = seg.coordinates ?? [];
         const nodes = seg.map_nodes ?? [];
@@ -334,62 +363,142 @@ function renderSegmentsOnMap(fitBounds = false) {
             }
         }
 
-        // Render titik peletakan Tiang, Slack, ODC, JB, ODP beserta nama & pelanggan ODP
-        if (showInfraNodes.value && nodesLayerGroup) {
+        if (showInfraNodes.value) {
             for (const node of nodes) {
-                const marker = L.marker([node.lat, node.lng], {
-                    icon: createNodeDivIcon(node.type),
+                allNodeEntries.push({ node, seg, lat: node.lat, lng: node.lng });
+            }
+        }
+    }
+
+    // Render titik peletakan Tiang, Slack, ODC, JB, ODP (kelompokkan jika di titik yang sama)
+    if (showInfraNodes.value && nodesLayerGroup) {
+        const buildMainNodeDetailEl = (
+            entry: { node: MapNode; seg: FiberOpticSegmentRow },
+            onBack?: () => void,
+        ): HTMLElement => {
+            const { node, seg } = entry;
+            const st = NODE_STYLE[node.type] ?? NODE_STYLE.Tiang;
+            const displayName = node.name || node.type;
+
+            let customerHtml = '';
+            if (node.type === 'ODP') {
+                const linkedCustomers = getCustomersForOdp(node.name);
+                if (linkedCustomers.length > 0) {
+                    const listItems = linkedCustomers
+                        .map(
+                            (c) => `
+                                <li style="margin:3px 0;padding:3px 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                                    <a href="/pelanggan?q=${encodeURIComponent(c.nama_pelanggan)}" style="color:#0284c7;font-weight:700;text-decoration:none;">${escapeHtml(c.nama_pelanggan)}</a>
+                                    <span style="font-size:10px;color:#64748b;">${escapeHtml(c.cid || c.status)}</span>
+                                </li>
+                            `,
+                        )
+                        .join('');
+                    customerHtml = `
+                        <div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;">
+                            <div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:4px;">Pelanggan Terhubung (${linkedCustomers.length}):</div>
+                            <ul style="list-style:none;padding:0;margin:0;max-height:130px;overflow-y:auto;">${listItems}</ul>
+                        </div>
+                    `;
+                } else {
+                    customerHtml = `
+                        <div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;">
+                            Belum ada pelanggan terhubung dengan nama ODP <strong>${escapeHtml(displayName)}</strong>.
+                        </div>
+                    `;
+                }
+            }
+
+            const wrapper = document.createElement('div');
+            wrapper.style.cssText = 'min-width:215px;font-family:sans-serif;font-size:12px;line-height:1.45;';
+
+            if (onBack) {
+                const backBtn = document.createElement('button');
+                backBtn.type = 'button';
+                backBtn.textContent = '← Kembali ke Daftar Titik';
+                backBtn.style.cssText = 'display:inline-flex;align-items:center;gap:4px;margin-bottom:6px;padding:2px 7px;border-radius:6px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;font-size:10px;font-weight:700;cursor:pointer;';
+                backBtn.onclick = onBack;
+                wrapper.appendChild(backBtn);
+            }
+
+            const body = document.createElement('div');
+            body.innerHTML = `
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+                    <span style="background:${st.bg};color:#fff;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;">${escapeHtml(node.type)}</span>
+                    <strong>${escapeHtml(displayName)}</strong>
+                </div>
+                <div style="font-size:11px;color:#555;">Segmen: <strong>${escapeHtml(seg.segmen_id)}</strong></div>
+                <div style="font-size:11px;color:#555;">${escapeHtml(seg.nama_segmen)}</div>
+                <div style="font-size:10px;color:#888;margin-top:4px;font-family:monospace;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
+                ${customerHtml}
+            `;
+            wrapper.appendChild(body);
+            return wrapper;
+        };
+
+        const groups = groupCoLocatedNodes(allNodeEntries);
+        for (const group of groups) {
+            const anchor = group[0];
+            if (group.length === 1) {
+                const marker = L.marker([anchor.lat, anchor.lng], {
+                    icon: createNodeDivIcon(anchor.node.type),
                 });
-                const st = NODE_STYLE[node.type] ?? NODE_STYLE.Tiang;
-                const displayName = node.name || node.type;
-                marker.bindTooltip(`${node.type}: ${displayName}`, {
+                const displayName = anchor.node.name || anchor.node.type;
+                marker.bindTooltip(`${anchor.node.type}: ${displayName}`, {
+                    direction: 'top',
+                    offset: [0, -10],
+                });
+                marker.bindPopup(() => buildMainNodeDetailEl(anchor));
+                marker.addTo(nodesLayerGroup);
+                bounds.extend([anchor.lat, anchor.lng]);
+            } else {
+                const marker = L.marker([anchor.lat, anchor.lng], {
+                    icon: createStackedNodeDivIcon(group.map((g) => g.node)),
+                });
+                marker.bindTooltip(`${group.length} Item di titik ini (Klik untuk pilih)`, {
                     direction: 'top',
                     offset: [0, -10],
                 });
 
-                let customerHtml = '';
-                if (node.type === 'ODP') {
-                    const linkedCustomers = getCustomersForOdp(node.name);
-                    if (linkedCustomers.length > 0) {
-                        const listItems = linkedCustomers
-                            .map(
-                                (c) => `
-                                    <li style="margin:3px 0;padding:3px 6px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                                        <a href="/pelanggan?q=${encodeURIComponent(c.nama_pelanggan)}" style="color:#0284c7;font-weight:700;text-decoration:none;">${escapeHtml(c.nama_pelanggan)}</a>
-                                        <span style="font-size:10px;color:#64748b;">${escapeHtml(c.cid || c.status)}</span>
-                                    </li>
-                                `,
-                            )
-                            .join('');
-                        customerHtml = `
-                            <div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;">
-                                <div style="font-size:11px;font-weight:700;color:#0f172a;margin-bottom:4px;">Pelanggan Terhubung (${linkedCustomers.length}):</div>
-                                <ul style="list-style:none;padding:0;margin:0;max-height:130px;overflow-y:auto;">${listItems}</ul>
-                            </div>
-                        `;
-                    } else {
-                        customerHtml = `
-                            <div style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;">
-                                Belum ada pelanggan terhubung dengan nama ODP <strong>${escapeHtml(displayName)}</strong>.
-                            </div>
-                        `;
-                    }
-                }
+                const renderPicker = () => {
+                    const container = document.createElement('div');
+                    container.style.cssText = 'min-width:225px;font-family:sans-serif;font-size:12px;';
 
-                marker.bindPopup(`
-                    <div style="min-width:210px;font-family:sans-serif;font-size:12px;line-height:1.45;">
-                        <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-                            <span style="background:${st.bg};color:#fff;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:700;">${escapeHtml(node.type)}</span>
-                            <strong>${escapeHtml(displayName)}</strong>
-                        </div>
-                        <div style="font-size:11px;color:#555;">Segmen: <strong>${escapeHtml(seg.segmen_id)}</strong></div>
-                        <div style="font-size:11px;color:#555;">${escapeHtml(seg.nama_segmen)}</div>
-                        <div style="font-size:10px;color:#888;margin-top:4px;font-family:monospace;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
-                        ${customerHtml}
-                    </div>
-                `);
+                    const header = document.createElement('div');
+                    header.style.cssText = 'font-weight:700;font-size:11px;color:#0f172a;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid #e2e8f0;';
+                    header.textContent = `Pilih Item di Titik Ini (${group.length})`;
+                    container.appendChild(header);
+
+                    const list = document.createElement('div');
+                    list.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:190px;overflow-y:auto;';
+
+                    group.forEach((entry) => {
+                        const st = NODE_STYLE[entry.node.type] ?? NODE_STYLE.Tiang;
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:5px 7px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;cursor:pointer;';
+                        btn.innerHTML = `
+                            <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+                                <span style="background:${st.bg};color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;flex-shrink:0;">${escapeHtml(entry.node.type)}</span>
+                                <span style="font-weight:600;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(entry.node.name || entry.node.type)}</span>
+                            </span>
+                            <span style="font-size:10px;color:#64748b;flex-shrink:0;">&rarr;</span>
+                        `;
+                        btn.onclick = () => {
+                            marker.setPopupContent(buildMainNodeDetailEl(entry, () => {
+                                marker.setPopupContent(renderPicker());
+                            }));
+                        };
+                        list.appendChild(btn);
+                    });
+
+                    container.appendChild(list);
+                    return container;
+                };
+
+                marker.bindPopup(() => renderPicker());
                 marker.addTo(nodesLayerGroup);
-                bounds.extend([node.lat, node.lng]);
+                bounds.extend([anchor.lat, anchor.lng]);
             }
         }
     }
@@ -574,44 +683,135 @@ function syncDrawMap() {
         });
     }
 
-    form.map_nodes.forEach((node, nIdx) => {
-        const m = L.marker([node.lat, node.lng], {
-            draggable: true,
-            icon: createNodeDivIcon(node.type),
-        });
-        m.bindTooltip(`${node.type}: ${node.name || node.type} (Seret untuk pindah)`);
+    const indexedNodes = form.map_nodes.map((node, nIdx) => ({
+        node,
+        nIdx,
+        lat: node.lat,
+        lng: node.lng,
+    }));
 
-        const buildNodePopup = (latVal: number, lngVal: number) => {
-            const popupEl = document.createElement('div');
-            popupEl.style.cssText = 'font-family:sans-serif;font-size:12px;min-width:150px;';
-            popupEl.innerHTML = `
-                <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(node.type)}: ${escapeHtml(node.name || node.type)}</div>
-                <div style="font-size:10px;color:#64748b;margin-bottom:6px;font-family:monospace;">${latVal.toFixed(6)}, ${lngVal.toFixed(6)}</div>
-            `;
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.textContent = 'Hapus Titik Ini';
-            delBtn.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;width:100%;';
-            delBtn.onclick = () => {
-                removeNodeAt(nIdx);
+    const buildDrawSinglePopup = (node: MapNode, nIdx: number, onBack?: () => void) => {
+        const popupEl = document.createElement('div');
+        popupEl.style.cssText = 'font-family:sans-serif;font-size:12px;min-width:165px;';
+
+        if (onBack) {
+            const backBtn = document.createElement('button');
+            backBtn.type = 'button';
+            backBtn.textContent = '← Kembali ke Daftar';
+            backBtn.style.cssText = 'margin-bottom:6px;padding:2px 7px;border-radius:6px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;font-size:10px;font-weight:700;cursor:pointer;';
+            backBtn.onclick = onBack;
+            popupEl.appendChild(backBtn);
+        }
+
+        const info = document.createElement('div');
+        info.innerHTML = `
+            <div style="font-weight:700;margin-bottom:4px;">${escapeHtml(node.type)}: ${escapeHtml(node.name || node.type)}</div>
+            <div style="font-size:10px;color:#64748b;margin-bottom:6px;font-family:monospace;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
+        `;
+        popupEl.appendChild(info);
+
+        if (onBack) {
+            const splitBtn = document.createElement('button');
+            splitBtn.type = 'button';
+            splitBtn.textContent = 'Pisahkan agar Bisa Digeser';
+            splitBtn.style.cssText = 'background:#0284c7;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;width:100%;margin-bottom:4px;';
+            splitBtn.onclick = () => {
+                form.map_nodes[nIdx].lat = Math.round((node.lat + 0.00012) * 1000000) / 1000000;
+                form.map_nodes[nIdx].lng = Math.round((node.lng + 0.00012) * 1000000) / 1000000;
+                syncDrawMap();
             };
-            popupEl.appendChild(delBtn);
-            return popupEl;
+            popupEl.appendChild(splitBtn);
+        }
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.textContent = 'Hapus Titik Ini';
+        delBtn.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:6px;padding:4px 8px;font-size:11px;font-weight:700;cursor:pointer;width:100%;';
+        delBtn.onclick = () => {
+            removeNodeAt(nIdx);
         };
+        popupEl.appendChild(delBtn);
+        return popupEl;
+    };
 
-        m.bindPopup(buildNodePopup(node.lat, node.lng));
+    const drawGroups = groupCoLocatedNodes(indexedNodes);
+    for (const group of drawGroups) {
+        const anchor = group[0];
+        if (group.length === 1) {
+            const { node, nIdx } = anchor;
+            const m = L.marker([node.lat, node.lng], {
+                draggable: true,
+                icon: createNodeDivIcon(node.type),
+            });
+            m.bindTooltip(`${node.type}: ${node.name || node.type} (Seret untuk pindah)`);
+            m.bindPopup(() => buildDrawSinglePopup(form.map_nodes[nIdx] ?? node, nIdx));
 
-        m.on('dragend', () => {
-            const ll = m.getLatLng();
-            const newLat = Math.round(ll.lat * 1000000) / 1000000;
-            const newLng = Math.round(ll.lng * 1000000) / 1000000;
-            form.map_nodes[nIdx].lat = newLat;
-            form.map_nodes[nIdx].lng = newLng;
-            m.setPopupContent(buildNodePopup(newLat, newLng));
-        });
+            m.on('dragend', () => {
+                const ll = m.getLatLng();
+                const newLat = Math.round(ll.lat * 1000000) / 1000000;
+                const newLng = Math.round(ll.lng * 1000000) / 1000000;
+                form.map_nodes[nIdx].lat = newLat;
+                form.map_nodes[nIdx].lng = newLng;
+            });
 
-        m.addTo(drawMarkersGroup!);
-    });
+            m.addTo(drawMarkersGroup!);
+        } else {
+            const m = L.marker([anchor.lat, anchor.lng], {
+                draggable: true,
+                icon: createStackedNodeDivIcon(group.map((g) => g.node)),
+            });
+            m.bindTooltip(`${group.length} Item di titik ini (Klik untuk pilih / Seret semua)`);
+
+            const renderDrawPicker = () => {
+                const container = document.createElement('div');
+                container.style.cssText = 'min-width:210px;font-family:sans-serif;font-size:12px;';
+                const header = document.createElement('div');
+                header.style.cssText = 'font-weight:700;font-size:11px;color:#0f172a;margin-bottom:6px;padding-bottom:4px;border-bottom:1px solid #e2e8f0;';
+                header.textContent = `Pilih Item di Titik Ini (${group.length})`;
+                container.appendChild(header);
+
+                const list = document.createElement('div');
+                list.style.cssText = 'display:flex;flex-direction:column;gap:4px;max-height:175px;overflow-y:auto;';
+
+                group.forEach(({ node, nIdx }) => {
+                    const st = NODE_STYLE[node.type] ?? NODE_STYLE.Tiang;
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:5px 7px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;cursor:pointer;';
+                    btn.innerHTML = `
+                        <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+                            <span style="background:${st.bg};color:#fff;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;flex-shrink:0;">${escapeHtml(node.type)}</span>
+                            <span style="font-weight:600;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(node.name || node.type)}</span>
+                        </span>
+                        <span style="font-size:10px;color:#64748b;flex-shrink:0;">&rarr;</span>
+                    `;
+                    btn.onclick = () => {
+                        m.setPopupContent(buildDrawSinglePopup(node, nIdx, () => {
+                            m.setPopupContent(renderDrawPicker());
+                        }));
+                    };
+                    list.appendChild(btn);
+                });
+
+                container.appendChild(list);
+                return container;
+            };
+
+            m.bindPopup(() => renderDrawPicker());
+
+            m.on('dragend', () => {
+                const ll = m.getLatLng();
+                const newLat = Math.round(ll.lat * 1000000) / 1000000;
+                const newLng = Math.round(ll.lng * 1000000) / 1000000;
+                group.forEach(({ nIdx }) => {
+                    form.map_nodes[nIdx].lat = newLat;
+                    form.map_nodes[nIdx].lng = newLng;
+                });
+            });
+
+            m.addTo(drawMarkersGroup!);
+        }
+    }
 }
 
 async function initDrawMap() {
