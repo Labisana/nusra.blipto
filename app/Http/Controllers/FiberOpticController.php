@@ -176,6 +176,60 @@ class FiberOpticController extends Controller
         ]);
     }
 
+    public function addNode(Request $request, FiberOpticSegment $fiberOptic): RedirectResponse
+    {
+        abort_unless($request->user()->canManage(), 403, 'Anda tidak memiliki akses untuk menambah titik infrastruktur fiber optik.');
+
+        $validated = $request->validate([
+            'type' => ['required', 'string', Rule::in(['Tiang', 'Slack', 'ODC', 'JB', 'ODP'])],
+            'name' => ['nullable', 'string', 'max:100'],
+            'lat' => ['required', 'numeric', 'between:-90,90'],
+            'lng' => ['required', 'numeric', 'between:-180,180'],
+        ]);
+
+        $nodes = $fiberOptic->map_nodes ?? [];
+        $sameTypeCount = collect($nodes)->where('type', $validated['type'])->count() + 1;
+        $label = trim((string) ($validated['name'] ?? '')) ?: "{$validated['type']}-" . str_pad((string) $sameTypeCount, 2, '0', STR_PAD_LEFT);
+
+        $nodes[] = [
+            'type' => $validated['type'],
+            'name' => $label,
+            'lat' => round((float) $validated['lat'], 6),
+            'lng' => round((float) $validated['lng'], 6),
+        ];
+
+        $collectNames = fn (string $t): string => collect($nodes)
+            ->where('type', $t)
+            ->pluck('name')
+            ->map(fn ($v) => trim((string) $v))
+            ->filter()
+            ->implode(', ');
+
+        $fiberOptic->update([
+            'map_nodes' => $nodes,
+            'jumlah_tiang' => collect($nodes)->where('type', 'Tiang')->count(),
+            'jumlah_slack' => collect($nodes)->where('type', 'Slack')->count(),
+            'odc' => $collectNames('ODC') ?: $fiberOptic->odc,
+            'jb' => $collectNames('JB') ?: $fiberOptic->jb,
+            'odp' => $collectNames('ODP') ?: $fiberOptic->odp,
+        ]);
+
+        ActivityLogger::log(
+            'UPDATE',
+            'fiber_optic',
+            "Menambahkan titik {$validated['type']} ({$label}) pada segmen {$fiberOptic->segmen_id} via koordinat",
+            $fiberOptic,
+            $fiberOptic->segmen_id,
+            ['type' => $validated['type'], 'name' => $label, 'lat' => $validated['lat'], 'lng' => $validated['lng']],
+            $request->user(),
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => "Item {$validated['type']} ({$label}) berhasil ditambahkan ke segmen {$fiberOptic->segmen_id}.",
+        ]);
+    }
+
     public function destroy(Request $request, FiberOpticSegment $fiberOptic): RedirectResponse
     {
         abort_unless($request->user()->canManage(), 403, 'Anda tidak memiliki akses untuk menghapus data infrastruktur fiber optik.');

@@ -267,3 +267,35 @@ test('odp nodes link to matching customers and segment edit can delete map_nodes
     expect($seg->fresh()->map_nodes)->toHaveCount(1)
         ->and($seg->fresh()->jumlah_tiang)->toBe(0);
 });
+
+test('admin can add infrastructure item by coordinates directly to a segment', function () {
+    $admin = User::factory()->create(['role' => Role::Admin]);
+
+    $seg = FiberOpticSegment::create([
+        'no' => 1,
+        'segmen_id' => 'FO-COORD-01',
+        'nama_segmen' => 'Segmen Input Koordinat',
+        'klasifikasi' => 'Distribusi',
+        'letak_kabel' => 'Udara',
+        'jumlah_core' => 12,
+        'panjang_kabel' => 1000,
+    ]);
+
+    $response = $this->actingAs($admin)->post("/infrastruktur-fo/{$seg->id}/nodes", [
+        'type' => 'ODP',
+        'name' => 'ODP-COORD-01',
+        'lat' => -8.5833,
+        'lng' => 116.1167,
+    ]);
+
+    $response->assertRedirect();
+    $response->assertSessionHas('toast.type', 'success');
+
+    $fresh = $seg->fresh();
+    expect($fresh->map_nodes)->toHaveCount(1)
+        ->and($fresh->map_nodes[0]['type'])->toBe('ODP')
+        ->and($fresh->map_nodes[0]['name'])->toBe('ODP-COORD-01')
+        ->and($fresh->map_nodes[0]['lat'])->toBe(-8.5833)
+        ->and($fresh->map_nodes[0]['lng'])->toBe(116.1167)
+        ->and($fresh->odp)->toBe('ODP-COORD-01');
+});

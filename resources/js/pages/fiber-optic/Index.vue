@@ -1061,6 +1061,131 @@ function submitImport() {
         },
     });
 }
+
+// -------------------------------------------------------------
+// Input Item Infrastruktur dengan Koordinat (Dalam Form & Standalone)
+// -------------------------------------------------------------
+function parseLatLngString(raw: string): { lat: number; lng: number } | null {
+    const cleaned = raw.trim().replace(/[()]/g, '');
+    if (!cleaned) return null;
+    const parts = cleaned.split(/[\s,;]+/).filter(Boolean);
+    if (parts.length < 2) return null;
+    const lat = Number(parts[0]);
+    const lng = Number(parts[1]);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    return {
+        lat: Math.round(lat * 1000000) / 1000000,
+        lng: Math.round(lng * 1000000) / 1000000,
+    };
+}
+
+// A. Input koordinat di dalam modal Tambah / Edit Segmen
+const manualNodeType = ref<MapNodeType>('ODP');
+const manualNodeName = ref('');
+const manualNodeCoord = ref('');
+const manualNodeError = ref<string | null>(null);
+
+function addManualNodeByCoord() {
+    manualNodeError.value = null;
+    const parsed = parseLatLngString(manualNodeCoord.value);
+    if (!parsed) {
+        manualNodeError.value = 'Format koordinat tidak valid. Gunakan format: -8.583300, 116.116700';
+        return;
+    }
+
+    const type = manualNodeType.value;
+    const sameTypeCount = form.map_nodes.filter((n) => n.type === type).length + 1;
+    const label = manualNodeName.value.trim() || `${type}-${String(sameTypeCount).padStart(2, '0')}`;
+
+    form.map_nodes.push({
+        type,
+        name: label,
+        lat: parsed.lat,
+        lng: parsed.lng,
+    });
+    syncFormFieldsFromNodes();
+    syncDrawMap();
+    drawMap?.setView([parsed.lat, parsed.lng], 16);
+
+    manualNodeName.value = '';
+    manualNodeCoord.value = '';
+}
+
+// B. Modal Standalone: Input Item Infrastruktur dengan Koordinat
+const showCoordNodeModal = ref(false);
+const coordStringInput = ref('');
+const coordParseError = ref<string | null>(null);
+const coordNodeForm = useForm({
+    segment_id: '' as number | '',
+    type: 'ODP' as MapNodeType,
+    name: '',
+    lat: '' as number | '',
+    lng: '' as number | '',
+});
+
+function openCoordNodeModal() {
+    if (!canManage.value) return;
+    coordNodeForm.reset();
+    coordNodeForm.clearErrors();
+    coordNodeForm.segment_id = props.segments[0]?.id ?? '';
+    coordNodeForm.type = 'ODP';
+    coordStringInput.value = '';
+    coordParseError.value = null;
+    showCoordNodeModal.value = true;
+}
+
+function onCoordStringInput() {
+    coordParseError.value = null;
+    const parsed = parseLatLngString(coordStringInput.value);
+    if (parsed) {
+        coordNodeForm.lat = parsed.lat;
+        coordNodeForm.lng = parsed.lng;
+    }
+}
+
+function submitCoordNode() {
+    coordParseError.value = null;
+    if (!coordNodeForm.segment_id) return;
+
+    if (coordStringInput.value.trim() && (coordNodeForm.lat === '' || coordNodeForm.lng === '')) {
+        const parsed = parseLatLngString(coordStringInput.value);
+        if (!parsed) {
+            coordParseError.value = 'Format koordinat tidak valid. Contoh: -8.583300, 116.116700';
+            return;
+        }
+        coordNodeForm.lat = parsed.lat;
+        coordNodeForm.lng = parsed.lng;
+    }
+
+    const latNum = Number(coordNodeForm.lat);
+    const lngNum = Number(coordNodeForm.lng);
+    if (
+        coordNodeForm.lat === '' ||
+        coordNodeForm.lng === '' ||
+        Number.isNaN(latNum) ||
+        Number.isNaN(lngNum) ||
+        latNum < -90 ||
+        latNum > 90 ||
+        lngNum < -180 ||
+        lngNum > 180
+    ) {
+        coordParseError.value = 'Latitude (-90 s/d 90) dan Longitude (-180 s/d 180) wajib diisi dengan benar.';
+        return;
+    }
+
+    coordNodeForm.post(`/infrastruktur-fo/${coordNodeForm.segment_id}/nodes`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showCoordNodeModal.value = false;
+            nextTick(() => {
+                renderSegmentsOnMap(false);
+                mainMap?.setView([latNum, lngNum], 16);
+                mapCardRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+        },
+    });
+}
 </script>
 
 <template>
@@ -1098,6 +1223,15 @@ function submitImport() {
                 >
                     <Upload class="size-3.5" />
                     <span>Impor KMZ</span>
+                </button>
+                <button
+                    v-if="canManage"
+                    type="button"
+                    class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-700 shadow-2xs transition-all hover:bg-emerald-500/20 active:scale-95 dark:text-emerald-300"
+                    @click="openCoordNodeModal"
+                >
+                    <MapPin class="size-3.5" />
+                    <span>Input Item (Koordinat)</span>
                 </button>
                 <button
                     v-if="canManage"
@@ -1642,6 +1776,42 @@ function submitImport() {
                             />
                         </div>
 
+                        <!-- Input Item Langsung dengan Koordinat (Lat, Lng) -->
+                        <div class="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-background/80 p-2">
+                            <span class="text-[11px] font-bold text-foreground">Input via Koordinat:</span>
+                            <select
+                                v-model="manualNodeType"
+                                class="h-7 rounded-lg border border-border bg-background px-2 text-[11px] font-semibold focus:border-[#fb4f00] focus:outline-none"
+                            >
+                                <option value="Tiang">Tiang</option>
+                                <option value="Slack">Slack</option>
+                                <option value="ODC">ODC</option>
+                                <option value="JB">JB</option>
+                                <option value="ODP">ODP</option>
+                            </select>
+                            <input
+                                v-model="manualNodeName"
+                                type="text"
+                                :list="manualNodeType === 'ODP' ? 'customer-odp-list' : undefined"
+                                placeholder="Nama / Label item..."
+                                class="h-7 w-36 rounded-lg border border-border bg-background px-2 text-[11px] focus:border-[#fb4f00] focus:outline-none"
+                            />
+                            <input
+                                v-model="manualNodeCoord"
+                                type="text"
+                                placeholder="Lat, Lng (contoh: -8.5833, 116.1167)"
+                                class="h-7 flex-1 min-w-[190px] rounded-lg border border-border bg-background px-2 font-mono text-[11px] focus:border-[#fb4f00] focus:outline-none"
+                            />
+                            <button
+                                type="button"
+                                class="inline-flex h-7 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-[11px] font-bold text-white hover:bg-emerald-500"
+                                @click="addManualNodeByCoord"
+                            >
+                                <Plus class="size-3" /> Tambah ke Peta
+                            </button>
+                            <p v-if="manualNodeError" class="w-full text-[11px] text-destructive">{{ manualNodeError }}</p>
+                        </div>
+
                         <div ref="drawMapContainer" class="relative z-0 h-[320px] w-full rounded-xl border border-border overflow-hidden"></div>
 
                         <!-- CRUD Daftar Item Infrastruktur (Tiang, Slack, ODC, JB, ODP) -->
@@ -1693,8 +1863,23 @@ function submitImport() {
                                                     @input="onNodeEdited"
                                                 />
                                             </td>
-                                            <td class="px-2 py-1.5 font-mono text-[10px] text-muted-foreground whitespace-nowrap">
-                                                {{ node.lat.toFixed(5) }}, {{ node.lng.toFixed(5) }}
+                                            <td class="px-2 py-1.5">
+                                                <div class="flex items-center gap-1">
+                                                    <input
+                                                        v-model.number="node.lat"
+                                                        type="number"
+                                                        step="any"
+                                                        class="h-7 w-24 rounded-lg border border-border bg-background px-1.5 font-mono text-[10px] focus:border-[#fb4f00] focus:outline-none"
+                                                        @change="onNodeEdited"
+                                                    />
+                                                    <input
+                                                        v-model.number="node.lng"
+                                                        type="number"
+                                                        step="any"
+                                                        class="h-7 w-24 rounded-lg border border-border bg-background px-1.5 font-mono text-[10px] focus:border-[#fb4f00] focus:outline-none"
+                                                        @change="onNodeEdited"
+                                                    />
+                                                </div>
                                             </td>
                                             <td class="px-2 py-1.5 text-right">
                                                 <button
@@ -1779,6 +1964,122 @@ function submitImport() {
                             class="rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"
                         >
                             {{ importForm.processing ? 'Mengimpor...' : 'Mulai Impor KMZ' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </Teleport>
+
+    <!-- Modal Input Item Infrastruktur dengan Koordinat -->
+    <Teleport to="body">
+        <div v-if="showCoordNodeModal" class="fixed inset-0 z-[9999] flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-black/60 backdrop-blur-xs" @click="showCoordNodeModal = false"></div>
+            <div class="relative z-10 w-full max-w-md rounded-2xl border bg-card p-5 shadow-2xl">
+                <div class="flex items-center justify-between border-b pb-3">
+                    <div class="flex items-center gap-2">
+                        <MapPin class="size-4 text-emerald-600" />
+                        <h3 class="text-sm font-bold text-foreground">Input Item dengan Koordinat</h3>
+                    </div>
+                    <button type="button" class="rounded-lg p-1 hover:bg-muted" @click="showCoordNodeModal = false">
+                        <X class="size-4" />
+                    </button>
+                </div>
+
+                <form class="mt-4 space-y-3" @submit.prevent="submitCoordNode">
+                    <div>
+                        <label class="text-xs font-semibold text-foreground">Pilih Segmen *</label>
+                        <select
+                            v-model="coordNodeForm.segment_id"
+                            required
+                            class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        >
+                            <option value="" disabled>Pilih Segmen...</option>
+                            <option v-for="s in segments" :key="s.id" :value="s.id">
+                                {{ s.segmen_id }} - {{ s.nama_segmen }}
+                            </option>
+                        </select>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">Jenis Item *</label>
+                            <select
+                                v-model="coordNodeForm.type"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold focus:border-[#fb4f00] focus:outline-none"
+                            >
+                                <option value="Tiang">Tiang</option>
+                                <option value="Slack">Slack</option>
+                                <option value="ODC">ODC</option>
+                                <option value="JB">JB</option>
+                                <option value="ODP">ODP</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">Nama / Label</label>
+                            <input
+                                v-model="coordNodeForm.name"
+                                type="text"
+                                :list="coordNodeForm.type === 'ODP' ? 'customer-odp-list' : undefined"
+                                :placeholder="coordNodeForm.type === 'ODP' ? 'Contoh: ODP-MTR-01' : 'Opsional...'"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-semibold text-foreground">Tempel Koordinat (Lat, Lng)</label>
+                        <input
+                            v-model="coordStringInput"
+                            type="text"
+                            placeholder="Contoh: -8.583300, 116.116700"
+                            class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 font-mono text-xs focus:border-[#fb4f00] focus:outline-none"
+                            @input="onCoordStringInput"
+                        />
+                        <p class="mt-0.5 text-[10px] text-muted-foreground">Tempel dari Google Maps untuk mengisi Latitude &amp; Longitude otomatis.</p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">Latitude *</label>
+                            <input
+                                v-model.number="coordNodeForm.lat"
+                                type="number"
+                                step="any"
+                                required
+                                placeholder="-8.583300"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 font-mono text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold text-foreground">Longitude *</label>
+                            <input
+                                v-model.number="coordNodeForm.lng"
+                                type="number"
+                                step="any"
+                                required
+                                placeholder="116.116700"
+                                class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 font-mono text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+                        </div>
+                    </div>
+
+                    <p v-if="coordParseError" class="text-xs text-destructive">{{ coordParseError }}</p>
+
+                    <div class="flex items-center justify-end gap-2 border-t pt-3">
+                        <button
+                            type="button"
+                            class="rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted"
+                            @click="showCoordNodeModal = false"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="coordNodeForm.processing"
+                            class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        >
+                            {{ coordNodeForm.processing ? 'Menyimpan...' : 'Simpan ke Peta' }}
                         </button>
                     </div>
                 </form>

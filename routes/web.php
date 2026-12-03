@@ -117,6 +117,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('infrastruktur-fo', [FiberOpticController::class, 'index'])->name('fiber-optic.index');
     Route::post('infrastruktur-fo', [FiberOpticController::class, 'store'])->name('fiber-optic.store');
     Route::put('infrastruktur-fo/{fiberOptic}', [FiberOpticController::class, 'update'])->name('fiber-optic.update');
+    Route::post('infrastruktur-fo/{fiberOptic}/nodes', [FiberOpticController::class, 'addNode'])->name('fiber-optic.add-node');
     Route::delete('infrastruktur-fo/{fiberOptic}', [FiberOpticController::class, 'destroy'])->name('fiber-optic.destroy');
     Route::get('infrastruktur-fo/export-kmz', [FiberOpticController::class, 'exportKmz'])->name('fiber-optic.export-kmz');
     Route::post('infrastruktur-fo/import-kmz', [FiberOpticController::class, 'importKmz'])->name('fiber-optic.import-kmz');
