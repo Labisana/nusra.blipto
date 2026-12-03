@@ -516,8 +516,73 @@ function removePhoto(index: number) {
     reportForm.attachments.splice(index, 1);
 }
 
+const missingReportFields = computed<string[]>(() => {
+    const missing: string[] = [];
+
+    if (!reportForm.actual_finished_at) {
+        missing.push('Waktu Selesai Aktual');
+    }
+    if (!reportForm.technical_summary || !reportForm.technical_summary.trim()) {
+        missing.push('Ringkasan Teknis & Hasil Uji');
+    }
+
+    const net = reportForm.network_details;
+    if (!net.bts_bsc_id) {
+        missing.push('BTS/BSC');
+    }
+    if (!net.jenis_router || !net.jenis_router.trim()) {
+        missing.push('Jenis Router');
+    }
+
+    const lastmile = activeWoForReport.value?.customer?.lastmile?.toUpperCase();
+    if (lastmile === 'WIRELESS') {
+        if (!net.radio_station || !net.radio_station.trim()) {
+            missing.push('Radio Station');
+        }
+        if (!net.ap_sektor || !net.ap_sektor.trim()) {
+            missing.push('AP Sektor');
+        }
+    } else {
+        if (!net.onu_ont || !net.onu_ont.trim()) {
+            missing.push('ONU / ONT');
+        }
+        if (!net.odp || !net.odp.trim()) {
+            missing.push('ODP');
+        }
+        if (!net.pon_port || !net.pon_port.trim()) {
+            missing.push('PON Port');
+        }
+    }
+
+    if (reportForm.materials.length === 0) {
+        missing.push('Perangkat & Material Terpasang');
+    } else {
+        const hasInvalidMaterial = reportForm.materials.some((line) => {
+            if (!line.item_id || !line.quantity || Number(line.quantity) <= 0) {
+                return true;
+            }
+            const itemObj = props.items.find((i) => i.id === line.item_id);
+            if (itemObj?.type === 'serial' && (!line.serial_numbers || line.serial_numbers.length === 0)) {
+                return true;
+            }
+            return false;
+        });
+        if (hasInvalidMaterial) {
+            missing.push('Detail & Serial Number Perangkat');
+        }
+    }
+
+    if (!reportForm.attachments || reportForm.attachments.length === 0) {
+        missing.push('Dokumentasi Foto (min. 1 foto)');
+    }
+
+    return missing;
+});
+
+const isReportFormComplete = computed<boolean>(() => missingReportFields.value.length === 0);
+
 function submitReport() {
-    if (!activeWoForReport.value) return;
+    if (!activeWoForReport.value || !isReportFormComplete.value) return;
     reportForm.post(`/work-orders/${activeWoForReport.value.id}/report`, {
         preserveScroll: true,
         onSuccess: () => {
@@ -1432,9 +1497,10 @@ function statusBadge(status: string) {
 
                             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 pt-1">
                                 <div class="grid gap-1">
-                                    <label class="text-xs font-medium text-foreground">BTS/BSC</label>
+                                    <label class="text-xs font-medium text-foreground">BTS/BSC <span class="text-rose-500">*</span></label>
                                     <select
                                         v-model="reportForm.network_details.bts_bsc_id"
+                                        required
                                         class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground focus:border-[#fb4f00]"
                                     >
                                         <option :value="null">Pilih BTS/BSC tujuan...</option>
@@ -1445,12 +1511,13 @@ function statusBadge(status: string) {
                                 </div>
                                 <div class="grid gap-1">
                                     <div class="flex items-center justify-between">
-                                        <label class="text-xs font-medium text-foreground">Jenis Router</label>
+                                        <label class="text-xs font-medium text-foreground">Jenis Router <span class="text-rose-500">*</span></label>
                                         <span v-if="warehouseRouters.length > 0" class="text-[10px] text-emerald-600 font-semibold">Bawaan Gudang:</span>
                                     </div>
                                     <input
                                         v-model="reportForm.network_details.jenis_router"
                                         type="text"
+                                        required
                                         list="warehouse-routers-list"
                                         placeholder="Contoh: Mikrotik RB750Gr3 / ZTE"
                                         class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
@@ -1476,12 +1543,13 @@ function statusBadge(status: string) {
                                 <template v-if="activeWoForReport?.customer?.lastmile?.toUpperCase() === 'FO' || (!activeWoForReport?.customer?.lastmile)">
                                     <div class="grid gap-1">
                                         <div class="flex items-center justify-between">
-                                            <label class="text-xs font-medium text-foreground">ONU / ONT</label>
+                                            <label class="text-xs font-medium text-foreground">ONU / ONT <span class="text-rose-500">*</span></label>
                                             <span v-if="warehouseOnus.length > 0" class="text-[10px] text-emerald-600 font-semibold">Bawaan Gudang:</span>
                                         </div>
                                         <input
                                             v-model="reportForm.network_details.onu_ont"
                                             type="text"
+                                            required
                                             list="warehouse-onus-list"
                                             placeholder="Contoh: ZTE F609 / Huawei HG8245"
                                             class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
@@ -1504,19 +1572,21 @@ function statusBadge(status: string) {
                                         </div>
                                     </div>
                                     <div class="grid gap-1">
-                                        <label class="text-xs font-medium text-foreground">ODP</label>
+                                        <label class="text-xs font-medium text-foreground">ODP <span class="text-rose-500">*</span></label>
                                         <input
                                             v-model="reportForm.network_details.odp"
                                             type="text"
+                                            required
                                             placeholder="Contoh: ODP-DPS-01/12"
                                             class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
                                         />
                                     </div>
                                     <div class="grid gap-1">
-                                        <label class="text-xs font-medium text-foreground">PON Port</label>
+                                        <label class="text-xs font-medium text-foreground">PON Port <span class="text-rose-500">*</span></label>
                                         <input
                                             v-model="reportForm.network_details.pon_port"
                                             type="text"
+                                            required
                                             placeholder="Contoh: Port 3"
                                             class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
                                         />
@@ -1527,12 +1597,13 @@ function statusBadge(status: string) {
                                 <template v-if="activeWoForReport?.customer?.lastmile?.toUpperCase() === 'WIRELESS'">
                                     <div class="grid gap-1">
                                         <div class="flex items-center justify-between">
-                                            <label class="text-xs font-medium text-foreground">Radio Station</label>
+                                            <label class="text-xs font-medium text-foreground">Radio Station <span class="text-rose-500">*</span></label>
                                             <span v-if="warehouseRadios.length > 0" class="text-[10px] text-amber-600 font-semibold">Bawaan Gudang:</span>
                                         </div>
                                         <input
                                             v-model="reportForm.network_details.radio_station"
                                             type="text"
+                                            required
                                             list="warehouse-radios-list"
                                             placeholder="Contoh: LHG 5 / PowerBeam"
                                             class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
@@ -1555,10 +1626,11 @@ function statusBadge(status: string) {
                                         </div>
                                     </div>
                                     <div class="grid gap-1">
-                                        <label class="text-xs font-medium text-foreground">AP Sektor</label>
+                                        <label class="text-xs font-medium text-foreground">AP Sektor <span class="text-rose-500">*</span></label>
                                         <input
                                             v-model="reportForm.network_details.ap_sektor"
                                             type="text"
+                                            required
                                             placeholder="Contoh: Sektor Utara / AP-01"
                                             class="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground focus:border-[#fb4f00]"
                                         />
@@ -1640,7 +1712,17 @@ function statusBadge(status: string) {
 
                         <!-- Bukti Foto Pemasangan -->
                         <div class="space-y-2">
-                            <label class="text-xs font-bold text-foreground">Bukti Foto Pemasangan</label>
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-bold text-foreground">
+                                    Dokumentasi Foto <span class="text-rose-500">*</span>
+                                </label>
+                                <span
+                                    class="text-[11px] font-semibold"
+                                    :class="reportForm.attachments.length > 0 ? 'text-emerald-600' : 'text-rose-500'"
+                                >
+                                    {{ reportForm.attachments.length > 0 ? `${reportForm.attachments.length} foto terlampir` : 'Wajib unggah minimal 1 foto' }}
+                                </span>
+                            </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <label class="flex size-20 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/40 text-muted-foreground transition-all hover:border-[#fb4f00] hover:text-[#fb4f00]">
                                     <Camera class="size-5" />
@@ -1661,6 +1743,15 @@ function statusBadge(status: string) {
                             </div>
                         </div>
 
+                        <!-- Checklist Kelengkapan Form -->
+                        <div
+                            v-if="!isReportFormComplete"
+                            class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-300"
+                        >
+                            <p class="font-bold">Lengkapi seluruh data berikut sebelum mengirim laporan:</p>
+                            <p class="mt-0.5 leading-relaxed">{{ missingReportFields.join(' • ') }}</p>
+                        </div>
+
                         <div class="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
                             <button
                                 type="button"
@@ -1671,8 +1762,8 @@ function statusBadge(status: string) {
                             </button>
                             <button
                                 type="submit"
-                                :disabled="reportForm.processing"
-                                class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 disabled:opacity-50"
+                                :disabled="reportForm.processing || !isReportFormComplete"
+                                class="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {{ reportForm.processing ? 'Mengirim...' : 'Kirim Laporan Penyelesaian' }}
                             </button>

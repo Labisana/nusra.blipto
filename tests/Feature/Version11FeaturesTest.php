@@ -421,6 +421,7 @@ test('technician must process outgoing warehouse items before submitting install
     // 3. Now technician can submit installation report
     $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
         'technical_summary' => 'Instalasi berhasil diselesaikan dengan baik',
+        'attachments' => ['data:image/png;base64,iVBORw0KGgo='],
         'materials' => [
             ['item_id' => $item->id, 'item_name' => $item->name, 'quantity' => 1],
         ],
@@ -478,6 +479,7 @@ test('installation verification creates serialized active devices without duplic
     // Technician submits report with materials having serial numbers and network_details filled
     $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
         'technical_summary' => 'Instalasi FO selesai dengan ONT dan Router',
+        'attachments' => ['data:image/png;base64,iVBORw0KGgo='],
         'materials' => [
             [
                 'item_id' => $onuItem->id,
@@ -642,6 +644,7 @@ test('work order dismantle requires incoming stock before technician report', fu
     // Technician submits report again -> successful
     $responseWithStock = $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
         'technical_summary' => 'Dismantle selesai, router telah diserahkan ke gudang.',
+        'attachments' => ['data:image/png;base64,iVBORw0KGgo='],
         'materials' => [
             [
                 'item_id' => $item->id,
@@ -836,6 +839,7 @@ test('dismantle completion report auto fills bts, odp, and pon from customer dat
     $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
         'actual_finished_at' => now()->toDateTimeString(),
         'technical_summary' => 'Dismantle selesai, perangkat ditarik ke gudang',
+        'attachments' => ['data:image/png;base64,iVBORw0KGgo='],
         'materials' => [
             [
                 'item_id' => $item->id,
@@ -1007,10 +1011,26 @@ test('technician must start execution (Mulai Eksekusi) before reporting completi
     expect($wo->fresh()->status)->toBe(WorkOrderStatus::InProgress)
         ->and($wo->fresh()->started_at)->not->toBeNull();
 
-    // 3. Now technician can submit the completion report
+    // 3. Submitting report without photo documentation (attachments) must fail validation
+    $noPhotoResponse = $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
+        'actual_finished_at' => now()->toDateTimeString(),
+        'technical_summary' => 'Instalasi sukses setelah mulai eksekusi',
+        'materials' => [
+            [
+                'item_id' => $item->id,
+                'item_name' => 'Kabel UTP Cat6',
+                'quantity' => 10,
+            ],
+        ],
+    ]);
+    $noPhotoResponse->assertSessionHasErrors(['attachments']);
+    expect($wo->fresh()->status)->toBe(WorkOrderStatus::InProgress);
+
+    // 4. Now technician submits the completion report WITH photo documentation
     $successResponse = $this->actingAs($technician)->post("/work-orders/{$wo->id}/report", [
         'actual_finished_at' => now()->toDateTimeString(),
         'technical_summary' => 'Instalasi sukses setelah mulai eksekusi',
+        'attachments' => ['data:image/png;base64,iVBORw0KGgo='],
         'materials' => [
             [
                 'item_id' => $item->id,
