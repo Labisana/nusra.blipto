@@ -90,12 +90,15 @@ const props = defineProps<{
     preventiveSchedules: PreventiveScheduleRow[];
     preventiveSummary: PreventiveSummary;
     technicians: TechnicianOption[];
+    canViewPreventive?: boolean;
     filters: { q: string; month: string };
     statuses: string[];
 }>();
 
 const { roleLabel, canManage, isSpv, isManager, user } = useRole();
-const canSchedulePreventive = computed(() => isSpv.value || isManager.value);
+const canSchedulePreventive = computed(
+    () => Boolean(props.canViewPreventive) && (isSpv.value || isManager.value),
+);
 
 const showForm = ref(false);
 const editingId = ref<number | null>(null);
@@ -384,7 +387,7 @@ function formatMonthLabel(ym: string): string {
             v-if="!canManage"
             class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300"
         >
-            Peran Teknisi dapat melihat data BTS/BSC serta memulai dan melaporkan hasil kegiatan preventive yang ditugaskan.
+            Peran Teknisi hanya dapat melihat data BTS/BSC (tanpa tambah, edit, atau hapus).
         </div>
 
         <!-- Daftar Titik BTS/BSC + Jatah Preventive -->
@@ -434,7 +437,7 @@ function formatMonthLabel(ym: string): string {
                             <th class="px-4 py-3">Nama Site BTS/BSC</th>
                             <th class="px-4 py-3">Alamat Lokasi</th>
                             <th class="px-4 py-3">Jatah Preventive</th>
-                            <th class="px-4 py-3">Progress ({{ formatMonthLabel(preventiveSummary.month) }})</th>
+                            <th v-if="canSchedulePreventive" class="px-4 py-3">Progress ({{ formatMonthLabel(preventiveSummary.month) }})</th>
                             <th class="px-4 py-3">Status</th>
                             <th class="px-4 py-3 text-right">Aksi</th>
                         </tr>
@@ -470,7 +473,7 @@ function formatMonthLabel(ym: string): string {
                                 </span>
                                 <span v-else class="text-muted-foreground">-</span>
                             </td>
-                            <td class="min-w-[170px] px-4 py-3">
+                            <td v-if="canSchedulePreventive" class="min-w-[170px] px-4 py-3">
                                 <button
                                     v-if="r.monthly_visit_quota > 0"
                                     type="button"
@@ -529,7 +532,7 @@ function formatMonthLabel(ym: string): string {
                         </tr>
                         <tr v-if="!filtered.length">
                             <td
-                                colspan="7"
+                                :colspan="canSchedulePreventive ? 7 : 6"
                                 class="px-4 py-8 text-center text-muted-foreground"
                             >
                                 Tidak ada data BTS/BSC yang sesuai.
@@ -541,12 +544,13 @@ function formatMonthLabel(ym: string): string {
             <div
                 class="border-t border-border/70 px-4 py-2.5 text-xs text-muted-foreground"
             >
-                Total {{ filtered.length }} data BTS/BSC · Total jatah preventive {{ formatMonthLabel(preventiveSummary.month) }}: <strong class="text-foreground">{{ preventiveSummary.total_quota }} visit</strong>.
+                Total {{ filtered.length }} data BTS/BSC<template v-if="canSchedulePreventive"> · Total jatah preventive {{ formatMonthLabel(preventiveSummary.month) }}: <strong class="text-foreground">{{ preventiveSummary.total_quota }} visit</strong></template>.
             </div>
         </div>
 
-        <!-- Jadwal Preventive Bulanan BTS/BSC -->
+        <!-- Jadwal Preventive Bulanan BTS/BSC (Khusus SPV & Manager) -->
         <div
+            v-if="canSchedulePreventive"
             id="jadwal-preventive-section"
             class="rounded-2xl border border-border/80 bg-card shadow-2xs"
         >

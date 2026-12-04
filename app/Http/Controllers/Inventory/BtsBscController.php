@@ -22,6 +22,9 @@ class BtsBscController extends Controller
 {
     public function index(Request $request, BtsPreventiveService $preventiveService): Response
     {
+        $user = $request->user();
+        $canViewPreventive = $user->isSpv() || $user->isManager();
+
         $search = $request->string('q')->toString();
         $month = (string) $request->input('month', now()->format('Y-m'));
         if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
@@ -29,24 +32,28 @@ class BtsBscController extends Controller
         }
 
         // Otomatis memastikan seluruh BTS/BSC aktif memiliki jatah jadwal preventive pada bulan terpilih
-        $preventiveService->ensureMonthlySchedules($month);
+        if ($canViewPreventive) {
+            $preventiveService->ensureMonthlySchedules($month);
+        }
 
         $btsModels = BtsBsc::query()
             ->search($search)
             ->orderBy('nama')
             ->get();
 
-        $schedules = BtsPreventiveSchedule::query()
-            ->with([
-                'btsBsc:id,nama,alamat,monthly_visit_quota',
-                'assignedTechnician:id,name,email,role',
-                'assigner:id,name',
-                'completer:id,name',
-            ])
-            ->forPeriod($month)
-            ->orderBy('bts_bsc_id')
-            ->orderBy('visit_sequence')
-            ->get();
+        $schedules = $canViewPreventive
+            ? BtsPreventiveSchedule::query()
+                ->with([
+                    'btsBsc:id,nama,alamat,monthly_visit_quota',
+                    'assignedTechnician:id,name,email,role',
+                    'assigner:id,name',
+                    'completer:id,name',
+                ])
+                ->forPeriod($month)
+                ->orderBy('bts_bsc_id')
+                ->orderBy('visit_sequence')
+                ->get()
+            : collect();
 
         $progressByBts = [];
         foreach ($schedules as $s) {
@@ -112,26 +119,29 @@ class BtsBscController extends Controller
             'completer_name' => $s->completer?->name,
         ])->values();
 
-        $technicianRoleValues = array_map(fn (Role $r) => $r->value, Role::technicianRoles());
-        $technicians = User::query()
-            ->whereIn('role', Role::technicianRoles())
-            ->orderBy('name')
-            ->get(['id', 'name', 'email', 'role']);
-
-        // Jika belum ada user dengan role teknisi, tampilkan semua user aktif agar SPV/Manager tetap bisa menugaskan
-        if ($technicians->isEmpty()) {
+        $technicianOptions = collect();
+        if ($canViewPreventive) {
+            $technicianRoleValues = array_map(fn (Role $r) => $r->value, Role::technicianRoles());
             $technicians = User::query()
+                ->whereIn('role', Role::technicianRoles())
                 ->orderBy('name')
                 ->get(['id', 'name', 'email', 'role']);
-        }
 
-        $technicianOptions = $technicians->map(fn (User $u) => [
-            'id' => $u->id,
-            'name' => $u->name,
-            'email' => $u->email,
-            'role_label' => $u->role?->label() ?? (string) $u->role,
-            'is_technician_role' => in_array($u->role?->value ?? (string) $u->role, $technicianRoleValues, true),
-        ])->values();
+            // Jika belum ada user dengan role teknisi, tampilkan semua user aktif agar SPV/Manager tetap bisa menugaskan
+            if ($technicians->isEmpty()) {
+                $technicians = User::query()
+                    ->orderBy('name')
+                    ->get(['id', 'name', 'email', 'role']);
+            }
+
+            $technicianOptions = $technicians->map(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'role_label' => $u->role?->label() ?? (string) $u->role,
+                'is_technician_role' => in_array($u->role?->value ?? (string) $u->role, $technicianRoleValues, true),
+            ])->values();
+        }
 
         $preventiveSummary = [
             'month' => $month,
@@ -147,6 +157,7 @@ class BtsBscController extends Controller
             'preventiveSchedules' => $preventiveSchedules,
             'preventiveSummary' => $preventiveSummary,
             'technicians' => $technicianOptions,
+            'canViewPreventive' => $canViewPreventive,
             'filters' => [
                 'q' => $search,
                 'month' => $month,
