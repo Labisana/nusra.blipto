@@ -415,14 +415,25 @@ class BtsBscController extends Controller
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'min:3', 'max:3000'],
             'checklist_data' => ['nullable'],
-            'photos' => ['required', 'array', 'min:1'],
-            'photos.*' => ['required', 'image', 'max:5120'],
+            'photos' => ['nullable', 'array'],
+            'photos.*' => ['image', 'max:5120'],
+            'item_photos' => ['nullable', 'array'],
+            'item_photos.*' => ['image', 'max:5120'],
         ], [
-            'photos.required' => 'Photo dokumentasi wajib diunggah minimal 1 foto.',
-            'photos.min' => 'Photo dokumentasi wajib diunggah minimal 1 foto.',
             'photos.*.image' => 'File dokumentasi harus berupa gambar (JPG/PNG/WEBP).',
             'photos.*.max' => 'Ukuran maksimal setiap foto adalah 5 MB.',
+            'item_photos.*.image' => 'Foto item pengecekan harus berupa gambar (JPG/PNG/WEBP).',
+            'item_photos.*.max' => 'Ukuran maksimal setiap foto item adalah 5 MB.',
         ]);
+
+        $generalPhotos = $request->file('photos', []);
+        $itemPhotos = $request->file('item_photos', []);
+
+        if (empty($generalPhotos) && empty($itemPhotos)) {
+            return back()->withErrors([
+                'photos' => 'Photo dokumentasi wajib diunggah minimal 1 foto (pada item pengecekan atau dokumentasi tambahan).',
+            ]);
+        }
 
         $checklistData = $validated['checklist_data'] ?? null;
         if (is_string($checklistData)) {
@@ -431,9 +442,40 @@ class BtsBscController extends Controller
         }
 
         $attachments = $schedule->attachments ?? [];
-        foreach ($request->file('photos', []) as $photo) {
+        $itemPhotoUrls = [];
+
+        foreach ($itemPhotos as $itemCode => $photo) {
+            if (! $photo) {
+                continue;
+            }
+            $storedPath = $photo->store("preventive-photos/{$schedule->period_month}", 'public');
+            $url = '/storage/' . ltrim($storedPath, '/');
+            $itemPhotoUrls[(string) $itemCode] = $url;
+            $attachments[] = $url;
+        }
+
+        foreach ($generalPhotos as $photo) {
+            if (! $photo) {
+                continue;
+            }
             $storedPath = $photo->store("preventive-photos/{$schedule->period_month}", 'public');
             $attachments[] = '/storage/' . ltrim($storedPath, '/');
+        }
+
+        // Sematkan photo_url ke masing-masing item checklist yang memiliki foto
+        if (is_array($checklistData) && ! empty($itemPhotoUrls)) {
+            foreach ($checklistData as $sectionKey => &$sectionVal) {
+                if (! is_array($sectionVal)) {
+                    continue;
+                }
+                foreach ($sectionVal as &$item) {
+                    if (is_array($item) && isset($item['code']) && isset($itemPhotoUrls[(string) $item['code']])) {
+                        $item['photo_url'] = $itemPhotoUrls[(string) $item['code']];
+                    }
+                }
+                unset($item);
+            }
+            unset($sectionVal);
         }
 
         $schedule->update([

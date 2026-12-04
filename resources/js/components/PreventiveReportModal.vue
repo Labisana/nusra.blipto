@@ -11,7 +11,7 @@ import {
     X,
     Zap,
 } from '@lucide/vue';
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 
 export type PreventiveScheduleForReport = {
     id: number;
@@ -105,7 +105,18 @@ function createInitialChecklist() {
         pln_daya_kva: '',
         pln_type: 'Prabayar' as 'Prabayar' | 'Pasca Bayar',
         pln_kwh_meter: '',
-        electrical_pln: makeItems([
+
+        // 1 Phase: P x N, P x G, N x G, Arus Beban (+ Box Panel PLN)
+        electrical_pln_1phase: makeItems([
+            { code: '3.2.5', label: 'P x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.2.6', label: 'P x G (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.2.7', label: 'N x G (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.2.8', label: 'Arus Beban (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.2.9', label: 'Kondisi Box Panel PLN' },
+        ]),
+
+        // 3 Phase: R x N, S x N, T x N, N x G, Arus R, S, T, N, Box Panel PLN
+        electrical_pln_3phase: makeItems([
             { code: '3.2.5', label: 'R x N (Volt)', valuePlaceholder: 'Volt' },
             { code: '3.2.6', label: 'S x N (Volt)', valuePlaceholder: 'Volt' },
             { code: '3.2.7', label: 'T x N (Volt)', valuePlaceholder: 'Volt' },
@@ -169,13 +180,30 @@ function createInitialChecklist() {
 
 const activeTab = ref<'tower' | 'civil' | 'electrical' | 'ups' | 'summary'>('tower');
 const checklist = reactive(createInitialChecklist());
+
+// Foto per item pengecekan (key = kode item, misal "1.1", "2.1.1", "3.2.5", dll.)
+const itemPhotoFiles = ref<Record<string, File>>({});
+const itemPhotoPreviews = ref<Record<string, string>>({});
+
+// Foto dokumentasi tambahan di Tab 5
 const photoFiles = ref<File[]>([]);
 const photoPreviews = ref<string[]>([]);
+
+const totalPhotosCount = computed(
+    () => Object.keys(itemPhotoFiles.value).length + photoFiles.value.length,
+);
+
+const activePlnItems = computed(() =>
+    checklist.pln_phase === '1 Phase'
+        ? checklist.electrical_pln_1phase
+        : checklist.electrical_pln_3phase,
+);
 
 const form = useForm({
     result_summary: '',
     checklist_data: '',
     photos: [] as File[],
+    item_photos: {} as Record<string, File>,
 });
 
 watch(
@@ -184,14 +212,49 @@ watch(
         if (isOpen) {
             activeTab.value = 'tower';
             Object.assign(checklist, createInitialChecklist());
-            photoFiles.value = [];
+
+            Object.values(itemPhotoPreviews.value).forEach((u) => URL.revokeObjectURL(u));
+            itemPhotoFiles.value = {};
+            itemPhotoPreviews.value = {};
+
             photoPreviews.value.forEach((u) => URL.revokeObjectURL(u));
+            photoFiles.value = [];
             photoPreviews.value = [];
+
             form.clearErrors();
             form.result_summary = props.schedule?.result_summary ?? '';
         }
     },
 );
+
+function onItemPhotoChange(code: string, event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    if (itemPhotoPreviews.value[code]) {
+        URL.revokeObjectURL(itemPhotoPreviews.value[code]);
+    }
+    itemPhotoFiles.value = { ...itemPhotoFiles.value, [code]: file };
+    itemPhotoPreviews.value = {
+        ...itemPhotoPreviews.value,
+        [code]: URL.createObjectURL(file),
+    };
+    input.value = '';
+}
+
+function removeItemPhoto(code: string) {
+    if (itemPhotoPreviews.value[code]) {
+        URL.revokeObjectURL(itemPhotoPreviews.value[code]);
+    }
+    const nextFiles = { ...itemPhotoFiles.value };
+    delete nextFiles[code];
+    itemPhotoFiles.value = nextFiles;
+
+    const nextPrev = { ...itemPhotoPreviews.value };
+    delete nextPrev[code];
+    itemPhotoPreviews.value = nextPrev;
+}
 
 function onPhotoChange(event: Event) {
     const input = event.target as HTMLInputElement;
@@ -213,13 +276,34 @@ function submit() {
     if (!props.schedule) return;
 
     const payloadChecklist = {
-        ...checklist,
+        tower: checklist.tower,
+        tower_note: checklist.tower_note,
+        civil_outdoor: checklist.civil_outdoor,
+        civil_shelter: checklist.civil_shelter,
+        civil_note: checklist.civil_note,
+        electrical_ac: checklist.electrical_ac,
+        pln_phase: checklist.pln_phase,
+        pln_daya_kva: checklist.pln_daya_kva,
+        pln_type: checklist.pln_type,
+        pln_kwh_meter: checklist.pln_kwh_meter,
+        electrical_pln:
+            checklist.pln_phase === '1 Phase'
+                ? checklist.electrical_pln_1phase
+                : checklist.electrical_pln_3phase,
+        has_genset: checklist.has_genset,
         electrical_genset: checklist.has_genset ? checklist.electrical_genset : [],
+        has_ats: checklist.has_ats,
         electrical_ats: checklist.has_ats ? checklist.electrical_ats : [],
+        electrical_note: checklist.electrical_note,
+        ups_items: checklist.ups_items,
+        ups_batteries: checklist.ups_batteries,
+        ups_output: checklist.ups_output,
+        ups_note: checklist.ups_note,
     };
 
     form.checklist_data = JSON.stringify(payloadChecklist);
     form.photos = photoFiles.value;
+    form.item_photos = itemPhotoFiles.value;
 
     form.post(`/bts-bsc/preventive/${props.schedule.id}/complete`, {
         forceFormData: true,
@@ -253,7 +337,7 @@ const tabs = [
         >
             <div class="fixed inset-0 bg-black/60 backdrop-blur-xs" @click="emit('close')"></div>
             <div
-                class="relative z-10 flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl sm:max-w-4xl sm:rounded-2xl"
+                class="relative z-10 flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl sm:max-w-5xl sm:rounded-2xl"
             >
                 <!-- Header -->
                 <div class="flex items-center justify-between border-b border-border/80 px-5 py-3.5">
@@ -308,8 +392,9 @@ const tabs = [
                                         <tr>
                                             <th class="px-3 py-2 w-14">No</th>
                                             <th class="px-3 py-2">Task</th>
-                                            <th class="px-3 py-2 text-center w-36">Status (OK/NOK/NA)</th>
+                                            <th class="px-3 py-2 text-center w-32">Status</th>
                                             <th class="px-3 py-2">Keterangan</th>
+                                            <th class="px-3 py-2 text-center w-32">Foto</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-border/50">
@@ -322,16 +407,8 @@ const tabs = [
                                                         v-for="st in (['OK', 'NOK', 'NA'] as const)"
                                                         :key="st"
                                                         type="button"
-                                                        class="rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors"
-                                                        :class="
-                                                            item.status === st
-                                                                ? st === 'OK'
-                                                                    ? 'bg-emerald-600 text-white'
-                                                                    : st === 'NOK'
-                                                                      ? 'bg-rose-600 text-white'
-                                                                      : 'bg-slate-600 text-white'
-                                                                : 'border border-border bg-background text-muted-foreground hover:bg-muted'
-                                                        "
+                                                        class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                        :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                         @click="item.status = st"
                                                     >
                                                         {{ st }}
@@ -345,6 +422,19 @@ const tabs = [
                                                     placeholder="Keterangan..."
                                                     class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
                                                 />
+                                            </td>
+                                            <td class="px-3 py-1.5 text-center">
+                                                <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1.5">
+                                                    <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                    <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" title="Hapus foto" @click="removeItemPhoto(item.code)">
+                                                        <Trash2 class="size-3.5" />
+                                                    </button>
+                                                </div>
+                                                <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <Camera class="size-3" />
+                                                    <span>Upload</span>
+                                                    <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                </label>
                                             </td>
                                         </tr>
                                     </tbody>
@@ -373,8 +463,9 @@ const tabs = [
                                             <tr>
                                                 <th class="px-3 py-2 w-16">No</th>
                                                 <th class="px-3 py-2">Task</th>
-                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2 text-center w-32">Status</th>
                                                 <th class="px-3 py-2">Keterangan</th>
+                                                <th class="px-3 py-2 text-center w-32">Foto</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-border/50">
@@ -388,15 +479,7 @@ const tabs = [
                                                             :key="st"
                                                             type="button"
                                                             class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                            :class="
-                                                                item.status === st
-                                                                    ? st === 'OK'
-                                                                        ? 'bg-emerald-600 text-white'
-                                                                        : st === 'NOK'
-                                                                          ? 'bg-rose-600 text-white'
-                                                                          : 'bg-slate-600 text-white'
-                                                                    : 'border border-border bg-background text-muted-foreground'
-                                                            "
+                                                            :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                             @click="item.status = st"
                                                         >
                                                             {{ st }}
@@ -404,12 +487,20 @@ const tabs = [
                                                     </div>
                                                 </td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-model="item.keterangan"
-                                                        type="text"
-                                                        placeholder="Keterangan..."
-                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]" />
+                                                </td>
+                                                <td class="px-3 py-1.5 text-center">
+                                                    <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1.5">
+                                                        <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                        <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                            <Trash2 class="size-3.5" />
+                                                        </button>
+                                                    </div>
+                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                        <Camera class="size-3" />
+                                                        <span>Upload</span>
+                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                    </label>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -427,8 +518,9 @@ const tabs = [
                                             <tr>
                                                 <th class="px-3 py-2 w-16">No</th>
                                                 <th class="px-3 py-2">Task</th>
-                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2 text-center w-32">Status</th>
                                                 <th class="px-3 py-2">Keterangan</th>
+                                                <th class="px-3 py-2 text-center w-32">Foto</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-border/50">
@@ -442,15 +534,7 @@ const tabs = [
                                                             :key="st"
                                                             type="button"
                                                             class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                            :class="
-                                                                item.status === st
-                                                                    ? st === 'OK'
-                                                                        ? 'bg-emerald-600 text-white'
-                                                                        : st === 'NOK'
-                                                                          ? 'bg-rose-600 text-white'
-                                                                          : 'bg-slate-600 text-white'
-                                                                    : 'border border-border bg-background text-muted-foreground'
-                                                            "
+                                                            :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                             @click="item.status = st"
                                                         >
                                                             {{ st }}
@@ -458,12 +542,20 @@ const tabs = [
                                                     </div>
                                                 </td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-model="item.keterangan"
-                                                        type="text"
-                                                        placeholder="Keterangan..."
-                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]" />
+                                                </td>
+                                                <td class="px-3 py-1.5 text-center">
+                                                    <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1.5">
+                                                        <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                        <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                            <Trash2 class="size-3.5" />
+                                                        </button>
+                                                    </div>
+                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                        <Camera class="size-3" />
+                                                        <span>Upload</span>
+                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                    </label>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -495,9 +587,10 @@ const tabs = [
                                             <tr>
                                                 <th class="px-3 py-2 w-16">No</th>
                                                 <th class="px-3 py-2">Task</th>
-                                                <th class="px-3 py-2 w-32">Nilai</th>
-                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2 w-28">Nilai</th>
+                                                <th class="px-3 py-2 text-center w-32">Status</th>
                                                 <th class="px-3 py-2">Keterangan</th>
+                                                <th class="px-3 py-2 text-center w-28">Foto</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-border/50">
@@ -505,13 +598,7 @@ const tabs = [
                                                 <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
                                                 <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-if="item.valuePlaceholder"
-                                                        v-model="item.value"
-                                                        type="text"
-                                                        :placeholder="item.valuePlaceholder"
-                                                        class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-if="item.valuePlaceholder" v-model="item.value" type="text" :placeholder="item.valuePlaceholder" class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs" />
                                                     <span v-else class="text-muted-foreground">-</span>
                                                 </td>
                                                 <td class="px-3 py-2">
@@ -521,15 +608,7 @@ const tabs = [
                                                             :key="st"
                                                             type="button"
                                                             class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                            :class="
-                                                                item.status === st
-                                                                    ? st === 'OK'
-                                                                        ? 'bg-emerald-600 text-white'
-                                                                        : st === 'NOK'
-                                                                          ? 'bg-rose-600 text-white'
-                                                                          : 'bg-slate-600 text-white'
-                                                                    : 'border border-border bg-background text-muted-foreground'
-                                                            "
+                                                            :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                             @click="item.status = st"
                                                         >
                                                             {{ st }}
@@ -537,12 +616,20 @@ const tabs = [
                                                     </div>
                                                 </td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-model="item.keterangan"
-                                                        type="text"
-                                                        placeholder="Keterangan..."
-                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs" />
+                                                </td>
+                                                <td class="px-3 py-1.5 text-center">
+                                                    <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1">
+                                                        <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                        <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                            <Trash2 class="size-3.5" />
+                                                        </button>
+                                                    </div>
+                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                        <Camera class="size-3" />
+                                                        <span>Upload</span>
+                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                    </label>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -553,14 +640,14 @@ const tabs = [
                             <!-- 3.2 PLN -->
                             <div class="space-y-2">
                                 <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                                    3.2 PLN
+                                    3.2 PLN ({{ checklist.pln_phase }})
                                 </h3>
                                 <div class="grid grid-cols-2 gap-3 rounded-xl border border-border/80 bg-muted/15 p-3 sm:grid-cols-4">
                                     <div class="grid gap-1">
                                         <label class="text-[11px] font-semibold text-muted-foreground">3.2.1 Phase</label>
                                         <select
                                             v-model="checklist.pln_phase"
-                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-semibold"
                                         >
                                             <option value="1 Phase">1 Phase</option>
                                             <option value="3 Phase">3 Phase</option>
@@ -568,59 +655,38 @@ const tabs = [
                                     </div>
                                     <div class="grid gap-1">
                                         <label class="text-[11px] font-semibold text-muted-foreground">3.2.2 Besaran Daya (KVA)</label>
-                                        <input
-                                            v-model="checklist.pln_daya_kva"
-                                            type="text"
-                                            placeholder="Contoh: 5.5 KVA"
-                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
-                                        />
+                                        <input v-model="checklist.pln_daya_kva" type="text" placeholder="Contoh: 5.5 KVA" class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs" />
                                     </div>
                                     <div class="grid gap-1">
                                         <label class="text-[11px] font-semibold text-muted-foreground">3.2.3 Jenis PLN</label>
-                                        <select
-                                            v-model="checklist.pln_type"
-                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
-                                        >
+                                        <select v-model="checklist.pln_type" class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs">
                                             <option value="Prabayar">Prabayar</option>
                                             <option value="Pasca Bayar">Pasca Bayar</option>
                                         </select>
                                     </div>
                                     <div class="grid gap-1">
                                         <label class="text-[11px] font-semibold text-muted-foreground">3.2.4 KWH Meter</label>
-                                        <input
-                                            v-model="checklist.pln_kwh_meter"
-                                            type="text"
-                                            placeholder="Angka / sisa kWh"
-                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
-                                        />
+                                        <input v-model="checklist.pln_kwh_meter" type="text" placeholder="Angka / sisa kWh" class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs" />
                                     </div>
                                 </div>
-                                <p class="text-[11px] text-muted-foreground">
-                                    * Jika 1 phase, cukup ukur RxN, NxG, Arus R, dan Arus N saja.
-                                </p>
                                 <div class="overflow-x-auto rounded-xl border border-border/80">
                                     <table class="w-full text-left text-xs">
                                         <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
                                             <tr>
                                                 <th class="px-3 py-2 w-16">No</th>
                                                 <th class="px-3 py-2">Task</th>
-                                                <th class="px-3 py-2 w-32">Hasil Ukur</th>
-                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2 w-28">Hasil Ukur</th>
+                                                <th class="px-3 py-2 text-center w-32">Status</th>
                                                 <th class="px-3 py-2">Keterangan</th>
+                                                <th class="px-3 py-2 text-center w-28">Foto</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-border/50">
-                                            <tr v-for="item in checklist.electrical_pln" :key="item.code">
+                                            <tr v-for="item in activePlnItems" :key="`${checklist.pln_phase}-${item.code}`">
                                                 <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
                                                 <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-if="item.valuePlaceholder"
-                                                        v-model="item.value"
-                                                        type="text"
-                                                        :placeholder="item.valuePlaceholder"
-                                                        class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-if="item.valuePlaceholder" v-model="item.value" type="text" :placeholder="item.valuePlaceholder" class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs" />
                                                     <span v-else class="text-muted-foreground">-</span>
                                                 </td>
                                                 <td class="px-3 py-2">
@@ -630,15 +696,7 @@ const tabs = [
                                                             :key="st"
                                                             type="button"
                                                             class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                            :class="
-                                                                item.status === st
-                                                                    ? st === 'OK'
-                                                                        ? 'bg-emerald-600 text-white'
-                                                                        : st === 'NOK'
-                                                                          ? 'bg-rose-600 text-white'
-                                                                          : 'bg-slate-600 text-white'
-                                                                    : 'border border-border bg-background text-muted-foreground'
-                                                            "
+                                                            :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                             @click="item.status = st"
                                                         >
                                                             {{ st }}
@@ -646,12 +704,20 @@ const tabs = [
                                                     </div>
                                                 </td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-model="item.keterangan"
-                                                        type="text"
-                                                        placeholder="Keterangan..."
-                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs" />
+                                                </td>
+                                                <td class="px-3 py-1.5 text-center">
+                                                    <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1">
+                                                        <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                        <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                            <Trash2 class="size-3.5" />
+                                                        </button>
+                                                    </div>
+                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                        <Camera class="size-3" />
+                                                        <span>Upload</span>
+                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                    </label>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -667,20 +733,10 @@ const tabs = [
                                         <p class="text-[11px] text-muted-foreground">Apakah site ini memiliki Genset?</p>
                                     </div>
                                     <div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px] font-semibold">
-                                        <button
-                                            type="button"
-                                            class="rounded-md px-2.5 py-1 transition-colors"
-                                            :class="!checklist.has_genset ? 'bg-slate-700 text-white' : 'text-muted-foreground'"
-                                            @click="checklist.has_genset = false"
-                                        >
+                                        <button type="button" class="rounded-md px-2.5 py-1 transition-colors" :class="!checklist.has_genset ? 'bg-slate-700 text-white' : 'text-muted-foreground'" @click="checklist.has_genset = false">
                                             Tidak Ada
                                         </button>
-                                        <button
-                                            type="button"
-                                            class="rounded-md px-2.5 py-1 transition-colors"
-                                            :class="checklist.has_genset ? 'bg-[#fb4f00] text-white' : 'text-muted-foreground'"
-                                            @click="checklist.has_genset = true"
-                                        >
+                                        <button type="button" class="rounded-md px-2.5 py-1 transition-colors" :class="checklist.has_genset ? 'bg-[#fb4f00] text-white' : 'text-muted-foreground'" @click="checklist.has_genset = true">
                                             Ada Genset
                                         </button>
                                     </div>
@@ -692,20 +748,10 @@ const tabs = [
                                         <p class="text-[11px] text-muted-foreground">Apakah site ini memiliki ATS/AMF?</p>
                                     </div>
                                     <div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px] font-semibold">
-                                        <button
-                                            type="button"
-                                            class="rounded-md px-2.5 py-1 transition-colors"
-                                            :class="!checklist.has_ats ? 'bg-slate-700 text-white' : 'text-muted-foreground'"
-                                            @click="checklist.has_ats = false"
-                                        >
+                                        <button type="button" class="rounded-md px-2.5 py-1 transition-colors" :class="!checklist.has_ats ? 'bg-slate-700 text-white' : 'text-muted-foreground'" @click="checklist.has_ats = false">
                                             Tidak Ada
                                         </button>
-                                        <button
-                                            type="button"
-                                            class="rounded-md px-2.5 py-1 transition-colors"
-                                            :class="checklist.has_ats ? 'bg-[#fb4f00] text-white' : 'text-muted-foreground'"
-                                            @click="checklist.has_ats = true"
-                                        >
+                                        <button type="button" class="rounded-md px-2.5 py-1 transition-colors" :class="checklist.has_ats ? 'bg-[#fb4f00] text-white' : 'text-muted-foreground'" @click="checklist.has_ats = true">
                                             Ada ATS/AMF
                                         </button>
                                     </div>
@@ -723,9 +769,10 @@ const tabs = [
                                             <tr>
                                                 <th class="px-3 py-2 w-16">No</th>
                                                 <th class="px-3 py-2">Task</th>
-                                                <th class="px-3 py-2 w-36">Nilai / Tgl</th>
-                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2 w-32">Nilai / Tgl</th>
+                                                <th class="px-3 py-2 text-center w-32">Status</th>
                                                 <th class="px-3 py-2">Keterangan</th>
+                                                <th class="px-3 py-2 text-center w-28">Foto</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-border/50">
@@ -733,13 +780,7 @@ const tabs = [
                                                 <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
                                                 <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-if="item.valuePlaceholder"
-                                                        v-model="item.value"
-                                                        :type="item.inputType || 'text'"
-                                                        :placeholder="item.valuePlaceholder"
-                                                        class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-if="item.valuePlaceholder" v-model="item.value" :type="item.inputType || 'text'" :placeholder="item.valuePlaceholder" class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs" />
                                                     <span v-else class="text-muted-foreground">-</span>
                                                 </td>
                                                 <td class="px-3 py-2">
@@ -749,15 +790,7 @@ const tabs = [
                                                             :key="st"
                                                             type="button"
                                                             class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                            :class="
-                                                                item.status === st
-                                                                    ? st === 'OK'
-                                                                        ? 'bg-emerald-600 text-white'
-                                                                        : st === 'NOK'
-                                                                          ? 'bg-rose-600 text-white'
-                                                                          : 'bg-slate-600 text-white'
-                                                                    : 'border border-border bg-background text-muted-foreground'
-                                                            "
+                                                            :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                             @click="item.status = st"
                                                         >
                                                             {{ st }}
@@ -765,12 +798,20 @@ const tabs = [
                                                     </div>
                                                 </td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-model="item.keterangan"
-                                                        type="text"
-                                                        placeholder="Keterangan..."
-                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs" />
+                                                </td>
+                                                <td class="px-3 py-1.5 text-center">
+                                                    <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1">
+                                                        <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                        <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                            <Trash2 class="size-3.5" />
+                                                        </button>
+                                                    </div>
+                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                        <Camera class="size-3" />
+                                                        <span>Upload</span>
+                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                    </label>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -789,8 +830,9 @@ const tabs = [
                                             <tr>
                                                 <th class="px-3 py-2 w-16">No</th>
                                                 <th class="px-3 py-2">Task</th>
-                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2 text-center w-32">Status</th>
                                                 <th class="px-3 py-2">Keterangan</th>
+                                                <th class="px-3 py-2 text-center w-28">Foto</th>
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-border/50">
@@ -804,15 +846,7 @@ const tabs = [
                                                             :key="st"
                                                             type="button"
                                                             class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                            :class="
-                                                                item.status === st
-                                                                    ? st === 'OK'
-                                                                        ? 'bg-emerald-600 text-white'
-                                                                        : st === 'NOK'
-                                                                          ? 'bg-rose-600 text-white'
-                                                                          : 'bg-slate-600 text-white'
-                                                                    : 'border border-border bg-background text-muted-foreground'
-                                                            "
+                                                            :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                             @click="item.status = st"
                                                         >
                                                             {{ st }}
@@ -820,12 +854,20 @@ const tabs = [
                                                     </div>
                                                 </td>
                                                 <td class="px-3 py-1.5">
-                                                    <input
-                                                        v-model="item.keterangan"
-                                                        type="text"
-                                                        placeholder="Keterangan..."
-                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
-                                                    />
+                                                    <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs" />
+                                                </td>
+                                                <td class="px-3 py-1.5 text-center">
+                                                    <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1">
+                                                        <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                        <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                            <Trash2 class="size-3.5" />
+                                                        </button>
+                                                    </div>
+                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                        <Camera class="size-3" />
+                                                        <span>Upload</span>
+                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                    </label>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -835,12 +877,7 @@ const tabs = [
 
                             <div class="grid gap-1">
                                 <label class="text-xs font-semibold text-muted-foreground">Noted Electrical</label>
-                                <textarea
-                                    v-model="checklist.electrical_note"
-                                    rows="2"
-                                    placeholder="Catatan tambahan pengecekan electrical..."
-                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
-                                ></textarea>
+                                <textarea v-model="checklist.electrical_note" rows="2" placeholder="Catatan tambahan pengecekan electrical..." class="rounded-xl border border-border bg-background px-3 py-2 text-xs"></textarea>
                             </div>
                         </div>
 
@@ -855,9 +892,10 @@ const tabs = [
                                         <tr>
                                             <th class="px-3 py-2 w-14">No</th>
                                             <th class="px-3 py-2">Task</th>
-                                            <th class="px-3 py-2 w-32">Nilai</th>
-                                            <th class="px-3 py-2 text-center w-36">Status</th>
+                                            <th class="px-3 py-2 w-28">Nilai</th>
+                                            <th class="px-3 py-2 text-center w-32">Status</th>
                                             <th class="px-3 py-2">Keterangan</th>
+                                            <th class="px-3 py-2 text-center w-28">Foto</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-border/50">
@@ -865,13 +903,7 @@ const tabs = [
                                             <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
                                             <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
                                             <td class="px-3 py-1.5">
-                                                <input
-                                                    v-if="item.valuePlaceholder"
-                                                    v-model="item.value"
-                                                    type="text"
-                                                    :placeholder="item.valuePlaceholder"
-                                                    class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs"
-                                                />
+                                                <input v-if="item.valuePlaceholder" v-model="item.value" type="text" :placeholder="item.valuePlaceholder" class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs" />
                                                 <span v-else class="text-muted-foreground">-</span>
                                             </td>
                                             <td class="px-3 py-2">
@@ -881,15 +913,7 @@ const tabs = [
                                                         :key="st"
                                                         type="button"
                                                         class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                        :class="
-                                                            item.status === st
-                                                                ? st === 'OK'
-                                                                    ? 'bg-emerald-600 text-white'
-                                                                    : st === 'NOK'
-                                                                      ? 'bg-rose-600 text-white'
-                                                                      : 'bg-slate-600 text-white'
-                                                                : 'border border-border bg-background text-muted-foreground'
-                                                        "
+                                                        :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                         @click="item.status = st"
                                                     >
                                                         {{ st }}
@@ -897,12 +921,20 @@ const tabs = [
                                                 </div>
                                             </td>
                                             <td class="px-3 py-1.5">
-                                                <input
-                                                    v-model="item.keterangan"
-                                                    type="text"
-                                                    placeholder="Keterangan..."
-                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs"
-                                                />
+                                                <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs" />
+                                            </td>
+                                            <td class="px-3 py-1.5 text-center">
+                                                <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1">
+                                                    <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                    <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                        <Trash2 class="size-3.5" />
+                                                    </button>
+                                                </div>
+                                                <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <Camera class="size-3" />
+                                                    <span>Upload</span>
+                                                    <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                </label>
                                             </td>
                                         </tr>
                                     </tbody>
@@ -911,24 +943,24 @@ const tabs = [
 
                             <!-- Batt 1 - 16 (V) -->
                             <div class="rounded-xl border border-border/80 bg-muted/15 p-3">
-                                <div class="mb-2 text-xs font-bold text-foreground">
-                                    4.4 – 4.11 Tegangan Battery 1 – 16 (Volt)
+                                <div class="mb-2 flex items-center justify-between">
+                                    <span class="text-xs font-bold text-foreground">4.4 – 4.11 Tegangan Battery 1 – 16 (Volt)</span>
+                                    <div v-if="itemPhotoPreviews['4.4']" class="inline-flex items-center gap-1">
+                                        <img :src="itemPhotoPreviews['4.4']" alt="Foto battery" class="size-8 rounded-md border object-cover" />
+                                        <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto('4.4')">
+                                            <Trash2 class="size-3.5" />
+                                        </button>
+                                    </div>
+                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                        <Camera class="size-3" />
+                                        <span>Foto Battery</span>
+                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange('4.4', $event)" />
+                                    </label>
                                 </div>
                                 <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                                    <div
-                                        v-for="(_, idx) in checklist.ups_batteries"
-                                        :key="idx"
-                                        class="flex items-center gap-1.5"
-                                    >
-                                        <span class="w-14 shrink-0 text-[11px] font-medium text-muted-foreground">
-                                            Batt {{ idx + 1 }}
-                                        </span>
-                                        <input
-                                            v-model="checklist.ups_batteries[idx]"
-                                            type="text"
-                                            placeholder="V"
-                                            class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs"
-                                        />
+                                    <div v-for="(_, idx) in checklist.ups_batteries" :key="idx" class="flex items-center gap-1.5">
+                                        <span class="w-14 shrink-0 text-[11px] font-medium text-muted-foreground">Batt {{ idx + 1 }}</span>
+                                        <input v-model="checklist.ups_batteries[idx]" type="text" placeholder="V" class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs" />
                                     </div>
                                 </div>
                             </div>
@@ -940,9 +972,10 @@ const tabs = [
                                         <tr>
                                             <th class="px-3 py-2 w-14">No</th>
                                             <th class="px-3 py-2">Task</th>
-                                            <th class="px-3 py-2 w-32">Nilai</th>
-                                            <th class="px-3 py-2 text-center w-36">Status</th>
+                                            <th class="px-3 py-2 w-28">Nilai</th>
+                                            <th class="px-3 py-2 text-center w-32">Status</th>
                                             <th class="px-3 py-2">Keterangan</th>
+                                            <th class="px-3 py-2 text-center w-28">Foto</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-border/50">
@@ -950,13 +983,7 @@ const tabs = [
                                             <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
                                             <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
                                             <td class="px-3 py-1.5">
-                                                <input
-                                                    v-if="item.valuePlaceholder"
-                                                    v-model="item.value"
-                                                    type="text"
-                                                    :placeholder="item.valuePlaceholder"
-                                                    class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs"
-                                                />
+                                                <input v-if="item.valuePlaceholder" v-model="item.value" type="text" :placeholder="item.valuePlaceholder" class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs" />
                                                 <span v-else class="text-muted-foreground">-</span>
                                             </td>
                                             <td class="px-3 py-2">
@@ -966,15 +993,7 @@ const tabs = [
                                                         :key="st"
                                                         type="button"
                                                         class="rounded-md px-2 py-0.5 text-[10px] font-bold"
-                                                        :class="
-                                                            item.status === st
-                                                                ? st === 'OK'
-                                                                    ? 'bg-emerald-600 text-white'
-                                                                    : st === 'NOK'
-                                                                      ? 'bg-rose-600 text-white'
-                                                                      : 'bg-slate-600 text-white'
-                                                                : 'border border-border bg-background text-muted-foreground'
-                                                        "
+                                                        :class="item.status === st ? (st === 'OK' ? 'bg-emerald-600 text-white' : st === 'NOK' ? 'bg-rose-600 text-white' : 'bg-slate-600 text-white') : 'border border-border bg-background text-muted-foreground'"
                                                         @click="item.status = st"
                                                     >
                                                         {{ st }}
@@ -982,12 +1001,20 @@ const tabs = [
                                                 </div>
                                             </td>
                                             <td class="px-3 py-1.5">
-                                                <input
-                                                    v-model="item.keterangan"
-                                                    type="text"
-                                                    placeholder="Keterangan..."
-                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs"
-                                                />
+                                                <input v-model="item.keterangan" type="text" placeholder="Keterangan..." class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs" />
+                                            </td>
+                                            <td class="px-3 py-1.5 text-center">
+                                                <div v-if="itemPhotoPreviews[item.code]" class="inline-flex items-center gap-1">
+                                                    <img :src="itemPhotoPreviews[item.code]" alt="Foto item" class="size-9 rounded-md border object-cover" />
+                                                    <button type="button" class="rounded p-1 text-rose-500 hover:bg-rose-500/10" @click="removeItemPhoto(item.code)">
+                                                        <Trash2 class="size-3.5" />
+                                                    </button>
+                                                </div>
+                                                <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <Camera class="size-3" />
+                                                    <span>Upload</span>
+                                                    <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
+                                                </label>
                                             </td>
                                         </tr>
                                     </tbody>
@@ -996,16 +1023,11 @@ const tabs = [
 
                             <div class="grid gap-1">
                                 <label class="text-xs font-semibold text-muted-foreground">Noted UPS / Inverter</label>
-                                <textarea
-                                    v-model="checklist.ups_note"
-                                    rows="2"
-                                    placeholder="Catatan tambahan UPS / Inverter..."
-                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs"
-                                ></textarea>
+                                <textarea v-model="checklist.ups_note" rows="2" placeholder="Catatan tambahan UPS / Inverter..." class="rounded-xl border border-border bg-background px-3 py-2 text-xs"></textarea>
                             </div>
                         </div>
 
-                        <!-- TAB 5: HASIL & PHOTO DOKUMENTASI -->
+                        <!-- TAB 5: HASIL & PHOTO DOKUMENTASI TAMBAHAN -->
                         <div v-show="activeTab === 'summary'" class="space-y-4">
                             <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
                                 Setelah disimpan, seluruh hasil checklist dan photo dokumentasi ini akan otomatis tercatat pada menu <strong>Rekap Kegiatan</strong>.
@@ -1027,48 +1049,56 @@ const tabs = [
                                 </p>
                             </div>
 
+                            <div v-if="Object.keys(itemPhotoPreviews).length > 0" class="space-y-1.5">
+                                <div class="text-xs font-semibold text-foreground">
+                                    Foto dari Item Pengecekan ({{ Object.keys(itemPhotoPreviews).length }} foto)
+                                </div>
+                                <div class="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                                    <div
+                                        v-for="(src, code) in itemPhotoPreviews"
+                                        :key="code"
+                                        class="relative overflow-hidden rounded-lg border border-border bg-background"
+                                    >
+                                        <img :src="src" :alt="`Foto ${code}`" class="h-20 w-full object-cover" />
+                                        <span class="absolute top-1 left-1 rounded bg-black/70 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                            {{ code }}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            class="absolute top-1 right-1 rounded-full bg-black/70 p-0.5 text-white hover:bg-rose-600"
+                                            @click="removeItemPhoto(String(code))"
+                                        >
+                                            <Trash2 class="size-2.5" />
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
                             <div class="space-y-2">
                                 <label class="text-xs font-semibold text-foreground">
-                                    Photo Dokumentasi Lapangan <span class="text-destructive">*</span>
+                                    Photo Dokumentasi Tambahan
+                                    <span v-if="totalPhotosCount === 0" class="text-destructive">*</span>
                                 </label>
                                 <label
-                                    class="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-border bg-muted/20 p-5 text-center transition-colors hover:border-[#fb4f00]/60 hover:bg-[#fb4f00]/[0.03]"
+                                    class="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-border bg-muted/20 p-4 text-center transition-colors hover:border-[#fb4f00]/60 hover:bg-[#fb4f00]/[0.03]"
                                 >
-                                    <Upload class="size-6 text-[#fb4f00]" />
+                                    <Upload class="size-5 text-[#fb4f00]" />
                                     <span class="text-xs font-semibold text-foreground">
-                                        Klik untuk pilih atau ambil photo dokumentasi
+                                        Klik untuk tambah photo dokumentasi umum (opsional jika sudah upload di item)
                                     </span>
                                     <span class="text-[11px] text-muted-foreground">
-                                        Bisa unggah beberapa foto sekaligus (JPG, PNG, WEBP · maks 5 MB/foto)
+                                        JPG, PNG, WEBP · maks 5 MB/foto
                                     </span>
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        multiple
-                                        class="hidden"
-                                        @change="onPhotoChange"
-                                    />
+                                    <input type="file" accept="image/*" multiple class="hidden" @change="onPhotoChange" />
                                 </label>
                                 <p v-if="form.errors.photos" class="text-xs text-destructive">
                                     {{ form.errors.photos }}
                                 </p>
 
-                                <div
-                                    v-if="photoPreviews.length > 0"
-                                    class="grid grid-cols-2 gap-2.5 pt-2 sm:grid-cols-4"
-                                >
-                                    <div
-                                        v-for="(src, idx) in photoPreviews"
-                                        :key="src"
-                                        class="group relative overflow-hidden rounded-xl border border-border bg-background"
-                                    >
-                                        <img :src="src" alt="Preview dokumentasi" class="h-28 w-full object-cover" />
-                                        <button
-                                            type="button"
-                                            class="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-white hover:bg-rose-600"
-                                            title="Hapus foto"
-                                            @click="removePhoto(idx)"
-                                        >
+                                <div v-if="photoPreviews.length > 0" class="grid grid-cols-2 gap-2.5 pt-2 sm:grid-cols-4">
+                                    <div v-for="(src, idx) in photoPreviews" :key="src" class="group relative overflow-hidden rounded-xl border border-border bg-background">
+                                        <img :src="src" alt="Preview dokumentasi" class="h-24 w-full object-cover" />
+                                        <button type="button" class="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-white hover:bg-rose-600" @click="removePhoto(idx)">
                                             <Trash2 class="size-3" />
                                         </button>
                                         <div class="truncate px-2 py-1 text-[10px] text-muted-foreground">
@@ -1083,16 +1113,13 @@ const tabs = [
                     <!-- Footer -->
                     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-muted/15 px-5 py-3">
                         <div class="text-[11px] text-muted-foreground">
-                            Foto diunggah: <strong class="text-foreground">{{ photoFiles.length }}</strong> ·
+                            Total Foto: <strong class="text-foreground">{{ totalPhotosCount }}</strong> ·
+                            PLN: <strong class="text-foreground">{{ checklist.pln_phase }}</strong> ·
                             Genset: <strong class="text-foreground">{{ checklist.has_genset ? 'Ada' : 'Tidak' }}</strong> ·
                             ATS: <strong class="text-foreground">{{ checklist.has_ats ? 'Ada' : 'Tidak' }}</strong>
                         </div>
                         <div class="flex items-center gap-2">
-                            <button
-                                type="button"
-                                class="rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted"
-                                @click="emit('close')"
-                            >
+                            <button type="button" class="rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted" @click="emit('close')">
                                 Batal
                             </button>
                             <button
@@ -1115,7 +1142,7 @@ const tabs = [
                             <button
                                 v-else
                                 type="submit"
-                                :disabled="form.processing || photoFiles.length === 0 || !form.result_summary.trim()"
+                                :disabled="form.processing || totalPhotosCount === 0 || !form.result_summary.trim()"
                                 class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                             >
                                 <CheckCircle2 class="size-3.5" />
