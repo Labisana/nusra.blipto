@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property string $nama
  * @property string $alamat
  * @property BtsStatus $status
+ * @property int $monthly_visit_quota
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Collection<int, Customer> $customers
@@ -31,6 +32,7 @@ class BtsBsc extends Model
         'nama',
         'alamat',
         'status',
+        'monthly_visit_quota',
     ];
 
     /**
@@ -40,6 +42,7 @@ class BtsBsc extends Model
     {
         return [
             'status' => BtsStatus::class,
+            'monthly_visit_quota' => 'integer',
         ];
     }
 
@@ -49,6 +52,14 @@ class BtsBsc extends Model
     public function customers(): HasMany
     {
         return $this->hasMany(Customer::class);
+    }
+
+    /**
+     * @return HasMany<BtsPreventiveSchedule, $this>
+     */
+    public function preventiveSchedules(): HasMany
+    {
+        return $this->hasMany(BtsPreventiveSchedule::class, 'bts_bsc_id');
     }
 
     /**

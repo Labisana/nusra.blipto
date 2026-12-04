@@ -29,6 +29,7 @@ class UpdateBtsBscRequest extends FormRequest
             'nama' => ['required', 'string', 'max:255', Rule::unique('bts_bsc', 'nama')->ignore($btsBsc)],
             'alamat' => ['required', 'string', 'max:2000'],
             'status' => ['required', Rule::in(BtsStatus::values())],
+            'monthly_visit_quota' => ['nullable', 'integer', 'min:0', 'max:31'],
         ];
     }
 }

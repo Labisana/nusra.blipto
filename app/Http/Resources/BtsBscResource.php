@@ -25,6 +25,7 @@ class BtsBscResource extends JsonResource
             'nama' => $this->nama,
             'alamat' => $this->alamat,
             'status' => $this->status?->value ?? (string) $this->status,
+            'monthly_visit_quota' => (int) ($this->monthly_visit_quota ?? 0),
         ];
     }
 }

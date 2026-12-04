@@ -5,6 +5,7 @@ namespace App\Http\Controllers\WorkOrders;
 use App\Enums\Role;
 use App\Enums\WorkOrderStatus;
 use App\Http\Controllers\Controller;
+use App\Models\BtsPreventiveSchedule;
 use App\Models\User;
 use App\Models\WorkOrder;
 use Carbon\Carbon;
@@ -65,7 +66,7 @@ class TechnicianActivityController extends Controller
             ->orderByDesc('scheduled_at')
             ->orderByDesc('id');
 
-        $activities = $query->get()->map(function (WorkOrder $wo) {
+        $woActivities = $query->get()->map(function (WorkOrder $wo) {
             $durationMinutes = null;
             if ($wo->started_at && $wo->completed_at) {
                 $durationMinutes = $wo->started_at->diffInMinutes($wo->completed_at);
@@ -75,6 +76,7 @@ class TechnicianActivityController extends Controller
 
             return [
                 'id' => $wo->id,
+                'activity_type' => 'WORK_ORDER',
                 'wo_number' => $wo->wo_number,
                 'status' => $wo->status->value,
                 'status_label' => $wo->status->label(),
@@ -115,8 +117,95 @@ class TechnicianActivityController extends Controller
                     ] : null,
                     'verified_at' => $wo->latestInstallationReport->verified_at,
                 ] : null,
+                '_sort_at' => ($wo->completed_at ?? $wo->scheduled_at ?? $wo->created_at)?->timestamp ?? 0,
             ];
         });
+
+        // Gabungkan hasil kegiatan Preventive BTS/BSC yang sudah selesai dikerjakan
+        $preventiveActivities = collect();
+        if ($status === 'semua' || $status === '' || $status === WorkOrderStatus::Completed->value) {
+            $preventiveQuery = BtsPreventiveSchedule::query()
+                ->completed()
+                ->with([
+                    'btsBsc:id,nama,alamat',
+                    'assignedTechnician:id,name,email',
+                    'completer:id,name',
+                ])
+                ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
+                    $q->where(function ($sub) use ($startDate, $endDate) {
+                        $sub->whereBetween('completed_at', [$startDate, $endDate])
+                            ->orWhereBetween('scheduled_date', [$startDate->toDateString(), $endDate->toDateString()]);
+                    });
+                })
+                ->when($technicianId, fn ($q) => $q->forTechnician($technicianId))
+                ->when($search, function ($q) use ($search) {
+                    $q->where(function ($sub) use ($search) {
+                        $sub->where('period_month', 'like', "%{$search}%")
+                            ->orWhere('notes', 'like', "%{$search}%")
+                            ->orWhere('result_summary', 'like', "%{$search}%")
+                            ->orWhereHas('btsBsc', fn ($b) => $b->where('nama', 'like', "%{$search}%")->orWhere('alamat', 'like', "%{$search}%"))
+                            ->orWhereHas('assignedTechnician', fn ($t) => $t->where('name', 'like', "%{$search}%"));
+                    });
+                })
+                ->orderByDesc('completed_at')
+                ->orderByDesc('id');
+
+            $preventiveActivities = $preventiveQuery->get()->map(function (BtsPreventiveSchedule $s) {
+                $durationMinutes = null;
+                if ($s->started_at && $s->completed_at) {
+                    $durationMinutes = max(1, $s->started_at->diffInMinutes($s->completed_at));
+                }
+
+                return [
+                    'id' => -1 * $s->id,
+                    'activity_type' => 'PREVENTIVE_BTS',
+                    'wo_number' => $s->reference_code,
+                    'status' => WorkOrderStatus::Completed->value,
+                    'status_label' => 'Selesai (Preventive BTS)',
+                    'badge_class' => 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20',
+                    'scheduled_at' => $s->scheduled_date?->format('Y-m-d'),
+                    'started_at' => $s->started_at?->format('Y-m-d H:i'),
+                    'completed_at' => $s->completed_at?->format('Y-m-d H:i'),
+                    'duration_minutes' => $durationMinutes,
+                    'duration_formatted' => $this->formatDuration($durationMinutes),
+                    'notes' => $s->notes,
+                    'customer' => [
+                        'id' => $s->bts_bsc_id,
+                        'nama_pelanggan' => ($s->btsBsc?->nama ?? 'BTS/BSC') . " (Visit #{$s->visit_sequence})",
+                        'cid' => $s->period_month,
+                        'cabang' => 'BTS/BSC',
+                        'lastmile' => 'PREVENTIVE BTS',
+                        'alamat' => $s->btsBsc?->alamat,
+                        'kontak' => null,
+                    ],
+                    'assigned_technician' => $s->assignedTechnician ? [
+                        'id' => $s->assignedTechnician->id,
+                        'name' => $s->assignedTechnician->name,
+                        'email' => $s->assignedTechnician->email,
+                    ] : null,
+                    'team_technicians' => $s->team_technicians,
+                    'warehouse_outgoing_items' => [],
+                    'latest_installation_report' => [
+                        'id' => $s->id,
+                        'actual_finished_at' => $s->completed_at?->toIso8601String(),
+                        'technical_summary' => $s->result_summary,
+                        'attachments' => [],
+                        'materials' => [],
+                        'network_details' => null,
+                        'verification_status' => 'APPROVED',
+                        'verification_notes' => 'Preventive rutin BTS/BSC selesai dikerjakan.',
+                        'verifier' => $s->completer ? ['name' => $s->completer->name] : null,
+                        'verified_at' => $s->completed_at?->toIso8601String(),
+                    ],
+                    '_sort_at' => ($s->completed_at ?? $s->scheduled_date ?? $s->created_at)?->timestamp ?? 0,
+                ];
+            });
+        }
+
+        $activities = $woActivities
+            ->concat($preventiveActivities)
+            ->sortByDesc('_sort_at')
+            ->values();
 
         // Rekap KPI Ringkasan
         $totalActivities = $activities->count();
@@ -235,6 +324,31 @@ class TechnicianActivityController extends Controller
             ->orderByDesc('scheduled_at')
             ->get();
 
+        $preventives = collect();
+        if ($status === 'semua' || $status === '' || $status === WorkOrderStatus::Completed->value) {
+            $preventives = BtsPreventiveSchedule::query()
+                ->completed()
+                ->with(['btsBsc', 'assignedTechnician', 'completer'])
+                ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
+                    $q->where(function ($sub) use ($startDate, $endDate) {
+                        $sub->whereBetween('completed_at', [$startDate, $endDate])
+                            ->orWhereBetween('scheduled_date', [$startDate->toDateString(), $endDate->toDateString()]);
+                    });
+                })
+                ->when($technicianId, fn ($q) => $q->forTechnician($technicianId))
+                ->when($search, function ($q) use ($search) {
+                    $q->where(function ($sub) use ($search) {
+                        $sub->where('period_month', 'like', "%{$search}%")
+                            ->orWhere('notes', 'like', "%{$search}%")
+                            ->orWhere('result_summary', 'like', "%{$search}%")
+                            ->orWhereHas('btsBsc', fn ($b) => $b->where('nama', 'like', "%{$search}%")->orWhere('alamat', 'like', "%{$search}%"))
+                            ->orWhereHas('assignedTechnician', fn ($t) => $t->where('name', 'like', "%{$search}%"));
+                    });
+                })
+                ->orderByDesc('completed_at')
+                ->get();
+        }
+
         $filename = 'rekap_kegiatan_teknisi_' . date('Ymd_His') . '.csv';
 
         $headers = [
@@ -242,7 +356,7 @@ class TechnicianActivityController extends Controller
             'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ];
 
-        $callback = function () use ($workOrders) {
+        $callback = function () use ($workOrders, $preventives) {
             $handle = fopen('php://output', 'w');
             fputs($handle, "\xEF\xBB\xBF"); // UTF-8 BOM
 
@@ -307,6 +421,37 @@ class TechnicianActivityController extends Controller
                     $materialsSummary ?: '-',
                     $wo->latestInstallationReport?->verification_status ?? '-',
                     $wo->latestInstallationReport?->verification_notes ?? '-',
+                ]);
+            }
+
+            foreach ($preventives as $s) {
+                $duration = ($s->started_at && $s->completed_at)
+                    ? (string) max(1, $s->started_at->diffInMinutes($s->completed_at))
+                    : '-';
+
+                $teamNames = ! empty($s->team_technician_ids)
+                    ? User::whereIn('id', $s->team_technician_ids)->pluck('name')->implode(', ')
+                    : '-';
+
+                fputcsv($handle, [
+                    $i++,
+                    $s->reference_code,
+                    ($s->btsBsc?->nama ?? 'BTS/BSC') . " (Visit #{$s->visit_sequence})",
+                    $s->period_month,
+                    'PREVENTIVE BTS',
+                    'BTS/BSC',
+                    $s->btsBsc?->alamat ?? '-',
+                    $s->assignedTechnician?->name ?? '-',
+                    $teamNames,
+                    $s->scheduled_date?->format('Y-m-d') ?? '-',
+                    $s->started_at?->format('Y-m-d H:i') ?? '-',
+                    $s->completed_at?->format('Y-m-d H:i') ?? '-',
+                    $duration,
+                    'Selesai (Preventive BTS)',
+                    $s->result_summary ?? '-',
+                    '-',
+                    'APPROVED',
+                    'Preventive rutin BTS/BSC',
                 ]);
             }
 

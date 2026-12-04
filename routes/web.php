@@ -108,6 +108,13 @@ Route::middleware(['auth'])->group(function () {
         ->middleware('can:view-activity-logs')
         ->name('activity-logs.index');
 
+    Route::post('bts-bsc/preventive/{schedule}/schedule', [BtsBscController::class, 'schedulePreventive'])
+        ->name('bts.preventive.schedule');
+    Route::post('bts-bsc/preventive/{schedule}/start', [BtsBscController::class, 'startPreventive'])
+        ->name('bts.preventive.start');
+    Route::post('bts-bsc/preventive/{schedule}/complete', [BtsBscController::class, 'completePreventive'])
+        ->name('bts.preventive.complete');
+
     Route::resource('bts-bsc', BtsBscController::class)
         ->only(['index', 'store', 'update', 'destroy'])
         ->parameters(['bts-bsc' => 'bts_bsc'])

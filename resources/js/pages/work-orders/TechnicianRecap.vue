@@ -595,7 +595,13 @@ const statusOptions = [
                                     </span>
                                     <span
                                         class="rounded px-1.5 py-0.2 text-[9px] font-extrabold uppercase"
-                                        :class="act.customer?.lastmile === 'WIRELESS' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30' : 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30'"
+                                        :class="
+                                            act.customer?.lastmile === 'PREVENTIVE BTS'
+                                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                                : act.customer?.lastmile === 'WIRELESS'
+                                                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                                  : 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30'
+                                        "
                                     >
                                         {{ act.customer?.lastmile ?? 'FO' }}
                                     </span>
