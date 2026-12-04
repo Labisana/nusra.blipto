@@ -7,11 +7,13 @@ import {
     ChevronDown,
     ChevronUp,
     FileSpreadsheet,
+    Filter,
     Info,
     Layers,
     Lock,
     Pencil,
     Plus,
+    RotateCcw,
     Search,
     Trash2,
     Unplug,
@@ -85,7 +87,7 @@ type CustomerRow = {
     backup_link: string | null;
     segment: string | null;
     klasifikasi_pelanggan: string | null;
-    visit: string;
+    visit: string | null;
     bts_bsc_id: number | null;
     bts_bsc: BtsOption | null;
     jenis_router: string | null;
@@ -165,6 +167,13 @@ const showForm = ref(false);
 const editingId = ref<number | null>(null);
 const editingCustomer = ref<CustomerRow | null>(null);
 const search = ref(props.filters?.q ?? '');
+const filterTipe = ref('');
+const filterStatus = ref('');
+const filterLastmile = ref('');
+const filterBts = ref('');
+const filterArea = ref('');
+const filterKlasifikasi = ref('');
+const filterService = ref('');
 
 const customerList = computed<CustomerRow[]>(() => {
     const raw = props.customers;
@@ -213,7 +222,14 @@ function getCustomerDevices(c: CustomerRow | null | undefined): CustomerDeviceIt
     return [];
 }
 
-function visitByKlasifikasi(klasifikasi: string | null | undefined): string {
+function visitByKlasifikasi(
+    klasifikasi: string | null | undefined,
+    tipePelanggan?: string | null,
+): string {
+    if (tipePelanggan === 'Broadband') {
+        return '';
+    }
+
     return String(klasifikasi ?? '')
         .trim()
         .toLowerCase() === 'platinum'
@@ -260,9 +276,9 @@ const form = useForm<CustomerForm>({
 });
 
 watch(
-    () => form.klasifikasi_pelanggan,
-    (value) => {
-        form.visit = visitByKlasifikasi(value);
+    [() => form.klasifikasi_pelanggan, () => form.tipe_pelanggan],
+    ([klasifikasi, tipe]) => {
+        form.visit = visitByKlasifikasi(klasifikasi, tipe);
     },
 );
 
@@ -371,22 +387,110 @@ function getPassiveOdp(c: CustomerRow | null | undefined): string {
     return dev.lokasi_titik ?? dev.jenis_perangkat ?? '';
 }
 
+const filterStatusOptions = computed<string[]>(() =>
+    statusOptions.value.filter((s) => s !== 'Non Aktif'),
+);
+
+const areaOptions = computed<string[]>(() => {
+    const set = new Set<string>();
+    for (const c of customerList.value) {
+        const area = c?.area?.trim();
+        if (area) set.add(area);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+});
+
+const klasifikasiOptions = computed<string[]>(() => {
+    const set = new Set<string>();
+    for (const c of customerList.value) {
+        const klas = c?.klasifikasi_pelanggan?.trim();
+        if (klas) set.add(klas);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+});
+
+const typeCounts = computed(() => ({
+    all: customerList.value.length,
+    busol: customerList.value.filter((c) => c?.tipe_pelanggan === 'Busol').length,
+    broadband: customerList.value.filter((c) => c?.tipe_pelanggan === 'Broadband').length,
+}));
+
+const activeFilterCount = computed(() => {
+    let count = 0;
+    if (filterTipe.value) count++;
+    if (filterStatus.value) count++;
+    if (filterLastmile.value) count++;
+    if (filterBts.value) count++;
+    if (filterArea.value) count++;
+    if (filterKlasifikasi.value) count++;
+    if (filterService.value) count++;
+    return count;
+});
+
+function resetFilters() {
+    search.value = '';
+    filterTipe.value = '';
+    filterStatus.value = '';
+    filterLastmile.value = '';
+    filterBts.value = '';
+    filterArea.value = '';
+    filterKlasifikasi.value = '';
+    filterService.value = '';
+}
+
 const filtered = computed(() => {
-    const list = customerList.value;
     const term = search.value?.trim().toLowerCase() ?? '';
 
-    if (!term) {
-        return list;
-    }
-
-    return list.filter((customer) => {
+    return customerList.value.filter((customer) => {
         if (!customer) return false;
+
+        if (filterTipe.value && customer.tipe_pelanggan !== filterTipe.value) {
+            return false;
+        }
+        if (filterStatus.value && customer.status !== filterStatus.value) {
+            return false;
+        }
+        if (filterLastmile.value) {
+            const lm = (customer.lastmile ?? '').toUpperCase();
+            if (filterLastmile.value === 'none') {
+                if (lm !== '') return false;
+            } else if (lm !== filterLastmile.value) {
+                return false;
+            }
+        }
+        if (filterBts.value) {
+            if (filterBts.value === 'none') {
+                if (customer.bts_bsc_id !== null) return false;
+            } else if (String(customer.bts_bsc_id ?? '') !== filterBts.value) {
+                return false;
+            }
+        }
+        if (filterArea.value && (customer.area?.trim() ?? '') !== filterArea.value) {
+            return false;
+        }
+        if (
+            filterKlasifikasi.value &&
+            (customer.klasifikasi_pelanggan?.trim() ?? '') !== filterKlasifikasi.value
+        ) {
+            return false;
+        }
+        if (filterService.value && (customer.service ?? '') !== filterService.value) {
+            return false;
+        }
+
+        if (!term) {
+            return true;
+        }
+
         return [
             customer.nama_pelanggan,
             customer.cid,
             customer.sid,
             customer.cabang,
             customer.area,
+            customer.produk,
+            customer.sales,
+            customer.pic,
         ]
             .filter(Boolean)
             .some((value) => String(value).toLowerCase().includes(term));
@@ -394,8 +498,8 @@ const filtered = computed(() => {
 });
 
 const statusCounts = computed(() => ({
-    aktif: customerList.value.filter((customer) => customer?.status === 'Aktif').length,
-    suspend: customerList.value.filter((customer) => customer?.status === 'Suspend').length,
+    aktif: filtered.value.filter((customer) => customer?.status === 'Aktif').length,
+    suspend: filtered.value.filter((customer) => customer?.status === 'Suspend').length,
 }));
 
 function detailValue(customer: CustomerRow | null | undefined, key: keyof CustomerRow): string {
@@ -488,7 +592,10 @@ function openEdit(customer: CustomerRow) {
     form.backup_link = customer.backup_link ?? '';
     form.segment = customer.segment ?? '';
     form.klasifikasi_pelanggan = customer.klasifikasi_pelanggan ?? '';
-    form.visit = visitByKlasifikasi(customer.klasifikasi_pelanggan);
+    form.visit = visitByKlasifikasi(
+        customer.klasifikasi_pelanggan,
+        customer.tipe_pelanggan,
+    );
     form.jenis_router = customer.jenis_router ?? '';
     form.onu_ont = customer.onu_ont ?? '';
     form.odp = customer.odp ?? '';
@@ -756,39 +863,166 @@ function submitDismantle() {
         </div>
 
         <div
-            class="flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between"
+            class="flex flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-2xs"
         >
-            <div class="relative w-full sm:max-w-md">
-                <Search
-                    class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground"
-                />
-                <input
-                    v-model="search"
-                    type="text"
-                    placeholder="Cari nama, CID, SID, cabang, area..."
-                    class="w-full rounded-xl border border-border bg-background py-1.5 pr-8 pl-8.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
-                />
-                <button
-                    v-if="search"
-                    class="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
-                    @click="search = ''"
-                >
-                    <X class="size-3.5" />
-                </button>
+            <div
+                class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+                <div class="flex flex-1 flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <div class="relative w-full sm:max-w-md">
+                        <Search
+                            class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground"
+                        />
+                        <input
+                            v-model="search"
+                            type="text"
+                            placeholder="Cari nama, CID, SID, cabang, area, produk, sales..."
+                            class="w-full rounded-xl border border-border bg-background py-1.5 pr-8 pl-8.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                        />
+                        <button
+                            v-if="search"
+                            class="absolute top-2.5 right-2.5 text-muted-foreground hover:text-foreground"
+                            @click="search = ''"
+                        >
+                            <X class="size-3.5" />
+                        </button>
+                    </div>
+                    <div class="inline-flex items-center gap-1 rounded-xl border border-border bg-background p-1 text-xs">
+                        <button
+                            type="button"
+                            class="rounded-lg px-2.5 py-1 font-semibold transition-colors"
+                            :class="
+                                filterTipe === ''
+                                    ? 'bg-[#fb4f00] text-white shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            "
+                            @click="filterTipe = ''"
+                        >
+                            Semua ({{ typeCounts.all }})
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-lg px-2.5 py-1 font-semibold transition-colors"
+                            :class="
+                                filterTipe === 'Busol'
+                                    ? 'bg-[#fb4f00] text-white shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            "
+                            @click="filterTipe = 'Busol'"
+                        >
+                            Busol ({{ typeCounts.busol }})
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-lg px-2.5 py-1 font-semibold transition-colors"
+                            :class="
+                                filterTipe === 'Broadband'
+                                    ? 'bg-[#fb4f00] text-white shadow-2xs'
+                                    : 'text-muted-foreground hover:text-foreground'
+                            "
+                            @click="filterTipe = 'Broadband'"
+                        >
+                            Broadband ({{ typeCounts.broadband }})
+                        </button>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span
+                        class="rounded-full bg-emerald-500/15 px-3 py-1 font-bold text-emerald-600 dark:text-emerald-400"
+                        >Aktif: {{ statusCounts.aktif }}</span
+                    >
+                    <span
+                        class="rounded-full bg-amber-500/15 px-3 py-1 font-bold text-amber-600 dark:text-amber-400"
+                        >Suspend: {{ statusCounts.suspend }}</span
+                    >
+                    <span
+                        class="rounded-full border border-border bg-background px-3 py-1 font-medium text-muted-foreground"
+                        >Ditampilkan: {{ filtered.length }} / {{ customerList.length }}</span
+                    >
+                </div>
             </div>
-            <div class="flex flex-wrap gap-2 text-xs">
-                <span
-                    class="rounded-full bg-emerald-500/15 px-3 py-1 font-bold text-emerald-600 dark:text-emerald-400"
-                    >Aktif: {{ statusCounts.aktif }}</span
+
+            <div class="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                    <Filter class="size-3.5 text-[#fb4f00]" />
+                    <span>Filter</span>
+                    <span
+                        v-if="activeFilterCount > 0"
+                        class="rounded-full bg-[#fb4f00]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#fb4f00]"
+                    >
+                        {{ activeFilterCount }}
+                    </span>
+                </div>
+
+                <select
+                    v-model="filterStatus"
+                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00]"
                 >
-                <span
-                    class="rounded-full bg-amber-500/15 px-3 py-1 font-bold text-amber-600 dark:text-amber-400"
-                    >Suspend: {{ statusCounts.suspend }}</span
+                    <option value="">Semua Status</option>
+                    <option v-for="s in filterStatusOptions" :key="s" :value="s">
+                        {{ s }}
+                    </option>
+                </select>
+
+                <select
+                    v-model="filterLastmile"
+                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00]"
                 >
-                <span
-                    class="rounded-full border border-border bg-background px-3 py-1 font-medium text-muted-foreground"
-                    >Total: {{ customerList.length }}</span
+                    <option value="">Semua Lastmile</option>
+                    <option value="FO">FO</option>
+                    <option value="WIRELESS">WIRELESS</option>
+                    <option value="none">Tanpa Lastmile</option>
+                </select>
+
+                <select
+                    v-model="filterBts"
+                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00]"
                 >
+                    <option value="">Semua BTS/BSC</option>
+                    <option v-for="b in btsList" :key="b.id" :value="String(b.id)">
+                        {{ b.nama }}
+                    </option>
+                    <option value="none">Tanpa BTS/BSC</option>
+                </select>
+
+                <select
+                    v-model="filterArea"
+                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00]"
+                >
+                    <option value="">Semua Area</option>
+                    <option v-for="area in areaOptions" :key="area" :value="area">
+                        {{ area }}
+                    </option>
+                </select>
+
+                <select
+                    v-model="filterKlasifikasi"
+                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00]"
+                >
+                    <option value="">Semua Klasifikasi</option>
+                    <option v-for="k in klasifikasiOptions" :key="k" :value="k">
+                        {{ k }}
+                    </option>
+                </select>
+
+                <select
+                    v-model="filterService"
+                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00]"
+                >
+                    <option value="">Semua Service</option>
+                    <option value="MANAGE SERVICE">MANAGE SERVICE</option>
+                    <option value="NON MANAGE SERVICE">NON MANAGE SERVICE</option>
+                </select>
+
+                <button
+                    v-if="activeFilterCount > 0 || search"
+                    type="button"
+                    class="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-[#fb4f00]/40 hover:text-[#fb4f00]"
+                    @click="resetFilters"
+                >
+                    <RotateCcw class="size-3.5" />
+                    Reset Filter
+                </button>
             </div>
         </div>
 
@@ -840,6 +1074,7 @@ function submitDismantle() {
                                 >{{ c.tipe_pelanggan }}</span
                             >
                             <span
+                                v-if="c.visit"
                                 class="inline-flex rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] text-muted-foreground"
                                 >Visit {{ c.visit }}</span
                             >
@@ -1196,9 +1431,20 @@ function submitDismantle() {
             </div>
             <div
                 v-if="!filtered.length"
-                class="rounded-2xl border border-border bg-card p-8 text-center text-xs text-muted-foreground"
+                class="flex flex-col items-center gap-2 rounded-2xl border border-border bg-card p-8 text-center text-xs text-muted-foreground"
             >
-                Tidak ada data pelanggan yang cocok dengan kata kunci pencarian.
+                <p>
+                    Tidak ada data pelanggan yang cocok dengan pencarian atau filter yang dipilih.
+                </p>
+                <button
+                    v-if="activeFilterCount > 0 || search"
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-[#fb4f00]/40 hover:text-[#fb4f00]"
+                    @click="resetFilters"
+                >
+                    <RotateCcw class="size-3.5" />
+                    Reset Filter
+                </button>
             </div>
         </div>
     </div>

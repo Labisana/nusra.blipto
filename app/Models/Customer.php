@@ -41,7 +41,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $backup_link
  * @property string|null $segment
  * @property string|null $klasifikasi_pelanggan
- * @property string $visit
+ * @property string|null $visit
  * @property int|null $bts_bsc_id
  * @property string|null $jenis_router
  * @property string|null $onu_ont
@@ -125,10 +125,19 @@ class Customer extends Model
     }
 
     /**
-     * Platinum dikunjungi setiap bulan, klasifikasi lain setiap 3 bulan.
+     * Broadband tidak memiliki jadwal visit rutin.
+     * Untuk Busol: Platinum dikunjungi setiap bulan, klasifikasi lain setiap 3 bulan.
      */
-    public function visitForClassification(): string
+    public function visitForClassification(): ?string
     {
+        $type = $this->tipe_pelanggan instanceof CustomerType
+            ? $this->tipe_pelanggan
+            : CustomerType::tryFrom((string) $this->tipe_pelanggan);
+
+        if ($type === CustomerType::Broadband) {
+            return null;
+        }
+
         $classification = strtolower(trim((string) $this->klasifikasi_pelanggan));
 
         return $classification === 'platinum' ? '/1Bulan' : '/3Bulan';

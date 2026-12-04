@@ -168,6 +168,145 @@ const annualSummary = computed(() => {
     }
     return Object.values(map).sort((a, b) => b.year - a.year);
 });
+
+type ModelSummaryItem = {
+    key: string;
+    label: string;
+    merk: string;
+    tipe_model: string;
+    satuan: string;
+    total_qty: number;
+    entries: number;
+    sites: number;
+};
+
+type JenisSummaryGroup = {
+    key: string;
+    jenis: string;
+    category: 'aktif' | 'pasif';
+    total_qty: number;
+    satuan: string;
+    entries: number;
+    sites: number;
+    models: ModelSummaryItem[];
+};
+
+function formatQty(val: number): string {
+    return Number.isInteger(val) ? String(val) : val.toFixed(2).replace(/\.?0+$/, '');
+}
+
+// Ringkasan jumlah perangkat berdasarkan Jenis & Model (mengikuti filter aktif)
+const deviceSummaryByJenis = computed<JenisSummaryGroup[]>(() => {
+    const jenisMap = new Map<
+        string,
+        {
+            key: string;
+            jenis: string;
+            category: 'aktif' | 'pasif';
+            total_qty: number;
+            satuanSet: Set<string>;
+            entries: number;
+            siteIds: Set<number>;
+            modelMap: Map<
+                string,
+                {
+                    key: string;
+                    label: string;
+                    merk: string;
+                    tipe_model: string;
+                    satuan: string;
+                    total_qty: number;
+                    entries: number;
+                    siteIds: Set<number>;
+                }
+            >;
+        }
+    >();
+
+    for (const d of props.devices) {
+        const jenis = (d.jenis_perangkat || 'Lainnya').trim();
+        const cat = d.category === 'pasif' ? 'pasif' : 'aktif';
+        const jenisKey = `${cat}::${jenis.toLowerCase()}`;
+        const qty = Number(d.jumlah) || 0;
+        const satuan = (d.satuan || 'Unit').trim();
+
+        let group = jenisMap.get(jenisKey);
+        if (!group) {
+            group = {
+                key: jenisKey,
+                jenis,
+                category: cat,
+                total_qty: 0,
+                satuanSet: new Set<string>(),
+                entries: 0,
+                siteIds: new Set<number>(),
+                modelMap: new Map(),
+            };
+            jenisMap.set(jenisKey, group);
+        }
+
+        group.total_qty += qty;
+        group.satuanSet.add(satuan);
+        group.entries += 1;
+        group.siteIds.add(d.customer_id);
+
+        const merk = (d.merk ?? '').trim();
+        const tipe = (d.tipe_model ?? '').trim();
+        const modelLabel = [merk, tipe].filter(Boolean).join(' ') || 'Tanpa Model';
+        const modelKey = `${modelLabel.toLowerCase()}::${satuan.toLowerCase()}`;
+
+        let m = group.modelMap.get(modelKey);
+        if (!m) {
+            m = {
+                key: modelKey,
+                label: modelLabel,
+                merk,
+                tipe_model: tipe,
+                satuan,
+                total_qty: 0,
+                entries: 0,
+                siteIds: new Set<number>(),
+            };
+            group.modelMap.set(modelKey, m);
+        }
+        m.total_qty += qty;
+        m.entries += 1;
+        m.siteIds.add(d.customer_id);
+    }
+
+    return Array.from(jenisMap.values())
+        .map((g) => ({
+            key: g.key,
+            jenis: g.jenis,
+            category: g.category,
+            total_qty: g.total_qty,
+            satuan: g.satuanSet.size === 1 ? Array.from(g.satuanSet)[0] : 'Item',
+            entries: g.entries,
+            sites: g.siteIds.size,
+            models: Array.from(g.modelMap.values())
+                .map((m) => ({
+                    key: m.key,
+                    label: m.label,
+                    merk: m.merk,
+                    tipe_model: m.tipe_model,
+                    satuan: m.satuan,
+                    total_qty: m.total_qty,
+                    entries: m.entries,
+                    sites: m.siteIds.size,
+                }))
+                .sort((a, b) => b.total_qty - a.total_qty || a.label.localeCompare(b.label)),
+        }))
+        .sort((a, b) => b.total_qty - a.total_qty || a.jenis.localeCompare(b.jenis));
+});
+
+const totalDistinctModels = computed(() =>
+    deviceSummaryByJenis.value.reduce((acc, g) => acc + g.models.length, 0),
+);
+
+function filterByKeyword(keyword: string) {
+    search.value = keyword;
+    applyFilters();
+}
 </script>
 
 <template>
@@ -396,6 +535,101 @@ const annualSummary = computed(() => {
                     </button>
                 </div>
             </form>
+        </div>
+
+        <!-- Ringkasan Jumlah Perangkat berdasarkan Jenis & Model -->
+        <div
+            v-if="deviceSummaryByJenis.length > 0"
+            class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs"
+        >
+            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <Cpu class="size-4 text-[#fb4f00]" />
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Jumlah Perangkat berdasarkan Jenis &amp; Model
+                    </h3>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span class="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 font-semibold text-foreground">
+                        {{ deviceSummaryByJenis.length }} Jenis
+                    </span>
+                    <span class="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 font-semibold text-foreground">
+                        {{ totalDistinctModels }} Model
+                    </span>
+                    <span class="rounded-full bg-[#fb4f00]/10 px-2.5 py-0.5 font-bold text-[#fb4f00]">
+                        {{ devices.length }} Entri
+                    </span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <div
+                    v-for="group in deviceSummaryByJenis"
+                    :key="group.key"
+                    class="flex flex-col rounded-xl border border-border/80 bg-muted/15 p-3.5"
+                >
+                    <div class="flex items-start justify-between gap-2 border-b border-border/60 pb-2.5">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    class="truncate text-left text-sm font-bold text-foreground transition-colors hover:text-[#fb4f00]"
+                                    :title="`Filter jenis ${group.jenis}`"
+                                    @click="filterByKeyword(group.jenis)"
+                                >
+                                    {{ group.jenis }}
+                                </button>
+                                <span
+                                    v-if="group.category === 'aktif'"
+                                    class="inline-flex shrink-0 items-center rounded-md border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400"
+                                >
+                                    AKTIF
+                                </span>
+                                <span
+                                    v-else
+                                    class="inline-flex shrink-0 items-center rounded-md border border-sky-500/20 bg-sky-500/10 px-1.5 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-400"
+                                >
+                                    PASIF
+                                </span>
+                            </div>
+                            <p class="mt-0.5 text-[11px] text-muted-foreground">
+                                {{ group.models.length }} model · {{ group.sites }} site
+                            </p>
+                        </div>
+                        <div class="shrink-0 text-right">
+                            <span class="text-base font-extrabold text-[#fb4f00]">
+                                {{ formatQty(group.total_qty) }}
+                            </span>
+                            <span class="ml-1 text-[11px] font-medium text-muted-foreground">
+                                {{ group.satuan }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="mt-2.5 space-y-1.5">
+                        <button
+                            v-for="m in group.models"
+                            :key="m.key"
+                            type="button"
+                            class="flex w-full items-center justify-between gap-2 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-left text-xs transition-colors hover:border-[#fb4f00]/40 hover:bg-[#fb4f00]/[0.03]"
+                            :title="`Filter model ${m.label}`"
+                            @click="filterByKeyword(m.tipe_model || m.merk || group.jenis)"
+                        >
+                            <div class="min-w-0">
+                                <div class="truncate font-semibold text-foreground">
+                                    {{ m.label }}
+                                </div>
+                                <div class="text-[10px] text-muted-foreground">
+                                    {{ m.sites }} site
+                                </div>
+                            </div>
+                            <span class="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-bold text-foreground">
+                                {{ formatQty(m.total_qty) }} {{ m.satuan }}
+                            </span>
+                        </button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <!-- Rekap Data Table -->
