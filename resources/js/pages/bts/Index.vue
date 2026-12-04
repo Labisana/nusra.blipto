@@ -60,6 +60,8 @@ type PreventiveScheduleRow = {
     bts_quota: number;
     period_month: string;
     visit_sequence: number;
+    target_week: number;
+    is_carry_over: boolean;
     scheduled_date: string | null;
     assigned_technician_id: number | null;
     assigned_technician: { id: number; name: string; email: string } | null;
@@ -76,9 +78,33 @@ type PreventiveScheduleRow = {
     completer_name: string | null;
 };
 
+type WeeklyTab = {
+    week: number;
+    label: string;
+    start_date: string;
+    end_date: string;
+    range_label: string;
+    own_total: number;
+    carry_over_count: number;
+    total: number;
+    completed: number;
+    is_current: boolean;
+};
+
 type PreventiveSummary = {
     month: string;
+    selected_week: number;
+    selected_week_meta: {
+        week: number;
+        label: string;
+        start_date: string;
+        end_date: string;
+        range_label: string;
+    } | null;
+    monthly_total_quota: number;
+    monthly_completed: number;
     total_quota: number;
+    carry_over_count: number;
     pending_schedule: number;
     scheduled: number;
     in_progress: number;
@@ -89,9 +115,10 @@ const props = defineProps<{
     btsList: BtsRow[];
     preventiveSchedules: PreventiveScheduleRow[];
     preventiveSummary: PreventiveSummary;
+    weeklyTabs?: WeeklyTab[];
     technicians: TechnicianOption[];
     canViewPreventive?: boolean;
-    filters: { q: string; month: string };
+    filters: { q: string; month: string; week?: number };
     statuses: string[];
 }>();
 
@@ -104,6 +131,7 @@ const showForm = ref(false);
 const editingId = ref<number | null>(null);
 const search = ref(props.filters.q ?? '');
 const selectedMonth = ref(props.filters.month ?? '');
+const selectedWeek = ref<number>(props.filters.week ?? props.preventiveSummary?.selected_week ?? 1);
 const filterScheduleBts = ref<string>('');
 const filterScheduleStatus = ref<string>('');
 
@@ -158,10 +186,29 @@ const filteredSchedules = computed(() => {
 });
 
 function changeMonth() {
+    selectedWeek.value = 1;
     router.get(
         '/bts-bsc',
         {
             month: selectedMonth.value,
+            week: 1,
+            q: search.value || undefined,
+        },
+        {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+        },
+    );
+}
+
+function selectWeek(weekNum: number) {
+    selectedWeek.value = weekNum;
+    router.get(
+        '/bts-bsc',
+        {
+            month: selectedMonth.value,
+            week: weekNum,
             q: search.value || undefined,
         },
         {
@@ -246,7 +293,9 @@ function openScheduleModal(s: PreventiveScheduleRow) {
     activeSchedule.value = s;
     scheduleForm.clearErrors();
     scheduleForm.scheduled_date =
-        s.scheduled_date ?? `${s.period_month}-01`;
+        s.scheduled_date ??
+        props.preventiveSummary.selected_week_meta?.start_date ??
+        `${s.period_month}-01`;
     scheduleForm.assigned_technician_id = s.assigned_technician_id ?? '';
     scheduleForm.team_technician_ids = [...(s.team_technician_ids ?? [])];
     scheduleForm.notes = s.notes ?? '';
@@ -544,11 +593,11 @@ function formatMonthLabel(ym: string): string {
             <div
                 class="border-t border-border/70 px-4 py-2.5 text-xs text-muted-foreground"
             >
-                Total {{ filtered.length }} data BTS/BSC<template v-if="canSchedulePreventive"> · Total jatah preventive {{ formatMonthLabel(preventiveSummary.month) }}: <strong class="text-foreground">{{ preventiveSummary.total_quota }} visit</strong></template>.
+                Total {{ filtered.length }} data BTS/BSC<template v-if="canSchedulePreventive"> · Total jatah preventive {{ formatMonthLabel(preventiveSummary.month) }}: <strong class="text-foreground">{{ preventiveSummary.monthly_total_quota }} visit</strong> ({{ preventiveSummary.monthly_completed }} selesai)</template>.
             </div>
         </div>
 
-        <!-- Jadwal Preventive Bulanan BTS/BSC (Khusus SPV & Manager) -->
+        <!-- Jadwal Preventive Mingguan BTS/BSC (Khusus SPV & Manager) -->
         <div
             v-if="canSchedulePreventive"
             id="jadwal-preventive-section"
@@ -563,10 +612,14 @@ function formatMonthLabel(ym: string): string {
                     </div>
                     <div>
                         <h2 class="text-sm font-semibold text-foreground">
-                            Jadwal Preventive / Visit Bulanan ({{ formatMonthLabel(preventiveSummary.month) }})
+                            Jadwal Preventive Mingguan — {{ preventiveSummary.selected_week_meta?.label ?? `Minggu ${preventiveSummary.selected_week}` }} ({{ formatMonthLabel(preventiveSummary.month) }})
                         </h2>
                         <p class="text-xs text-muted-foreground">
-                            SPV / Manager menentukan tanggal &amp; tim teknisi. Hasil preventive yang selesai otomatis tercatat di Rekap Kegiatan.
+                            Dijadwalkan hari kerja <strong>Senin – Jumat</strong>
+                            <template v-if="preventiveSummary.selected_week_meta">
+                                ({{ preventiveSummary.selected_week_meta.range_label }})
+                            </template>.
+                            Jadwal yang belum selesai otomatis lanjut ke minggu berikutnya.
                         </p>
                     </div>
                 </div>
@@ -600,10 +653,64 @@ function formatMonthLabel(ym: string): string {
                 </div>
             </div>
 
+            <!-- Tab Minggu 1 - Minggu 4 (Senin - Jumat) -->
+            <div
+                v-if="weeklyTabs && weeklyTabs.length > 0"
+                class="grid grid-cols-2 gap-2 border-b border-border/60 bg-muted/15 p-3 lg:grid-cols-4"
+            >
+                <button
+                    v-for="tab in weeklyTabs"
+                    :key="tab.week"
+                    type="button"
+                    class="flex flex-col rounded-xl border p-3 text-left transition-all"
+                    :class="
+                        preventiveSummary.selected_week === tab.week
+                            ? 'border-[#fb4f00] bg-[#fb4f00]/10 ring-1 ring-[#fb4f00]'
+                            : 'border-border/80 bg-background hover:border-[#fb4f00]/40'
+                    "
+                    @click="selectWeek(tab.week)"
+                >
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-xs font-bold text-foreground">
+                            {{ tab.label }}
+                            <span
+                                v-if="tab.is_current"
+                                class="ml-1 rounded bg-[#fb4f00] px-1.5 py-0.5 text-[9px] font-bold text-white"
+                            >
+                                Aktif
+                            </span>
+                        </span>
+                        <span class="rounded-full bg-muted px-2 py-0.5 text-[10px] font-bold text-foreground">
+                            {{ tab.total }} jadwal
+                        </span>
+                    </div>
+                    <span class="mt-1 text-[11px] text-muted-foreground">
+                        {{ tab.range_label }}
+                    </span>
+                    <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span class="font-semibold text-emerald-600 dark:text-emerald-400">
+                            {{ tab.completed }}/{{ tab.own_total }} selesai
+                        </span>
+                        <span
+                            v-if="tab.carry_over_count > 0"
+                            class="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-bold text-amber-700 dark:text-amber-300"
+                        >
+                            +{{ tab.carry_over_count }} lanjutan
+                        </span>
+                    </div>
+                </button>
+            </div>
+
             <!-- Summary Strip -->
             <div class="flex flex-wrap items-center gap-2 border-b border-border/60 bg-muted/20 px-4 py-2.5 text-xs">
                 <span class="rounded-full border border-border bg-background px-2.5 py-0.5 font-semibold text-foreground">
-                    Total Jatah: {{ preventiveSummary.total_quota }}
+                    Jadwal Minggu Ini: {{ preventiveSummary.total_quota }}
+                </span>
+                <span
+                    v-if="preventiveSummary.carry_over_count > 0"
+                    class="rounded-full bg-rose-500/15 px-2.5 py-0.5 font-bold text-rose-600 dark:text-rose-400"
+                >
+                    Lanjutan Minggu Sebelumnya: {{ preventiveSummary.carry_over_count }}
                 </span>
                 <span class="rounded-full bg-slate-500/15 px-2.5 py-0.5 font-semibold text-slate-600 dark:text-slate-300">
                     Menunggu Jadwal: {{ preventiveSummary.pending_schedule }}
@@ -639,13 +746,20 @@ function formatMonthLabel(ym: string): string {
                             v-for="s in filteredSchedules"
                             :key="s.id"
                             class="transition-colors hover:bg-muted/20"
+                            :class="s.is_carry_over ? 'bg-amber-500/[0.04]' : ''"
                         >
                             <td class="px-4 py-3 whitespace-nowrap">
-                                <div class="font-mono font-bold text-foreground">
-                                    {{ s.reference_code }}
+                                <div class="flex items-center gap-1.5 font-mono font-bold text-foreground">
+                                    <span>{{ s.reference_code }}</span>
+                                    <span
+                                        v-if="s.is_carry_over"
+                                        class="rounded-full bg-amber-500/15 px-1.5 py-0.5 font-sans text-[9px] font-bold text-amber-700 dark:text-amber-300"
+                                    >
+                                        Lanjutan Minggu {{ s.target_week }}
+                                    </span>
                                 </div>
                                 <div class="text-[11px] text-muted-foreground">
-                                    Visit #{{ s.visit_sequence }} dari {{ s.bts_quota }}
+                                    Visit #{{ s.visit_sequence }} dari {{ s.bts_quota }} · Jatah Minggu {{ s.target_week }}
                                 </div>
                             </td>
                             <td class="px-4 py-3 font-semibold text-foreground whitespace-nowrap">
@@ -953,7 +1067,7 @@ function formatMonthLabel(ym: string): string {
                 <form class="overflow-y-auto p-4 space-y-3" @submit.prevent="submitSchedule">
                     <div class="grid gap-1">
                         <label class="text-xs font-medium text-muted-foreground">
-                            Tanggal Jadwal <span class="text-destructive">*</span>
+                            Tanggal Jadwal (Senin – Jumat) <span class="text-destructive">*</span>
                         </label>
                         <input
                             v-model="scheduleForm.scheduled_date"
@@ -961,6 +1075,9 @@ function formatMonthLabel(ym: string): string {
                             required
                             class="rounded-md border bg-background px-3 py-2 text-sm"
                         />
+                        <p class="text-[11px] text-muted-foreground">
+                            Pilih hari kerja (Senin–Jumat)<template v-if="preventiveSummary.selected_week_meta"> · Rentang {{ preventiveSummary.selected_week_meta.label }}: {{ preventiveSummary.selected_week_meta.range_label }}</template>.
+                        </p>
                         <p v-if="scheduleForm.errors.scheduled_date" class="text-xs text-destructive">
                             {{ scheduleForm.errors.scheduled_date }}
                         </p>

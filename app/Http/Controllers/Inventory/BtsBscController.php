@@ -13,6 +13,7 @@ use App\Models\BtsPreventiveSchedule;
 use App\Models\User;
 use App\Services\BtsPreventiveService;
 use App\Support\ActivityLogger;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -31,6 +32,11 @@ class BtsBscController extends Controller
             $month = now()->format('Y-m');
         }
 
+        $workingWeeks = $preventiveService->getWorkingWeeks($month);
+        $defaultWeek = $preventiveService->resolveCurrentWeek($month, $workingWeeks);
+        $requestedWeek = (int) $request->input('week', $defaultWeek);
+        $selectedWeek = isset($workingWeeks[$requestedWeek]) ? $requestedWeek : $defaultWeek;
+
         // Otomatis memastikan seluruh BTS/BSC aktif memiliki jatah jadwal preventive pada bulan terpilih
         if ($canViewPreventive) {
             $preventiveService->ensureMonthlySchedules($month);
@@ -41,7 +47,7 @@ class BtsBscController extends Controller
             ->orderBy('nama')
             ->get();
 
-        $schedules = $canViewPreventive
+        $allMonthSchedules = $canViewPreventive
             ? BtsPreventiveSchedule::query()
                 ->with([
                     'btsBsc:id,nama,alamat,monthly_visit_quota',
@@ -50,13 +56,14 @@ class BtsBscController extends Controller
                     'completer:id,name',
                 ])
                 ->forPeriod($month)
+                ->orderBy('target_week')
                 ->orderBy('bts_bsc_id')
                 ->orderBy('visit_sequence')
                 ->get()
             : collect();
 
         $progressByBts = [];
-        foreach ($schedules as $s) {
+        foreach ($allMonthSchedules as $s) {
             $bid = $s->bts_bsc_id;
             if (! isset($progressByBts[$bid])) {
                 $progressByBts[$bid] = [
@@ -76,6 +83,36 @@ class BtsBscController extends Controller
                 default => null,
             };
         }
+
+        // Hitung ringkasan per minggu (termasuk lanjutan dari minggu sebelumnya yang belum selesai)
+        $weeklyTabs = [];
+        foreach ($workingWeeks as $wNum => $wMeta) {
+            $ownWeek = $allMonthSchedules->where('target_week', $wNum);
+            $carryOver = $allMonthSchedules->filter(
+                fn (BtsPreventiveSchedule $s) => $s->target_week < $wNum
+                    && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED,
+            );
+            $weeklyTabs[] = [
+                ...$wMeta,
+                'own_total' => $ownWeek->count(),
+                'carry_over_count' => $carryOver->count(),
+                'total' => $ownWeek->count() + $carryOver->count(),
+                'completed' => $ownWeek->where('status', BtsPreventiveSchedule::STATUS_COMPLETED)->count(),
+                'is_current' => $wNum === $defaultWeek,
+            ];
+        }
+
+        // Tampilkan hanya jadwal minggu terpilih + lanjutan dari minggu sebelumnya yang belum selesai
+        $schedules = $allMonthSchedules
+            ->filter(fn (BtsPreventiveSchedule $s) => $s->target_week === $selectedWeek
+                || ($s->target_week < $selectedWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED))
+            ->sortBy([
+                fn (BtsPreventiveSchedule $a, BtsPreventiveSchedule $b) => ($a->target_week < $selectedWeek ? 0 : 1) <=> ($b->target_week < $selectedWeek ? 0 : 1),
+                ['target_week', 'asc'],
+                ['bts_bsc_id', 'asc'],
+                ['visit_sequence', 'asc'],
+            ])
+            ->values();
 
         $btsList = $btsModels->map(function (BtsBsc $bts) use ($progressByBts, $request) {
             $base = (new BtsBscResource($bts))->resolve($request);
@@ -99,6 +136,8 @@ class BtsBscController extends Controller
             'bts_quota' => (int) ($s->btsBsc?->monthly_visit_quota ?? 0),
             'period_month' => $s->period_month,
             'visit_sequence' => $s->visit_sequence,
+            'target_week' => (int) $s->target_week,
+            'is_carry_over' => $s->target_week < $selectedWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED,
             'scheduled_date' => $s->scheduled_date?->format('Y-m-d'),
             'assigned_technician_id' => $s->assigned_technician_id,
             'assigned_technician' => $s->assignedTechnician ? [
@@ -145,7 +184,12 @@ class BtsBscController extends Controller
 
         $preventiveSummary = [
             'month' => $month,
+            'selected_week' => $selectedWeek,
+            'selected_week_meta' => $workingWeeks[$selectedWeek] ?? null,
+            'monthly_total_quota' => $allMonthSchedules->count(),
+            'monthly_completed' => $allMonthSchedules->where('status', BtsPreventiveSchedule::STATUS_COMPLETED)->count(),
             'total_quota' => $schedules->count(),
+            'carry_over_count' => $schedules->filter(fn (BtsPreventiveSchedule $s) => $s->target_week < $selectedWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED)->count(),
             'pending_schedule' => $schedules->where('status', BtsPreventiveSchedule::STATUS_PENDING_SCHEDULE)->count(),
             'scheduled' => $schedules->where('status', BtsPreventiveSchedule::STATUS_SCHEDULED)->count(),
             'in_progress' => $schedules->where('status', BtsPreventiveSchedule::STATUS_IN_PROGRESS)->count(),
@@ -156,11 +200,13 @@ class BtsBscController extends Controller
             'btsList' => $btsList,
             'preventiveSchedules' => $preventiveSchedules,
             'preventiveSummary' => $preventiveSummary,
+            'weeklyTabs' => $canViewPreventive ? $weeklyTabs : [],
             'technicians' => $technicianOptions,
             'canViewPreventive' => $canViewPreventive,
             'filters' => [
                 'q' => $search,
                 'month' => $month,
+                'week' => $selectedWeek,
             ],
             'statuses' => BtsStatus::values(),
         ]);
@@ -241,7 +287,16 @@ class BtsBscController extends Controller
         }
 
         $validated = $request->validate([
-            'scheduled_date' => ['required', 'date'],
+            'scheduled_date' => [
+                'required',
+                'date',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $dayOfWeek = Carbon::parse((string) $value)->dayOfWeekIso;
+                    if ($dayOfWeek > 5) {
+                        $fail('Jadwal preventive hanya dapat ditentukan pada hari kerja (Senin - Jumat).');
+                    }
+                },
+            ],
             'assigned_technician_id' => ['required', 'integer', 'exists:users,id'],
             'team_technician_ids' => ['nullable', 'array'],
             'team_technician_ids.*' => ['integer', 'exists:users,id'],

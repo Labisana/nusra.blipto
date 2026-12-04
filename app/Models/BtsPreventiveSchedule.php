@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
  * @property int $bts_bsc_id
  * @property string $period_month
  * @property int $visit_sequence
+ * @property int $target_week
  * @property Carbon|null $scheduled_date
  * @property int|null $assigned_technician_id
  * @property array<int, int>|null $team_technician_ids
@@ -38,6 +39,7 @@ class BtsPreventiveSchedule extends Model
         'bts_bsc_id',
         'period_month',
         'visit_sequence',
+        'target_week',
         'scheduled_date',
         'assigned_technician_id',
         'team_technician_ids',
@@ -57,6 +59,7 @@ class BtsPreventiveSchedule extends Model
     {
         return [
             'visit_sequence' => 'integer',
+            'target_week' => 'integer',
             'scheduled_date' => 'date',
             'team_technician_ids' => 'array',
             'started_at' => 'datetime',
