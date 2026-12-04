@@ -25,6 +25,7 @@ class StoreUserRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')],
             'phone' => ['nullable', 'string', 'max:30', Rule::unique('users', 'phone')],
+            'telegram' => ['nullable', 'string', 'max:100'],
             'role' => ['required', Rule::enum(Role::class)],
             'password' => ['required', 'string', Password::defaults()],
         ];
@@ -34,6 +35,12 @@ class StoreUserRequest extends FormRequest
     {
         if ($this->filled('email')) {
             $this->merge(['email' => Str::lower(trim((string) $this->input('email')))]);
+        }
+
+        if ($this->has('telegram')) {
+            $tg = trim((string) $this->input('telegram'));
+            $tg = ltrim($tg, '@');
+            $this->merge(['telegram' => $tg !== '' ? '@' . $tg : null]);
         }
     }
 }

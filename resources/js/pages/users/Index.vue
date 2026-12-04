@@ -2,8 +2,10 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import {
     Pencil,
+    Phone,
     Plus,
     Search,
+    Send,
     ShieldCheck,
     Trash2,
     UserCog,
@@ -30,6 +32,8 @@ type UserRow = {
     id: number;
     name: string;
     email: string;
+    phone: string | null;
+    telegram: string | null;
     role: string;
     role_label: string;
     email_verified_at: string | null;
@@ -51,6 +55,8 @@ const search = ref(props.filters.q ?? '');
 const form = useForm({
     name: '',
     email: '',
+    phone: '',
+    telegram: '',
     role: 'teknisi',
     password: '',
 });
@@ -63,9 +69,13 @@ const filtered = computed(() => {
     }
 
     return props.users.filter((row) =>
-        [row.name, row.email, row.role_label].some((value) =>
-            value.toLowerCase().includes(term),
-        ),
+        [
+            row.name,
+            row.email,
+            row.phone ?? '',
+            row.telegram ?? '',
+            row.role_label,
+        ].some((value) => value.toLowerCase().includes(term)),
     );
 });
 
@@ -122,6 +132,8 @@ function openEdit(row: UserRow) {
     form.clearErrors();
     form.name = row.name;
     form.email = row.email;
+    form.phone = row.phone ?? '';
+    form.telegram = row.telegram ?? '';
     form.role = row.role;
     form.password = '';
     showForm.value = true;
@@ -256,7 +268,7 @@ function destroy(row: UserRow) {
                     <input
                         v-model="search"
                         type="text"
-                        placeholder="Cari nama, email, peran..."
+                        placeholder="Cari nama, email, no. HP, telegram, peran..."
                         class="w-full rounded-xl border border-border bg-background py-1.5 pr-8 pl-8.5 text-xs outline-hidden transition-colors hover:border-[#fb4f00]/40 focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
                     />
                     <button
@@ -277,6 +289,8 @@ function destroy(row: UserRow) {
                             <th class="px-4 py-3">ID</th>
                             <th class="px-4 py-3">Nama Lengkap</th>
                             <th class="px-4 py-3">Email</th>
+                            <th class="px-4 py-3">No. HP</th>
+                            <th class="px-4 py-3">Akun Telegram</th>
                             <th class="px-4 py-3">Peran Akses</th>
                             <th class="px-4 py-3">Tgl Bergabung</th>
                             <th class="px-4 py-3 text-right">Aksi</th>
@@ -308,6 +322,26 @@ function destroy(row: UserRow) {
                                 class="min-w-[200px] px-4 py-3 font-mono text-xs text-muted-foreground"
                             >
                                 {{ row.email }}
+                            </td>
+                            <td class="px-4 py-3 font-mono text-xs whitespace-nowrap text-foreground">
+                                <span v-if="row.phone" class="inline-flex items-center gap-1">
+                                    <Phone class="size-3 text-muted-foreground" />
+                                    {{ row.phone }}
+                                </span>
+                                <span v-else class="text-muted-foreground">-</span>
+                            </td>
+                            <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">
+                                <a
+                                    v-if="row.telegram"
+                                    :href="`https://t.me/${row.telegram.replace(/^@/, '')}`"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-1 font-medium text-sky-600 hover:underline dark:text-sky-400"
+                                >
+                                    <Send class="size-3" />
+                                    {{ row.telegram }}
+                                </a>
+                                <span v-else class="text-muted-foreground">-</span>
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap">
                                 <span
@@ -350,7 +384,7 @@ function destroy(row: UserRow) {
                         </tr>
                         <tr v-if="!filtered.length">
                             <td
-                                colspan="6"
+                                colspan="8"
                                 class="px-4 py-8 text-center text-muted-foreground"
                             >
                                 Tidak ada pengguna yang cocok dengan pencarian.
@@ -448,6 +482,42 @@ function destroy(row: UserRow) {
                             >
                                 {{ form.errors.email }}
                             </p>
+                        </div>
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div class="grid gap-1.5">
+                                <label class="text-xs font-semibold text-foreground"
+                                    >Nomor HP</label
+                                >
+                                <input
+                                    v-model="form.phone"
+                                    type="text"
+                                    placeholder="08xxxxxxxxxx"
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                />
+                                <p
+                                    v-if="form.errors.phone"
+                                    class="text-xs text-destructive"
+                                >
+                                    {{ form.errors.phone }}
+                                </p>
+                            </div>
+                            <div class="grid gap-1.5">
+                                <label class="text-xs font-semibold text-foreground"
+                                    >Akun Telegram</label
+                                >
+                                <input
+                                    v-model="form.telegram"
+                                    type="text"
+                                    placeholder="@username_telegram"
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                />
+                                <p
+                                    v-if="form.errors.telegram"
+                                    class="text-xs text-destructive"
+                                >
+                                    {{ form.errors.telegram }}
+                                </p>
+                            </div>
                         </div>
                         <div class="grid gap-1.5">
                             <label class="text-xs font-semibold text-foreground"

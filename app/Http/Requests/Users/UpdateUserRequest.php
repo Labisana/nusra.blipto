@@ -40,6 +40,7 @@ class UpdateUserRequest extends FormRequest
                 'max:30',
                 Rule::unique('users', 'phone')->ignore($user instanceof User ? $user->id : null),
             ],
+            'telegram' => ['nullable', 'string', 'max:100'],
             'role' => ['required', Rule::enum(Role::class)],
             'password' => ['nullable', 'string', Password::defaults()],
         ];
@@ -49,6 +50,12 @@ class UpdateUserRequest extends FormRequest
     {
         if ($this->filled('email')) {
             $this->merge(['email' => Str::lower(trim((string) $this->input('email')))]);
+        }
+
+        if ($this->has('telegram')) {
+            $tg = trim((string) $this->input('telegram'));
+            $tg = ltrim($tg, '@');
+            $this->merge(['telegram' => $tg !== '' ? '@' . $tg : null]);
         }
     }
 }
