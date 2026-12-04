@@ -15,6 +15,7 @@ import {
     X,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
 import { useRole } from '@/composables/useRole';
 
 defineOptions({
@@ -155,9 +156,6 @@ const scheduleForm = useForm({
 // Modal Selesai & Hasil Kegiatan Preventive
 const showCompleteModal = ref(false);
 const activeCompleteSchedule = ref<PreventiveScheduleRow | null>(null);
-const completeForm = useForm({
-    result_summary: '',
-});
 
 const filtered = computed(() => {
     const term = search.value.trim().toLowerCase();
@@ -336,27 +334,12 @@ function startPreventive(s: PreventiveScheduleRow) {
 
 function openCompleteModal(s: PreventiveScheduleRow) {
     activeCompleteSchedule.value = s;
-    completeForm.clearErrors();
-    completeForm.result_summary = s.result_summary ?? '';
     showCompleteModal.value = true;
 }
 
 function closeCompleteModal() {
     showCompleteModal.value = false;
     activeCompleteSchedule.value = null;
-}
-
-function submitComplete() {
-    if (!activeCompleteSchedule.value) return;
-    completeForm.post(
-        `/bts-bsc/preventive/${activeCompleteSchedule.value.id}/complete`,
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                closeCompleteModal();
-            },
-        },
-    );
 }
 
 function formatMonthLabel(ym: string): string {
@@ -847,13 +830,13 @@ function formatMonthLabel(ym: string): string {
                                     </button>
 
                                     <button
-                                        v-if="(s.status === 'SCHEDULED' || s.status === 'IN_PROGRESS') && canExecuteSchedule(s)"
+                                        v-if="s.status === 'IN_PROGRESS' && canExecuteSchedule(s)"
                                         type="button"
                                         class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700"
                                         @click="openCompleteModal(s)"
                                     >
                                         <CheckCircle2 class="size-3" />
-                                        Selesai
+                                        Selesai &amp; Isi Hasil
                                     </button>
 
                                     <span
@@ -1155,72 +1138,12 @@ function formatMonthLabel(ym: string): string {
                 </form>
             </div>
         </div>
-
-        <!-- Modal Selesai & Hasil Kegiatan Preventive -->
-        <div
-            v-if="showCompleteModal && activeCompleteSchedule"
-            class="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
-        >
-            <div class="absolute inset-0 bg-black/50" @click="closeCompleteModal"></div>
-            <div
-                class="relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border bg-card shadow-xl sm:max-w-lg sm:rounded-xl"
-            >
-                <div class="flex items-center justify-between border-b px-4 py-3">
-                    <div>
-                        <h2 class="font-semibold text-foreground">
-                            Laporan Hasil Preventive — {{ activeCompleteSchedule.bts_nama }}
-                        </h2>
-                        <p class="text-xs text-muted-foreground">
-                            {{ activeCompleteSchedule.reference_code }} · Visit #{{ activeCompleteSchedule.visit_sequence }}
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        class="rounded-md p-1.5 hover:bg-muted"
-                        @click="closeCompleteModal"
-                    >
-                        <X class="size-4" />
-                    </button>
-                </div>
-                <form class="overflow-y-auto p-4 space-y-3" @submit.prevent="submitComplete">
-                    <div class="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                        Setelah disimpan, hasil kegiatan preventive ini akan otomatis tercatat pada menu <strong>Rekap Kegiatan</strong>.
-                    </div>
-
-                    <div class="grid gap-1">
-                        <label class="text-xs font-medium text-muted-foreground">
-                            Hasil Kegiatan / Kondisi Site <span class="text-destructive">*</span>
-                        </label>
-                        <textarea
-                            v-model="completeForm.result_summary"
-                            rows="4"
-                            required
-                            placeholder="Tuliskan hasil pengecekan perangkat, suhu, kelistrikan/UPS, redaman, pembersihan, atau temuan di lapangan..."
-                            class="rounded-md border bg-background px-3 py-2 text-sm"
-                        ></textarea>
-                        <p v-if="completeForm.errors.result_summary" class="text-xs text-destructive">
-                            {{ completeForm.errors.result_summary }}
-                        </p>
-                    </div>
-
-                    <div class="flex justify-end gap-2 border-t pt-3">
-                        <button
-                            type="button"
-                            class="rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted"
-                            @click="closeCompleteModal"
-                        >
-                            Batal
-                        </button>
-                        <button
-                            type="submit"
-                            :disabled="completeForm.processing"
-                            class="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                        >
-                            {{ completeForm.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
     </Teleport>
+
+    <!-- Modal Checklist & Photo Dokumentasi Preventive -->
+    <PreventiveReportModal
+        :open="showCompleteModal"
+        :schedule="activeCompleteSchedule"
+        @close="closeCompleteModal"
+    />
 </template>

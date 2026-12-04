@@ -1,0 +1,1130 @@
+<script setup lang="ts">
+import { useForm } from '@inertiajs/vue3';
+import {
+    BatteryCharging,
+    Building2,
+    Camera,
+    CheckCircle2,
+    RadioTower,
+    Trash2,
+    Upload,
+    X,
+    Zap,
+} from '@lucide/vue';
+import { reactive, ref, watch } from 'vue';
+
+export type PreventiveScheduleForReport = {
+    id: number;
+    reference_code: string;
+    bts_nama: string;
+    bts_alamat?: string;
+    visit_sequence: number;
+    result_summary?: string | null;
+};
+
+const props = defineProps<{
+    open: boolean;
+    schedule: PreventiveScheduleForReport | null;
+}>();
+
+const emit = defineEmits<{
+    (e: 'close'): void;
+    (e: 'submitted'): void;
+}>();
+
+type StatusChoice = 'OK' | 'NOK' | 'NA' | '';
+
+type CheckItem = {
+    code: string;
+    label: string;
+    status: StatusChoice;
+    keterangan: string;
+    value?: string;
+    valuePlaceholder?: string;
+    inputType?: 'text' | 'date';
+};
+
+function makeItems(
+    defs: Array<{
+        code: string;
+        label: string;
+        valuePlaceholder?: string;
+        inputType?: 'text' | 'date';
+    }>,
+): CheckItem[] {
+    return defs.map((d) => ({
+        code: d.code,
+        label: d.label,
+        status: 'OK',
+        keterangan: '',
+        value: d.valuePlaceholder ? '' : undefined,
+        valuePlaceholder: d.valuePlaceholder,
+        inputType: d.inputType,
+    }));
+}
+
+function createInitialChecklist() {
+    return {
+        tower: makeItems([
+            { code: '1.1', label: 'Kondisi spanner' },
+            { code: '1.2', label: 'Kondisi Seling' },
+            { code: '1.3', label: 'Kondisi besi Tower' },
+            { code: '1.4', label: 'Kondisi pondasi tower' },
+            { code: '1.5', label: 'Kondisi spitzen (stick penangkal petir)' },
+            { code: '1.6', label: 'Kondisi kabel Grounding' },
+            { code: '1.7', label: 'Kondisi Cat Tower' },
+        ]),
+        tower_note: '',
+
+        civil_outdoor: makeItems([
+            { code: '2.1.1', label: 'Kondisi Rack Outdoor' },
+            { code: '2.1.2', label: 'Kondisi ODC' },
+            { code: '2.1.3', label: 'Kondisi Perangkat Aktif' },
+            { code: '2.1.4', label: 'Kondisi Pengkabelan' },
+            { code: '2.1.5', label: 'Kondisi Tray Kabel' },
+            { code: '2.1.6', label: 'Kondisi kabel inlet + outlet' },
+            { code: '2.1.7', label: 'Kebersihan Lingkungan' },
+        ]),
+        civil_shelter: makeItems([
+            { code: '2.2.1', label: 'Kondisi Atap' },
+            { code: '2.2.2', label: 'Kondisi dinding server' },
+            { code: '2.2.3', label: 'Kondisi pintu server' },
+            { code: '2.2.4', label: 'Kondisi kabel inlet + outlet' },
+            { code: '2.2.5', label: 'Kondisi lantai server' },
+            { code: '2.2.6', label: 'Kebersihan Shelter' },
+        ]),
+        civil_note: '',
+
+        electrical_ac: makeItems([
+            { code: '3.1.1', label: 'Kondisi Visual AC' },
+            { code: '3.1.2', label: 'Kebersihan AC Indoor' },
+            { code: '3.1.3', label: 'Kebersihan AC Outdoor' },
+            { code: '3.1.4', label: 'Suhu Ruangan', valuePlaceholder: 'Contoh: 22 °C' },
+        ]),
+        pln_phase: '1 Phase' as '1 Phase' | '3 Phase',
+        pln_daya_kva: '',
+        pln_type: 'Prabayar' as 'Prabayar' | 'Pasca Bayar',
+        pln_kwh_meter: '',
+        electrical_pln: makeItems([
+            { code: '3.2.5', label: 'R x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.2.6', label: 'S x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.2.7', label: 'T x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.2.8', label: 'N x G (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.2.9', label: 'Arus R (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.2.10', label: 'Arus S (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.2.11', label: 'Arus T (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.2.12', label: 'Arus N (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.2.13', label: 'Kondisi Box Panel PLN' },
+        ]),
+
+        has_genset: false,
+        electrical_genset: makeItems([
+            { code: '3.3.1', label: 'Kondisi Fisik Genset' },
+            { code: '3.3.2', label: 'Kondisi Oli' },
+            { code: '3.3.3', label: 'Kondisi Air Radiator' },
+            { code: '3.3.4', label: 'Kondisi BBM' },
+            { code: '3.3.5', label: 'Kondisi Output (Genset)' },
+            { code: '3.3.6', label: 'R x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.3.7', label: 'S x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.3.8', label: 'T x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.3.9', label: 'N x G (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.3.10', label: 'Arus R (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.3.11', label: 'Arus S (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.3.12', label: 'Arus T (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.3.13', label: 'Arus N (Amp)', valuePlaceholder: 'Amp' },
+            { code: '3.3.14', label: 'Battery Accu (Volt)', valuePlaceholder: 'Volt' },
+            { code: '3.3.15', label: 'Frekuensi (Hz)', valuePlaceholder: 'Hz' },
+            { code: '3.3.16', label: 'Tgl Ganti Oli Terakhir', valuePlaceholder: 'YYYY-MM-DD', inputType: 'date' },
+            { code: '3.3.17', label: 'Kebersihan & Kerapihan' },
+        ]),
+
+        has_ats: false,
+        electrical_ats: makeItems([
+            { code: '3.4.1', label: 'Kondisi Fisik AMF/ATS' },
+            { code: '3.4.2', label: 'Kondisi Pengkabelan + Wiring diagram' },
+            { code: '3.4.3', label: 'Hasil Simulasi Switching' },
+            { code: '3.4.4', label: 'Kondisi Lampu Indikator' },
+        ]),
+        electrical_note: '',
+
+        ups_items: makeItems([
+            { code: '4.1', label: 'Kondisi Fisik UPS / Inverter' },
+            { code: '4.2', label: 'Kondisi Battery Accu' },
+            { code: '4.3', label: 'Jumlah Battery', valuePlaceholder: 'Jumlah (unit)' },
+        ]),
+        ups_batteries: Array.from({ length: 16 }, () => ''),
+        ups_output: makeItems([
+            { code: '4.12', label: 'Kondisi Output (UPS/Inverter)' },
+            { code: '4.13', label: 'R x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '4.14', label: 'S x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '4.15', label: 'T x N (Volt)', valuePlaceholder: 'Volt' },
+            { code: '4.16', label: 'N x G (Volt)', valuePlaceholder: 'Volt' },
+            { code: '4.17', label: 'Beban R (Watt / %)', valuePlaceholder: 'Watt / %' },
+            { code: '4.18', label: 'Beban S (Watt / %)', valuePlaceholder: 'Watt / %' },
+            { code: '4.19', label: 'Beban T (Watt / %)', valuePlaceholder: 'Watt / %' },
+        ]),
+        ups_note: '',
+    };
+}
+
+const activeTab = ref<'tower' | 'civil' | 'electrical' | 'ups' | 'summary'>('tower');
+const checklist = reactive(createInitialChecklist());
+const photoFiles = ref<File[]>([]);
+const photoPreviews = ref<string[]>([]);
+
+const form = useForm({
+    result_summary: '',
+    checklist_data: '',
+    photos: [] as File[],
+});
+
+watch(
+    () => props.open,
+    (isOpen) => {
+        if (isOpen) {
+            activeTab.value = 'tower';
+            Object.assign(checklist, createInitialChecklist());
+            photoFiles.value = [];
+            photoPreviews.value.forEach((u) => URL.revokeObjectURL(u));
+            photoPreviews.value = [];
+            form.clearErrors();
+            form.result_summary = props.schedule?.result_summary ?? '';
+        }
+    },
+);
+
+function onPhotoChange(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    for (const file of files) {
+        photoFiles.value.push(file);
+        photoPreviews.value.push(URL.createObjectURL(file));
+    }
+    input.value = '';
+}
+
+function removePhoto(index: number) {
+    URL.revokeObjectURL(photoPreviews.value[index]);
+    photoFiles.value.splice(index, 1);
+    photoPreviews.value.splice(index, 1);
+}
+
+function submit() {
+    if (!props.schedule) return;
+
+    const payloadChecklist = {
+        ...checklist,
+        electrical_genset: checklist.has_genset ? checklist.electrical_genset : [],
+        electrical_ats: checklist.has_ats ? checklist.electrical_ats : [],
+    };
+
+    form.checklist_data = JSON.stringify(payloadChecklist);
+    form.photos = photoFiles.value;
+
+    form.post(`/bts-bsc/preventive/${props.schedule.id}/complete`, {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => {
+            emit('submitted');
+            emit('close');
+        },
+        onError: () => {
+            if (form.errors.result_summary || form.errors.photos) {
+                activeTab.value = 'summary';
+            }
+        },
+    });
+}
+
+const tabs = [
+    { id: 'tower', label: '1. Tower', icon: RadioTower },
+    { id: 'civil', label: '2. Civil', icon: Building2 },
+    { id: 'electrical', label: '3. Electrical', icon: Zap },
+    { id: 'ups', label: '4. UPS / Inverter', icon: BatteryCharging },
+    { id: 'summary', label: '5. Hasil & Foto', icon: Camera },
+] as const;
+</script>
+
+<template>
+    <Teleport to="body">
+        <div
+            v-if="open && schedule"
+            class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
+        >
+            <div class="fixed inset-0 bg-black/60 backdrop-blur-xs" @click="emit('close')"></div>
+            <div
+                class="relative z-10 flex max-h-[94vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-card shadow-2xl sm:max-w-4xl sm:rounded-2xl"
+            >
+                <!-- Header -->
+                <div class="flex items-center justify-between border-b border-border/80 px-5 py-3.5">
+                    <div>
+                        <h2 class="text-base font-bold text-foreground">
+                            Laporan Hasil Preventive — {{ schedule.bts_nama }}
+                        </h2>
+                        <p class="text-xs text-muted-foreground">
+                            {{ schedule.reference_code }} · Visit #{{ schedule.visit_sequence }}
+                            <template v-if="schedule.bts_alamat"> · {{ schedule.bts_alamat }}</template>
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        @click="emit('close')"
+                    >
+                        <X class="size-4" />
+                    </button>
+                </div>
+
+                <!-- Step Tabs -->
+                <div class="flex gap-1.5 overflow-x-auto border-b border-border/70 bg-muted/20 px-4 py-2.5">
+                    <button
+                        v-for="t in tabs"
+                        :key="t.id"
+                        type="button"
+                        class="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all"
+                        :class="
+                            activeTab === t.id
+                                ? 'bg-[#fb4f00] text-white shadow-2xs'
+                                : 'border border-border bg-background text-muted-foreground hover:text-foreground'
+                        "
+                        @click="activeTab = t.id"
+                    >
+                        <component :is="t.icon" class="size-3.5" />
+                        <span>{{ t.label }}</span>
+                    </button>
+                </div>
+
+                <!-- Body -->
+                <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="submit">
+                    <div class="flex-1 overflow-y-auto p-5 space-y-4">
+                        <!-- TAB 1: TOWER -->
+                        <div v-show="activeTab === 'tower'" class="space-y-3">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                1. Pengecekan Tower
+                            </h3>
+                            <div class="overflow-x-auto rounded-xl border border-border/80">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                        <tr>
+                                            <th class="px-3 py-2 w-14">No</th>
+                                            <th class="px-3 py-2">Task</th>
+                                            <th class="px-3 py-2 text-center w-36">Status (OK/NOK/NA)</th>
+                                            <th class="px-3 py-2">Keterangan</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-border/50">
+                                        <tr v-for="item in checklist.tower" :key="item.code">
+                                            <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                            <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                            <td class="px-3 py-2">
+                                                <div class="flex items-center justify-center gap-1">
+                                                    <button
+                                                        v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                        :key="st"
+                                                        type="button"
+                                                        class="rounded-md px-2 py-0.5 text-[10px] font-bold transition-colors"
+                                                        :class="
+                                                            item.status === st
+                                                                ? st === 'OK'
+                                                                    ? 'bg-emerald-600 text-white'
+                                                                    : st === 'NOK'
+                                                                      ? 'bg-rose-600 text-white'
+                                                                      : 'bg-slate-600 text-white'
+                                                                : 'border border-border bg-background text-muted-foreground hover:bg-muted'
+                                                        "
+                                                        @click="item.status = st"
+                                                    >
+                                                        {{ st }}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                            <td class="px-3 py-1.5">
+                                                <input
+                                                    v-model="item.keterangan"
+                                                    type="text"
+                                                    placeholder="Keterangan..."
+                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                />
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="grid gap-1">
+                                <label class="text-xs font-semibold text-muted-foreground">Noted Tower</label>
+                                <textarea
+                                    v-model="checklist.tower_note"
+                                    rows="2"
+                                    placeholder="Catatan tambahan pengecekan tower..."
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                                ></textarea>
+                            </div>
+                        </div>
+
+                        <!-- TAB 2: CIVIL -->
+                        <div v-show="activeTab === 'civil'" class="space-y-4">
+                            <div class="space-y-2">
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                    2.1 Civil — Outdoor
+                                </h3>
+                                <div class="overflow-x-auto rounded-xl border border-border/80">
+                                    <table class="w-full text-left text-xs">
+                                        <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                            <tr>
+                                                <th class="px-3 py-2 w-16">No</th>
+                                                <th class="px-3 py-2">Task</th>
+                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2">Keterangan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-border/50">
+                                            <tr v-for="item in checklist.civil_outdoor" :key="item.code">
+                                                <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                                <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                                <td class="px-3 py-2">
+                                                    <div class="flex items-center justify-center gap-1">
+                                                        <button
+                                                            v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                            :key="st"
+                                                            type="button"
+                                                            class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                            :class="
+                                                                item.status === st
+                                                                    ? st === 'OK'
+                                                                        ? 'bg-emerald-600 text-white'
+                                                                        : st === 'NOK'
+                                                                          ? 'bg-rose-600 text-white'
+                                                                          : 'bg-slate-600 text-white'
+                                                                    : 'border border-border bg-background text-muted-foreground'
+                                                            "
+                                                            @click="item.status = st"
+                                                        >
+                                                            {{ st }}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-model="item.keterangan"
+                                                        type="text"
+                                                        placeholder="Keterangan..."
+                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="space-y-2">
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                    2.2 Civil — Shelter
+                                </h3>
+                                <div class="overflow-x-auto rounded-xl border border-border/80">
+                                    <table class="w-full text-left text-xs">
+                                        <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                            <tr>
+                                                <th class="px-3 py-2 w-16">No</th>
+                                                <th class="px-3 py-2">Task</th>
+                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2">Keterangan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-border/50">
+                                            <tr v-for="item in checklist.civil_shelter" :key="item.code">
+                                                <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                                <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                                <td class="px-3 py-2">
+                                                    <div class="flex items-center justify-center gap-1">
+                                                        <button
+                                                            v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                            :key="st"
+                                                            type="button"
+                                                            class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                            :class="
+                                                                item.status === st
+                                                                    ? st === 'OK'
+                                                                        ? 'bg-emerald-600 text-white'
+                                                                        : st === 'NOK'
+                                                                          ? 'bg-rose-600 text-white'
+                                                                          : 'bg-slate-600 text-white'
+                                                                    : 'border border-border bg-background text-muted-foreground'
+                                                            "
+                                                            @click="item.status = st"
+                                                        >
+                                                            {{ st }}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-model="item.keterangan"
+                                                        type="text"
+                                                        placeholder="Keterangan..."
+                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="grid gap-1">
+                                <label class="text-xs font-semibold text-muted-foreground">Noted Civil</label>
+                                <textarea
+                                    v-model="checklist.civil_note"
+                                    rows="2"
+                                    placeholder="Catatan tambahan pengecekan civil..."
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                                ></textarea>
+                            </div>
+                        </div>
+
+                        <!-- TAB 3: ELECTRICAL -->
+                        <div v-show="activeTab === 'electrical'" class="space-y-4">
+                            <!-- 3.1 Air Conditioner -->
+                            <div class="space-y-2">
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                    3.1 Air Conditioner
+                                </h3>
+                                <div class="overflow-x-auto rounded-xl border border-border/80">
+                                    <table class="w-full text-left text-xs">
+                                        <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                            <tr>
+                                                <th class="px-3 py-2 w-16">No</th>
+                                                <th class="px-3 py-2">Task</th>
+                                                <th class="px-3 py-2 w-32">Nilai</th>
+                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2">Keterangan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-border/50">
+                                            <tr v-for="item in checklist.electrical_ac" :key="item.code">
+                                                <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                                <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-if="item.valuePlaceholder"
+                                                        v-model="item.value"
+                                                        type="text"
+                                                        :placeholder="item.valuePlaceholder"
+                                                        class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                    <span v-else class="text-muted-foreground">-</span>
+                                                </td>
+                                                <td class="px-3 py-2">
+                                                    <div class="flex items-center justify-center gap-1">
+                                                        <button
+                                                            v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                            :key="st"
+                                                            type="button"
+                                                            class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                            :class="
+                                                                item.status === st
+                                                                    ? st === 'OK'
+                                                                        ? 'bg-emerald-600 text-white'
+                                                                        : st === 'NOK'
+                                                                          ? 'bg-rose-600 text-white'
+                                                                          : 'bg-slate-600 text-white'
+                                                                    : 'border border-border bg-background text-muted-foreground'
+                                                            "
+                                                            @click="item.status = st"
+                                                        >
+                                                            {{ st }}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-model="item.keterangan"
+                                                        type="text"
+                                                        placeholder="Keterangan..."
+                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- 3.2 PLN -->
+                            <div class="space-y-2">
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                    3.2 PLN
+                                </h3>
+                                <div class="grid grid-cols-2 gap-3 rounded-xl border border-border/80 bg-muted/15 p-3 sm:grid-cols-4">
+                                    <div class="grid gap-1">
+                                        <label class="text-[11px] font-semibold text-muted-foreground">3.2.1 Phase</label>
+                                        <select
+                                            v-model="checklist.pln_phase"
+                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                                        >
+                                            <option value="1 Phase">1 Phase</option>
+                                            <option value="3 Phase">3 Phase</option>
+                                        </select>
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-[11px] font-semibold text-muted-foreground">3.2.2 Besaran Daya (KVA)</label>
+                                        <input
+                                            v-model="checklist.pln_daya_kva"
+                                            type="text"
+                                            placeholder="Contoh: 5.5 KVA"
+                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                                        />
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-[11px] font-semibold text-muted-foreground">3.2.3 Jenis PLN</label>
+                                        <select
+                                            v-model="checklist.pln_type"
+                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                                        >
+                                            <option value="Prabayar">Prabayar</option>
+                                            <option value="Pasca Bayar">Pasca Bayar</option>
+                                        </select>
+                                    </div>
+                                    <div class="grid gap-1">
+                                        <label class="text-[11px] font-semibold text-muted-foreground">3.2.4 KWH Meter</label>
+                                        <input
+                                            v-model="checklist.pln_kwh_meter"
+                                            type="text"
+                                            placeholder="Angka / sisa kWh"
+                                            class="rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                                        />
+                                    </div>
+                                </div>
+                                <p class="text-[11px] text-muted-foreground">
+                                    * Jika 1 phase, cukup ukur RxN, NxG, Arus R, dan Arus N saja.
+                                </p>
+                                <div class="overflow-x-auto rounded-xl border border-border/80">
+                                    <table class="w-full text-left text-xs">
+                                        <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                            <tr>
+                                                <th class="px-3 py-2 w-16">No</th>
+                                                <th class="px-3 py-2">Task</th>
+                                                <th class="px-3 py-2 w-32">Hasil Ukur</th>
+                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2">Keterangan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-border/50">
+                                            <tr v-for="item in checklist.electrical_pln" :key="item.code">
+                                                <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                                <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-if="item.valuePlaceholder"
+                                                        v-model="item.value"
+                                                        type="text"
+                                                        :placeholder="item.valuePlaceholder"
+                                                        class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                    <span v-else class="text-muted-foreground">-</span>
+                                                </td>
+                                                <td class="px-3 py-2">
+                                                    <div class="flex items-center justify-center gap-1">
+                                                        <button
+                                                            v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                            :key="st"
+                                                            type="button"
+                                                            class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                            :class="
+                                                                item.status === st
+                                                                    ? st === 'OK'
+                                                                        ? 'bg-emerald-600 text-white'
+                                                                        : st === 'NOK'
+                                                                          ? 'bg-rose-600 text-white'
+                                                                          : 'bg-slate-600 text-white'
+                                                                    : 'border border-border bg-background text-muted-foreground'
+                                                            "
+                                                            @click="item.status = st"
+                                                        >
+                                                            {{ st }}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-model="item.keterangan"
+                                                        type="text"
+                                                        placeholder="Keterangan..."
+                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- Pilihan Genset & ATS/AMF -->
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div class="flex items-center justify-between rounded-xl border border-border/80 bg-muted/20 p-3">
+                                    <div>
+                                        <div class="text-xs font-bold text-foreground">3.3 Genset</div>
+                                        <p class="text-[11px] text-muted-foreground">Apakah site ini memiliki Genset?</p>
+                                    </div>
+                                    <div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px] font-semibold">
+                                        <button
+                                            type="button"
+                                            class="rounded-md px-2.5 py-1 transition-colors"
+                                            :class="!checklist.has_genset ? 'bg-slate-700 text-white' : 'text-muted-foreground'"
+                                            @click="checklist.has_genset = false"
+                                        >
+                                            Tidak Ada
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="rounded-md px-2.5 py-1 transition-colors"
+                                            :class="checklist.has_genset ? 'bg-[#fb4f00] text-white' : 'text-muted-foreground'"
+                                            @click="checklist.has_genset = true"
+                                        >
+                                            Ada Genset
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center justify-between rounded-xl border border-border/80 bg-muted/20 p-3">
+                                    <div>
+                                        <div class="text-xs font-bold text-foreground">3.4 ATS / AMF</div>
+                                        <p class="text-[11px] text-muted-foreground">Apakah site ini memiliki ATS/AMF?</p>
+                                    </div>
+                                    <div class="inline-flex rounded-lg border border-border bg-background p-0.5 text-[11px] font-semibold">
+                                        <button
+                                            type="button"
+                                            class="rounded-md px-2.5 py-1 transition-colors"
+                                            :class="!checklist.has_ats ? 'bg-slate-700 text-white' : 'text-muted-foreground'"
+                                            @click="checklist.has_ats = false"
+                                        >
+                                            Tidak Ada
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="rounded-md px-2.5 py-1 transition-colors"
+                                            :class="checklist.has_ats ? 'bg-[#fb4f00] text-white' : 'text-muted-foreground'"
+                                            @click="checklist.has_ats = true"
+                                        >
+                                            Ada ATS/AMF
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 3.3 Genset (Muncul hanya jika has_genset = true) -->
+                            <div v-if="checklist.has_genset" class="space-y-2">
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-[#fb4f00]">
+                                    3.3 Checklist Genset
+                                </h3>
+                                <div class="overflow-x-auto rounded-xl border border-[#fb4f00]/30">
+                                    <table class="w-full text-left text-xs">
+                                        <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                            <tr>
+                                                <th class="px-3 py-2 w-16">No</th>
+                                                <th class="px-3 py-2">Task</th>
+                                                <th class="px-3 py-2 w-36">Nilai / Tgl</th>
+                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2">Keterangan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-border/50">
+                                            <tr v-for="item in checklist.electrical_genset" :key="item.code">
+                                                <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                                <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-if="item.valuePlaceholder"
+                                                        v-model="item.value"
+                                                        :type="item.inputType || 'text'"
+                                                        :placeholder="item.valuePlaceholder"
+                                                        class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                    <span v-else class="text-muted-foreground">-</span>
+                                                </td>
+                                                <td class="px-3 py-2">
+                                                    <div class="flex items-center justify-center gap-1">
+                                                        <button
+                                                            v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                            :key="st"
+                                                            type="button"
+                                                            class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                            :class="
+                                                                item.status === st
+                                                                    ? st === 'OK'
+                                                                        ? 'bg-emerald-600 text-white'
+                                                                        : st === 'NOK'
+                                                                          ? 'bg-rose-600 text-white'
+                                                                          : 'bg-slate-600 text-white'
+                                                                    : 'border border-border bg-background text-muted-foreground'
+                                                            "
+                                                            @click="item.status = st"
+                                                        >
+                                                            {{ st }}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-model="item.keterangan"
+                                                        type="text"
+                                                        placeholder="Keterangan..."
+                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- 3.4 ATS/AMF (Muncul hanya jika has_ats = true) -->
+                            <div v-if="checklist.has_ats" class="space-y-2">
+                                <h3 class="text-xs font-bold uppercase tracking-wider text-[#fb4f00]">
+                                    3.4 Checklist ATS / AMF
+                                </h3>
+                                <div class="overflow-x-auto rounded-xl border border-[#fb4f00]/30">
+                                    <table class="w-full text-left text-xs">
+                                        <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                            <tr>
+                                                <th class="px-3 py-2 w-16">No</th>
+                                                <th class="px-3 py-2">Task</th>
+                                                <th class="px-3 py-2 text-center w-36">Status</th>
+                                                <th class="px-3 py-2">Keterangan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-border/50">
+                                            <tr v-for="item in checklist.electrical_ats" :key="item.code">
+                                                <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                                <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                                <td class="px-3 py-2">
+                                                    <div class="flex items-center justify-center gap-1">
+                                                        <button
+                                                            v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                            :key="st"
+                                                            type="button"
+                                                            class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                            :class="
+                                                                item.status === st
+                                                                    ? st === 'OK'
+                                                                        ? 'bg-emerald-600 text-white'
+                                                                        : st === 'NOK'
+                                                                          ? 'bg-rose-600 text-white'
+                                                                          : 'bg-slate-600 text-white'
+                                                                    : 'border border-border bg-background text-muted-foreground'
+                                                            "
+                                                            @click="item.status = st"
+                                                        >
+                                                            {{ st }}
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                                <td class="px-3 py-1.5">
+                                                    <input
+                                                        v-model="item.keterangan"
+                                                        type="text"
+                                                        placeholder="Keterangan..."
+                                                        class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="grid gap-1">
+                                <label class="text-xs font-semibold text-muted-foreground">Noted Electrical</label>
+                                <textarea
+                                    v-model="checklist.electrical_note"
+                                    rows="2"
+                                    placeholder="Catatan tambahan pengecekan electrical..."
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                                ></textarea>
+                            </div>
+                        </div>
+
+                        <!-- TAB 4: UPS / INVERTER -->
+                        <div v-show="activeTab === 'ups'" class="space-y-4">
+                            <h3 class="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                4. UPS / Inverter &amp; Pengukuran Battery
+                            </h3>
+                            <div class="overflow-x-auto rounded-xl border border-border/80">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                        <tr>
+                                            <th class="px-3 py-2 w-14">No</th>
+                                            <th class="px-3 py-2">Task</th>
+                                            <th class="px-3 py-2 w-32">Nilai</th>
+                                            <th class="px-3 py-2 text-center w-36">Status</th>
+                                            <th class="px-3 py-2">Keterangan</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-border/50">
+                                        <tr v-for="item in checklist.ups_items" :key="item.code">
+                                            <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                            <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                            <td class="px-3 py-1.5">
+                                                <input
+                                                    v-if="item.valuePlaceholder"
+                                                    v-model="item.value"
+                                                    type="text"
+                                                    :placeholder="item.valuePlaceholder"
+                                                    class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs"
+                                                />
+                                                <span v-else class="text-muted-foreground">-</span>
+                                            </td>
+                                            <td class="px-3 py-2">
+                                                <div class="flex items-center justify-center gap-1">
+                                                    <button
+                                                        v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                        :key="st"
+                                                        type="button"
+                                                        class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                        :class="
+                                                            item.status === st
+                                                                ? st === 'OK'
+                                                                    ? 'bg-emerald-600 text-white'
+                                                                    : st === 'NOK'
+                                                                      ? 'bg-rose-600 text-white'
+                                                                      : 'bg-slate-600 text-white'
+                                                                : 'border border-border bg-background text-muted-foreground'
+                                                        "
+                                                        @click="item.status = st"
+                                                    >
+                                                        {{ st }}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                            <td class="px-3 py-1.5">
+                                                <input
+                                                    v-model="item.keterangan"
+                                                    type="text"
+                                                    placeholder="Keterangan..."
+                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs"
+                                                />
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <!-- Batt 1 - 16 (V) -->
+                            <div class="rounded-xl border border-border/80 bg-muted/15 p-3">
+                                <div class="mb-2 text-xs font-bold text-foreground">
+                                    4.4 – 4.11 Tegangan Battery 1 – 16 (Volt)
+                                </div>
+                                <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                    <div
+                                        v-for="(_, idx) in checklist.ups_batteries"
+                                        :key="idx"
+                                        class="flex items-center gap-1.5"
+                                    >
+                                        <span class="w-14 shrink-0 text-[11px] font-medium text-muted-foreground">
+                                            Batt {{ idx + 1 }}
+                                        </span>
+                                        <input
+                                            v-model="checklist.ups_batteries[idx]"
+                                            type="text"
+                                            placeholder="V"
+                                            class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs"
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 4.12 - 4.19 Output & Beban UPS -->
+                            <div class="overflow-x-auto rounded-xl border border-border/80">
+                                <table class="w-full text-left text-xs">
+                                    <thead class="border-b bg-muted/40 text-[11px] font-semibold uppercase text-muted-foreground">
+                                        <tr>
+                                            <th class="px-3 py-2 w-14">No</th>
+                                            <th class="px-3 py-2">Task</th>
+                                            <th class="px-3 py-2 w-32">Nilai</th>
+                                            <th class="px-3 py-2 text-center w-36">Status</th>
+                                            <th class="px-3 py-2">Keterangan</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-border/50">
+                                        <tr v-for="item in checklist.ups_output" :key="item.code">
+                                            <td class="px-3 py-2 font-mono text-muted-foreground">{{ item.code }}</td>
+                                            <td class="px-3 py-2 font-medium text-foreground">{{ item.label }}</td>
+                                            <td class="px-3 py-1.5">
+                                                <input
+                                                    v-if="item.valuePlaceholder"
+                                                    v-model="item.value"
+                                                    type="text"
+                                                    :placeholder="item.valuePlaceholder"
+                                                    class="w-full rounded-lg border border-border bg-background px-2 py-1 text-xs"
+                                                />
+                                                <span v-else class="text-muted-foreground">-</span>
+                                            </td>
+                                            <td class="px-3 py-2">
+                                                <div class="flex items-center justify-center gap-1">
+                                                    <button
+                                                        v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                                        :key="st"
+                                                        type="button"
+                                                        class="rounded-md px-2 py-0.5 text-[10px] font-bold"
+                                                        :class="
+                                                            item.status === st
+                                                                ? st === 'OK'
+                                                                    ? 'bg-emerald-600 text-white'
+                                                                    : st === 'NOK'
+                                                                      ? 'bg-rose-600 text-white'
+                                                                      : 'bg-slate-600 text-white'
+                                                                : 'border border-border bg-background text-muted-foreground'
+                                                        "
+                                                        @click="item.status = st"
+                                                    >
+                                                        {{ st }}
+                                                    </button>
+                                                </div>
+                                            </td>
+                                            <td class="px-3 py-1.5">
+                                                <input
+                                                    v-model="item.keterangan"
+                                                    type="text"
+                                                    placeholder="Keterangan..."
+                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 text-xs"
+                                                />
+                                            </td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div class="grid gap-1">
+                                <label class="text-xs font-semibold text-muted-foreground">Noted UPS / Inverter</label>
+                                <textarea
+                                    v-model="checklist.ups_note"
+                                    rows="2"
+                                    placeholder="Catatan tambahan UPS / Inverter..."
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                                ></textarea>
+                            </div>
+                        </div>
+
+                        <!-- TAB 5: HASIL & PHOTO DOKUMENTASI -->
+                        <div v-show="activeTab === 'summary'" class="space-y-4">
+                            <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+                                Setelah disimpan, seluruh hasil checklist dan photo dokumentasi ini akan otomatis tercatat pada menu <strong>Rekap Kegiatan</strong>.
+                            </div>
+
+                            <div class="grid gap-1.5">
+                                <label class="text-xs font-semibold text-foreground">
+                                    Ringkasan Hasil Kegiatan / Kondisi Site <span class="text-destructive">*</span>
+                                </label>
+                                <textarea
+                                    v-model="form.result_summary"
+                                    rows="4"
+                                    required
+                                    placeholder="Tuliskan ringkasan kondisi site, temuan, dan langkah perbaikan apabila ada yang NOK..."
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                                ></textarea>
+                                <p v-if="form.errors.result_summary" class="text-xs text-destructive">
+                                    {{ form.errors.result_summary }}
+                                </p>
+                            </div>
+
+                            <div class="space-y-2">
+                                <label class="text-xs font-semibold text-foreground">
+                                    Photo Dokumentasi Lapangan <span class="text-destructive">*</span>
+                                </label>
+                                <label
+                                    class="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-border bg-muted/20 p-5 text-center transition-colors hover:border-[#fb4f00]/60 hover:bg-[#fb4f00]/[0.03]"
+                                >
+                                    <Upload class="size-6 text-[#fb4f00]" />
+                                    <span class="text-xs font-semibold text-foreground">
+                                        Klik untuk pilih atau ambil photo dokumentasi
+                                    </span>
+                                    <span class="text-[11px] text-muted-foreground">
+                                        Bisa unggah beberapa foto sekaligus (JPG, PNG, WEBP · maks 5 MB/foto)
+                                    </span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        class="hidden"
+                                        @change="onPhotoChange"
+                                    />
+                                </label>
+                                <p v-if="form.errors.photos" class="text-xs text-destructive">
+                                    {{ form.errors.photos }}
+                                </p>
+
+                                <div
+                                    v-if="photoPreviews.length > 0"
+                                    class="grid grid-cols-2 gap-2.5 pt-2 sm:grid-cols-4"
+                                >
+                                    <div
+                                        v-for="(src, idx) in photoPreviews"
+                                        :key="src"
+                                        class="group relative overflow-hidden rounded-xl border border-border bg-background"
+                                    >
+                                        <img :src="src" alt="Preview dokumentasi" class="h-28 w-full object-cover" />
+                                        <button
+                                            type="button"
+                                            class="absolute top-1.5 right-1.5 rounded-full bg-black/70 p-1 text-white hover:bg-rose-600"
+                                            title="Hapus foto"
+                                            @click="removePhoto(idx)"
+                                        >
+                                            <Trash2 class="size-3" />
+                                        </button>
+                                        <div class="truncate px-2 py-1 text-[10px] text-muted-foreground">
+                                            {{ photoFiles[idx]?.name }}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Footer -->
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-muted/15 px-5 py-3">
+                        <div class="text-[11px] text-muted-foreground">
+                            Foto diunggah: <strong class="text-foreground">{{ photoFiles.length }}</strong> ·
+                            Genset: <strong class="text-foreground">{{ checklist.has_genset ? 'Ada' : 'Tidak' }}</strong> ·
+                            ATS: <strong class="text-foreground">{{ checklist.has_ats ? 'Ada' : 'Tidak' }}</strong>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button
+                                type="button"
+                                class="rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted"
+                                @click="emit('close')"
+                            >
+                                Batal
+                            </button>
+                            <button
+                                v-if="activeTab !== 'summary'"
+                                type="button"
+                                class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e04600]"
+                                @click="
+                                    activeTab =
+                                        activeTab === 'tower'
+                                            ? 'civil'
+                                            : activeTab === 'civil'
+                                              ? 'electrical'
+                                              : activeTab === 'electrical'
+                                                ? 'ups'
+                                                : 'summary'
+                                "
+                            >
+                                Lanjut &rarr;
+                            </button>
+                            <button
+                                v-else
+                                type="submit"
+                                :disabled="form.processing || photoFiles.length === 0 || !form.result_summary.trim()"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                                <CheckCircle2 class="size-3.5" />
+                                {{ form.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </Teleport>
+</template>

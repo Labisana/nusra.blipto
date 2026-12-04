@@ -154,6 +154,8 @@ class BtsBscController extends Controller
             'completed_at' => $s->completed_at?->format('Y-m-d H:i'),
             'notes' => $s->notes,
             'result_summary' => $s->result_summary,
+            'checklist_data' => $s->checklist_data,
+            'attachments' => $s->attachments ?? [],
             'assigner_name' => $s->assigner?->name,
             'completer_name' => $s->completer?->name,
         ])->values();
@@ -403,19 +405,36 @@ class BtsBscController extends Controller
             'Anda tidak terdaftar pada tim preventive ini.',
         );
 
-        if (! in_array($schedule->status, [
-            BtsPreventiveSchedule::STATUS_SCHEDULED,
-            BtsPreventiveSchedule::STATUS_IN_PROGRESS,
-        ], true)) {
+        if ($schedule->status !== BtsPreventiveSchedule::STATUS_IN_PROGRESS) {
             return back()->with('toast', [
                 'type' => 'error',
-                'message' => 'Jadwal harus sudah ditetapkan terlebih dahulu sebelum diselesaikan.',
+                'message' => 'Silakan klik tombol Mulai terlebih dahulu sebelum mengisi hasil dan menyelesaikan kegiatan.',
             ]);
         }
 
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'min:3', 'max:3000'],
+            'checklist_data' => ['nullable'],
+            'photos' => ['required', 'array', 'min:1'],
+            'photos.*' => ['required', 'image', 'max:5120'],
+        ], [
+            'photos.required' => 'Photo dokumentasi wajib diunggah minimal 1 foto.',
+            'photos.min' => 'Photo dokumentasi wajib diunggah minimal 1 foto.',
+            'photos.*.image' => 'File dokumentasi harus berupa gambar (JPG/PNG/WEBP).',
+            'photos.*.max' => 'Ukuran maksimal setiap foto adalah 5 MB.',
         ]);
+
+        $checklistData = $validated['checklist_data'] ?? null;
+        if (is_string($checklistData)) {
+            $decoded = json_decode($checklistData, true);
+            $checklistData = is_array($decoded) ? $decoded : null;
+        }
+
+        $attachments = $schedule->attachments ?? [];
+        foreach ($request->file('photos', []) as $photo) {
+            $storedPath = $photo->store("preventive-photos/{$schedule->period_month}", 'public');
+            $attachments[] = '/storage/' . ltrim($storedPath, '/');
+        }
 
         $schedule->update([
             'status' => BtsPreventiveSchedule::STATUS_COMPLETED,
@@ -423,6 +442,8 @@ class BtsBscController extends Controller
             'completed_at' => now(),
             'completed_by' => $user->id,
             'result_summary' => $validated['result_summary'],
+            'checklist_data' => $checklistData,
+            'attachments' => $attachments,
         ]);
 
         $schedule->load('btsBsc');

@@ -189,7 +189,7 @@ class TechnicianActivityController extends Controller
                         'id' => $s->id,
                         'actual_finished_at' => $s->completed_at?->toIso8601String(),
                         'technical_summary' => $s->result_summary,
-                        'attachments' => [],
+                        'attachments' => $s->attachments ?? [],
                         'materials' => [],
                         'network_details' => null,
                         'verification_status' => 'APPROVED',

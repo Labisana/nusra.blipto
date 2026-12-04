@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import {
     Calendar,
     CalendarCheck2,
@@ -13,9 +13,9 @@ import {
     Search,
     User,
     Users,
-    X,
 } from '@lucide/vue';
 import { ref } from 'vue';
+import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
 import { useRole } from '@/composables/useRole';
 
 defineOptions({
@@ -50,6 +50,7 @@ type ScheduleRow = {
     completed_at: string | null;
     notes: string | null;
     result_summary: string | null;
+    attachments?: string[];
     assigner_name: string;
     completer_name: string | null;
     can_execute: boolean;
@@ -86,9 +87,6 @@ const search = ref(props.filters.q || '');
 
 const showCompleteModal = ref(false);
 const activeSchedule = ref<ScheduleRow | null>(null);
-const completeForm = useForm({
-    result_summary: '',
-});
 
 function applyFilters() {
     router.get(
@@ -126,27 +124,12 @@ function startActivity(s: ScheduleRow) {
 
 function openCompleteModal(s: ScheduleRow) {
     activeSchedule.value = s;
-    completeForm.clearErrors();
-    completeForm.result_summary = s.result_summary ?? '';
     showCompleteModal.value = true;
 }
 
 function closeCompleteModal() {
     showCompleteModal.value = false;
     activeSchedule.value = null;
-}
-
-function submitComplete() {
-    if (!activeSchedule.value) return;
-    completeForm.post(
-        `/bts-bsc/preventive/${activeSchedule.value.id}/complete`,
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                closeCompleteModal();
-            },
-        },
-    );
 }
 
 function formatMonthLabel(ym: string): string {
@@ -363,6 +346,21 @@ function formatMonthLabel(ym: string): string {
                         >
                             <span class="font-bold">Hasil Kegiatan ({{ s.completed_at }}):</span>
                             {{ s.result_summary }}
+                            <div
+                                v-if="s.attachments && s.attachments.length > 0"
+                                class="mt-2 flex flex-wrap gap-2"
+                            >
+                                <a
+                                    v-for="(img, idx) in s.attachments"
+                                    :key="idx"
+                                    :href="img"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="overflow-hidden rounded-lg border border-emerald-500/30 bg-background"
+                                >
+                                    <img :src="img" alt="Dokumentasi preventive" class="size-16 object-cover" />
+                                </a>
+                            </div>
                         </div>
                     </div>
 
@@ -379,7 +377,7 @@ function formatMonthLabel(ym: string): string {
                         </button>
 
                         <button
-                            v-if="(s.status === 'SCHEDULED' || s.status === 'IN_PROGRESS') && s.can_execute"
+                            v-if="s.status === 'IN_PROGRESS' && s.can_execute"
                             type="button"
                             class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-700"
                             @click="openCompleteModal(s)"
@@ -414,68 +412,10 @@ function formatMonthLabel(ym: string): string {
         </div>
     </div>
 
-    <!-- Modal Input Hasil Kegiatan -->
-    <Teleport to="body">
-        <div
-            v-if="showCompleteModal && activeSchedule"
-            class="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
-        >
-            <div class="absolute inset-0 bg-black/50" @click="closeCompleteModal"></div>
-            <div class="relative z-10 flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border bg-card shadow-xl sm:max-w-lg sm:rounded-xl">
-                <div class="flex items-center justify-between border-b px-4 py-3">
-                    <div>
-                        <h2 class="font-semibold text-foreground">
-                            Laporan Hasil Reguler Activity — {{ activeSchedule.bts_nama }}
-                        </h2>
-                        <p class="text-xs text-muted-foreground">
-                            {{ activeSchedule.reference_code }} · Visit #{{ activeSchedule.visit_sequence }}
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        class="rounded-md p-1.5 hover:bg-muted"
-                        @click="closeCompleteModal"
-                    >
-                        <X class="size-4" />
-                    </button>
-                </div>
-                <form class="overflow-y-auto p-4 space-y-3" @submit.prevent="submitComplete">
-                    <div class="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                        Setelah disimpan, hasil kegiatan ini akan otomatis tercatat pada menu <strong>Rekap Kegiatan</strong>.
-                    </div>
-                    <div class="grid gap-1">
-                        <label class="text-xs font-medium text-muted-foreground">
-                            Hasil Kegiatan / Kondisi Site <span class="text-destructive">*</span>
-                        </label>
-                        <textarea
-                            v-model="completeForm.result_summary"
-                            rows="4"
-                            required
-                            placeholder="Tuliskan hasil pengecekan perangkat, suhu, kelistrikan/UPS, redaman, pembersihan, atau temuan di lapangan..."
-                            class="rounded-md border bg-background px-3 py-2 text-sm"
-                        ></textarea>
-                        <p v-if="completeForm.errors.result_summary" class="text-xs text-destructive">
-                            {{ completeForm.errors.result_summary }}
-                        </p>
-                    </div>
-                    <div class="flex justify-end gap-2 border-t pt-3">
-                        <button
-                            type="button"
-                            class="rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted"
-                            @click="closeCompleteModal"
-                        >
-                            Batal
-                        </button>
-                        <button
-                            type="submit"
-                            :disabled="completeForm.processing"
-                            class="rounded-md bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                        >
-                            {{ completeForm.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </Teleport>
+    <!-- Modal Checklist & Photo Dokumentasi Reguler Activity -->
+    <PreventiveReportModal
+        :open="showCompleteModal"
+        :schedule="activeSchedule"
+        @close="closeCompleteModal"
+    />
 </template>

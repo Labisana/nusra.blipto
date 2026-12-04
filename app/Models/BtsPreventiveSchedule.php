@@ -21,6 +21,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $completed_at
  * @property string|null $notes
  * @property string|null $result_summary
+ * @property array<string, mixed>|null $checklist_data
+ * @property array<int, string>|null $attachments
  * @property int|null $assigned_by
  * @property int|null $completed_by
  * @property-read BtsBsc $btsBsc
@@ -48,6 +50,8 @@ class BtsPreventiveSchedule extends Model
         'completed_at',
         'notes',
         'result_summary',
+        'checklist_data',
+        'attachments',
         'assigned_by',
         'completed_by',
     ];
@@ -64,6 +68,8 @@ class BtsPreventiveSchedule extends Model
             'team_technician_ids' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'checklist_data' => 'array',
+            'attachments' => 'array',
         ];
     }
 

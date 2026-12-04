@@ -97,6 +97,8 @@ class RegularActivityController extends Controller
                     'completed_at' => $s->completed_at?->format('Y-m-d H:i'),
                     'notes' => $s->notes,
                     'result_summary' => $s->result_summary,
+                    'checklist_data' => $s->checklist_data,
+                    'attachments' => $s->attachments ?? [],
                     'assigner_name' => $s->assigner?->name ?? 'SPV',
                     'completer_name' => $s->completer?->name,
                     'can_execute' => $isAssignedToMe || $user->isSpv() || $user->isManager(),
