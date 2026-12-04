@@ -210,7 +210,7 @@ const statusOptions = computed<string[]>(() => {
 const typeOptions = computed<string[]>(() => {
     const raw = props.options?.types;
     if (Array.isArray(raw) && raw.length > 0) return raw;
-    return ['Busol', 'Broadband'];
+    return ['Busol', 'Broadband', 'Metro', 'Dark Fiber', 'Collocation', 'Other'];
 });
 
 function getCustomerDevices(c: CustomerRow | null | undefined): CustomerDeviceItem[] {
@@ -409,11 +409,19 @@ const klasifikasiOptions = computed<string[]>(() => {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
 });
 
-const typeCounts = computed(() => ({
-    all: customerList.value.length,
-    busol: customerList.value.filter((c) => c?.tipe_pelanggan === 'Busol').length,
-    broadband: customerList.value.filter((c) => c?.tipe_pelanggan === 'Broadband').length,
-}));
+const typeCounts = computed<Record<string, number>>(() => {
+    const counts: Record<string, number> = { all: customerList.value.length };
+    for (const t of typeOptions.value) {
+        counts[t] = 0;
+    }
+    for (const c of customerList.value) {
+        const t = c?.tipe_pelanggan;
+        if (t) {
+            counts[t] = (counts[t] ?? 0) + 1;
+        }
+    }
+    return counts;
+});
 
 const activeFilterCount = computed(() => {
     let count = 0;
@@ -887,7 +895,7 @@ function submitDismantle() {
                             <X class="size-3.5" />
                         </button>
                     </div>
-                    <div class="inline-flex items-center gap-1 rounded-xl border border-border bg-background p-1 text-xs">
+                    <div class="inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-background p-1 text-xs">
                         <button
                             type="button"
                             class="rounded-lg px-2.5 py-1 font-semibold transition-colors"
@@ -901,28 +909,18 @@ function submitDismantle() {
                             Semua ({{ typeCounts.all }})
                         </button>
                         <button
+                            v-for="t in typeOptions"
+                            :key="t"
                             type="button"
                             class="rounded-lg px-2.5 py-1 font-semibold transition-colors"
                             :class="
-                                filterTipe === 'Busol'
+                                filterTipe === t
                                     ? 'bg-[#fb4f00] text-white shadow-2xs'
                                     : 'text-muted-foreground hover:text-foreground'
                             "
-                            @click="filterTipe = 'Busol'"
+                            @click="filterTipe = t"
                         >
-                            Busol ({{ typeCounts.busol }})
-                        </button>
-                        <button
-                            type="button"
-                            class="rounded-lg px-2.5 py-1 font-semibold transition-colors"
-                            :class="
-                                filterTipe === 'Broadband'
-                                    ? 'bg-[#fb4f00] text-white shadow-2xs'
-                                    : 'text-muted-foreground hover:text-foreground'
-                            "
-                            @click="filterTipe = 'Broadband'"
-                        >
-                            Broadband ({{ typeCounts.broadband }})
+                            {{ t }} ({{ typeCounts[t] ?? 0 }})
                         </button>
                     </div>
                 </div>
