@@ -14,6 +14,7 @@ import {
     Zap,
 } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
+import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
 import {
     type DocPhotoEntry,
     type DocSectionInput,
@@ -193,6 +194,35 @@ const activeTab = ref<'tower' | 'civil' | 'electrical' | 'ups' | 'summary' | 'wo
 const checklist = reactive(createInitialChecklist());
 const isGeneratingWord = ref(false);
 const hasDownloadedWord = ref(false);
+
+// State Kamera Real & Sinkron Conota
+const cameraOpen = ref(false);
+const cameraTargetCode = ref<string>('');
+const cameraTargetLabel = ref<string>('');
+
+function openCameraForItem(code: string, label: string) {
+    cameraTargetCode.value = code;
+    cameraTargetLabel.value = label;
+    cameraOpen.value = true;
+}
+
+function onCameraCaptured(file: File) {
+    const code = cameraTargetCode.value;
+    if (code === '__extra__') {
+        photoFiles.value.push(file);
+        photoPreviews.value.push(URL.createObjectURL(file));
+        return;
+    }
+
+    if (itemPhotoPreviews.value[code]) {
+        URL.revokeObjectURL(itemPhotoPreviews.value[code]);
+    }
+    itemPhotoFiles.value = { ...itemPhotoFiles.value, [code]: file };
+    itemPhotoPreviews.value = {
+        ...itemPhotoPreviews.value,
+        [code]: URL.createObjectURL(file),
+    };
+}
 
 // Foto per item pengecekan (key = kode item, misal "1.1", "2.1.1", "3.2.5", dll.)
 const itemPhotoFiles = ref<Record<string, File>>({});
@@ -611,11 +641,15 @@ const tabs = [
                                                         <Trash2 class="size-3.5" />
                                                     </button>
                                                 </div>
-                                                <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                <button
+                                                    v-else
+                                                    type="button"
+                                                    class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                    @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                >
                                                     <Camera class="size-3" />
-                                                    <span>Upload</span>
-                                                    <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                </label>
+                                                    <span>Kamera</span>
+                                                </button>
                                             </td>
                                         </tr>
                                     </tbody>
@@ -677,11 +711,15 @@ const tabs = [
                                                             <Trash2 class="size-3.5" />
                                                         </button>
                                                     </div>
-                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <button
+                                                        v-else
+                                                        type="button"
+                                                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                        @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                    >
                                                         <Camera class="size-3" />
-                                                        <span>Upload</span>
-                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                    </label>
+                                                        <span>Kamera</span>
+                                                    </button>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -732,11 +770,15 @@ const tabs = [
                                                             <Trash2 class="size-3.5" />
                                                         </button>
                                                     </div>
-                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <button
+                                                        v-else
+                                                        type="button"
+                                                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                        @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                    >
                                                         <Camera class="size-3" />
-                                                        <span>Upload</span>
-                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                    </label>
+                                                        <span>Kamera</span>
+                                                    </button>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -806,11 +848,15 @@ const tabs = [
                                                             <Trash2 class="size-3.5" />
                                                         </button>
                                                     </div>
-                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <button
+                                                        v-else
+                                                        type="button"
+                                                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                        @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                    >
                                                         <Camera class="size-3" />
-                                                        <span>Upload</span>
-                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                    </label>
+                                                        <span>Kamera</span>
+                                                    </button>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -894,11 +940,15 @@ const tabs = [
                                                             <Trash2 class="size-3.5" />
                                                         </button>
                                                     </div>
-                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <button
+                                                        v-else
+                                                        type="button"
+                                                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                        @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                    >
                                                         <Camera class="size-3" />
-                                                        <span>Upload</span>
-                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                    </label>
+                                                        <span>Kamera</span>
+                                                    </button>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -988,11 +1038,15 @@ const tabs = [
                                                             <Trash2 class="size-3.5" />
                                                         </button>
                                                     </div>
-                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <button
+                                                        v-else
+                                                        type="button"
+                                                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                        @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                    >
                                                         <Camera class="size-3" />
-                                                        <span>Upload</span>
-                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                    </label>
+                                                        <span>Kamera</span>
+                                                    </button>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -1044,11 +1098,15 @@ const tabs = [
                                                             <Trash2 class="size-3.5" />
                                                         </button>
                                                     </div>
-                                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                    <button
+                                                        v-else
+                                                        type="button"
+                                                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                        @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                    >
                                                         <Camera class="size-3" />
-                                                        <span>Upload</span>
-                                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                    </label>
+                                                        <span>Kamera</span>
+                                                    </button>
                                                 </td>
                                             </tr>
                                         </tbody>
@@ -1111,11 +1169,15 @@ const tabs = [
                                                         <Trash2 class="size-3.5" />
                                                     </button>
                                                 </div>
-                                                <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                <button
+                                                    v-else
+                                                    type="button"
+                                                    class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                    @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                >
                                                     <Camera class="size-3" />
-                                                    <span>Upload</span>
-                                                    <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                </label>
+                                                    <span>Kamera</span>
+                                                </button>
                                             </td>
                                         </tr>
                                     </tbody>
@@ -1132,11 +1194,15 @@ const tabs = [
                                             <Trash2 class="size-3.5" />
                                         </button>
                                     </div>
-                                    <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                    <button
+                                        v-else
+                                        type="button"
+                                        class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                        @click="openCameraForItem('4.4', '4.4 Pengukuran Battery 1 - 16')"
+                                    >
                                         <Camera class="size-3" />
-                                        <span>Foto Battery</span>
-                                        <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange('4.4', $event)" />
-                                    </label>
+                                        <span>Kamera Battery</span>
+                                    </button>
                                 </div>
                                 <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                                     <div v-for="(_, idx) in checklist.ups_batteries" :key="idx" class="flex items-center gap-1.5">
@@ -1191,11 +1257,15 @@ const tabs = [
                                                         <Trash2 class="size-3.5" />
                                                     </button>
                                                 </div>
-                                                <label v-else class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-border bg-background px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]">
+                                                <button
+                                                    v-else
+                                                    type="button"
+                                                    class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 bg-[#fb4f00]/[0.04] px-2 py-1 text-[10px] font-semibold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white"
+                                                    @click="openCameraForItem(item.code, `${item.code} ${item.label}`)"
+                                                >
                                                     <Camera class="size-3" />
-                                                    <span>Upload</span>
-                                                    <input type="file" accept="image/*" class="hidden" @change="onItemPhotoChange(item.code, $event)" />
-                                                </label>
+                                                    <span>Kamera</span>
+                                                </button>
                                             </td>
                                         </tr>
                                     </tbody>
@@ -1256,18 +1326,28 @@ const tabs = [
                             </div>
 
                             <div class="space-y-2">
-                                <label class="text-xs font-semibold text-foreground">
-                                    Photo Dokumentasi Tambahan (Opsional)
-                                </label>
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <label class="text-xs font-semibold text-foreground">
+                                        Photo Dokumentasi Tambahan (Opsional)
+                                    </label>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#e04600]"
+                                        @click="openCameraForItem('__extra__', 'Dokumentasi Tambahan')"
+                                    >
+                                        <Camera class="size-3.5" />
+                                        <span>Ambil Foto Kamera / Conota</span>
+                                    </button>
+                                </div>
                                 <label
                                     class="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-border bg-muted/20 p-4 text-center transition-colors hover:border-[#fb4f00]/60 hover:bg-[#fb4f00]/[0.03]"
                                 >
                                     <Upload class="size-5 text-[#fb4f00]" />
                                     <span class="text-xs font-semibold text-foreground">
-                                        Klik untuk tambah photo dokumentasi umum (opsional jika sudah upload di item)
+                                        Atau pilih banyak foto sekaligus dari Galeri / folder Conota
                                     </span>
                                     <span class="text-[11px] text-muted-foreground">
-                                        JPG, PNG, WEBP · maks 5 MB/foto
+                                        JPG, PNG, WEBP · foto hanya masuk ke dokumen Word (.docx)
                                     </span>
                                     <input type="file" accept="image/*" multiple class="hidden" @change="onPhotoChange" />
                                 </label>
@@ -1488,4 +1568,16 @@ const tabs = [
             </div>
         </div>
     </Teleport>
+
+    <!-- Modal Kamera Real & Sinkron Conota -->
+    <ConotaCameraModal
+        :open="cameraOpen"
+        :site-name="schedule?.bts_nama || '-'"
+        :site-address="schedule?.bts_alamat || '-'"
+        :item-label="cameraTargetLabel"
+        :officers="officersText"
+        :reference-code="schedule?.reference_code || '-'"
+        @close="cameraOpen = false"
+        @captured="onCameraCaptured"
+    />
 </template>
