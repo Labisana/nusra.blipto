@@ -65,6 +65,9 @@ const props = defineProps<{
         pending_continuation: number;
         waiting_verification: number;
         completed: number;
+        preventive_scheduled?: number;
+        preventive_in_progress?: number;
+        active_preventives?: number;
         active_operations: number;
         my_tasks_count: number;
     };
@@ -119,9 +122,11 @@ const currentDate = new Intl.DateTimeFormat('id-ID', {
 // Tab selector for recent movements
 const movementTab = ref<'incoming' | 'outgoing'>('incoming');
 
-// Tab & Filter selector for technician work order schedules
+// Tab & Filter selector for technician work order & reguler activity schedules
 const scheduleViewTab = ref<'schedules' | 'recent'>('schedules');
 const selectedTechScheduleFilter = ref<number | 'all'>('all');
+const scheduleTypeFilter = ref<'all' | 'work_order' | 'preventive'>('all');
+const scheduleStatusFilter = ref<'all' | 'IN_PROGRESS'>('all');
 
 const activeTechnicians = computed(() => {
     return props.technicianSchedules ?? [];
@@ -140,30 +145,52 @@ const allAssignedSchedules = computed(() => {
             });
         }
     }
-    return list;
+    return list.sort((a, b) => {
+        const pa = a.sort_priority ?? 2;
+        const pb = b.sort_priority ?? 2;
+        if (pa !== pb) return pa - pb;
+        return (a.sort_timestamp ?? Number.MAX_SAFE_INTEGER) - (b.sort_timestamp ?? Number.MAX_SAFE_INTEGER);
+    });
+});
+
+const baseSchedules = computed(() => {
+    return isTeknisi.value ? (props.mySchedules ?? []) : allAssignedSchedules.value;
+});
+
+const inProgressSchedulesCount = computed(() => {
+    return baseSchedules.value.filter((s) => s.status === 'IN_PROGRESS').length;
 });
 
 const displayedSchedules = computed(() => {
-    if (isTeknisi.value) {
-        return props.mySchedules ?? [];
+    let list = baseSchedules.value;
+
+    if (!isTeknisi.value && selectedTechScheduleFilter.value !== 'all') {
+        const targetId = selectedTechScheduleFilter.value;
+        list = list.filter(
+            (s) => s.technician_id === targetId || (Array.isArray(s.team_technician_ids) && s.team_technician_ids.includes(targetId))
+        );
     }
-    if (selectedTechScheduleFilter.value === 'all') {
-        return allAssignedSchedules.value;
+
+    if (scheduleTypeFilter.value !== 'all') {
+        list = list.filter((s) => s.source === scheduleTypeFilter.value);
     }
-    return allAssignedSchedules.value.filter(
-        (s) => s.technician_id === selectedTechScheduleFilter.value
-    );
+
+    if (scheduleStatusFilter.value === 'IN_PROGRESS') {
+        list = list.filter((s) => s.status === 'IN_PROGRESS');
+    }
+
+    return list;
 });
 
 // Primary 6 KPI Cards
 const mainMetrics = computed(() => [
     {
-        label: 'Operasi WO Berjalan',
+        label: 'Operasi Lapangan Berjalan',
         value: (props.woStats?.active_operations ?? props.stats.active_operations ?? 0).toLocaleString('id-ID'),
-        detail: `${props.woStats?.in_progress ?? 0} dikerjakan, ${props.woStats?.pending_continuation ?? 0} lanjut besok`,
+        detail: `${(props.woStats?.in_progress ?? 0) + (props.woStats?.preventive_in_progress ?? 0)} dikerjakan • ${props.woStats?.active_preventives ?? 0} reguler`,
         icon: Wrench,
         href: '/work-orders',
-        badge: 'Work Order',
+        badge: 'Operasional',
         tone: 'text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-400',
         gradient: 'from-indigo-500/15 to-transparent',
     },
@@ -435,10 +462,10 @@ function woStatusBadge(status: string) {
                     </div>
                     <div>
                         <h3 class="text-xs font-bold text-foreground">
-                            {{ actionAlerts?.my_active_tasks }} Tugas Lapangan Anda
+                            {{ actionAlerts?.my_active_tasks }} Jadwal & Tugas Aktif Anda
                         </h3>
                         <p class="text-[11px] text-muted-foreground">
-                            Work Order aktif yang ditugaskan kepada Anda
+                            Work Order & Reguler Activity yang ditugaskan SPV kepada Anda
                         </p>
                     </div>
                 </div>
@@ -516,8 +543,10 @@ function woStatusBadge(status: string) {
                     class="flex flex-col p-4 transition-colors hover:bg-muted/40"
                 >
                     <span class="text-xs font-semibold text-blue-600 dark:text-blue-400">Terjadwal</span>
-                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ woStats?.scheduled ?? 0 }}</span>
-                    <span class="text-[10px] text-muted-foreground">Siap dieksekusi</span>
+                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ (woStats?.scheduled ?? 0) + (woStats?.preventive_scheduled ?? 0) }}</span>
+                    <span class="text-[10px] text-muted-foreground">
+                        {{ woStats?.scheduled ?? 0 }} WO • {{ woStats?.preventive_scheduled ?? 0 }} Reguler
+                    </span>
                 </Link>
 
                 <Link
@@ -525,8 +554,10 @@ function woStatusBadge(status: string) {
                     class="flex flex-col p-4 transition-colors hover:bg-muted/40"
                 >
                     <span class="text-xs font-semibold text-indigo-600 dark:text-indigo-400">Sedang Dikerjakan</span>
-                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ woStats?.in_progress ?? 0 }}</span>
-                    <span class="text-[10px] text-muted-foreground">Teknisi di lapangan</span>
+                    <span class="mt-1 text-xl font-extrabold text-foreground">{{ (woStats?.in_progress ?? 0) + (woStats?.preventive_in_progress ?? 0) }}</span>
+                    <span class="text-[10px] text-muted-foreground">
+                        {{ woStats?.in_progress ?? 0 }} WO • {{ woStats?.preventive_in_progress ?? 0 }} Reguler
+                    </span>
                 </Link>
 
                 <Link
@@ -558,46 +589,95 @@ function woStatusBadge(status: string) {
             </div>
 
             <!-- Schedule & Recent Work Orders Navigation Tabs -->
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-muted/20 px-4 py-3">
-                <div class="flex items-center gap-2">
-                    <button
-                        type="button"
-                        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all"
-                        :class="
-                            scheduleViewTab === 'schedules'
-                                ? 'bg-[#fb4f00] text-white shadow-xs'
-                                : 'bg-background text-muted-foreground hover:text-foreground border border-border'
-                        "
-                        @click="scheduleViewTab = 'schedules'"
-                    >
-                        <CalendarClock class="size-3.5" />
-                        <span>{{ isTeknisi ? 'Jadwal Tugas Saya' : 'Jadwal Penugasan per Teknisi' }}</span>
-                        <span
-                            class="rounded-full px-1.5 py-0.2 text-[10px]"
-                            :class="scheduleViewTab === 'schedules' ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
+            <div class="flex flex-col gap-2.5 border-b border-border/70 bg-muted/20 px-4 py-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all"
+                            :class="
+                                scheduleViewTab === 'schedules'
+                                    ? 'bg-[#fb4f00] text-white shadow-xs'
+                                    : 'bg-background text-muted-foreground hover:text-foreground border border-border'
+                            "
+                            @click="scheduleViewTab = 'schedules'"
                         >
-                            {{ isTeknisi ? (mySchedules?.length ?? 0) : allAssignedSchedules.length }}
-                        </span>
-                    </button>
+                            <CalendarClock class="size-3.5" />
+                            <span>{{ isTeknisi ? 'Jadwal & Tugas Saya' : 'Jadwal Penugasan Terkini' }}</span>
+                            <span
+                                class="rounded-full px-1.5 py-0.2 text-[10px]"
+                                :class="scheduleViewTab === 'schedules' ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
+                            >
+                                {{ baseSchedules.length }}
+                            </span>
+                        </button>
 
-                    <button
-                        type="button"
-                        class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all"
-                        :class="
-                            scheduleViewTab === 'recent'
-                                ? 'bg-[#fb4f00] text-white shadow-xs'
-                                : 'bg-background text-muted-foreground hover:text-foreground border border-border'
-                        "
-                        @click="scheduleViewTab = 'recent'"
-                    >
-                        <ClipboardList class="size-3.5" />
-                        <span>Semua WO Terbaru ({{ recentWorkOrders?.length ?? 0 }})</span>
-                    </button>
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all"
+                            :class="
+                                scheduleViewTab === 'recent'
+                                    ? 'bg-[#fb4f00] text-white shadow-xs'
+                                    : 'bg-background text-muted-foreground hover:text-foreground border border-border'
+                            "
+                            @click="scheduleViewTab = 'recent'"
+                        >
+                            <ClipboardList class="size-3.5" />
+                            <span>Semua WO Terbaru ({{ recentWorkOrders?.length ?? 0 }})</span>
+                        </button>
+                    </div>
+
+                    <!-- Quick Status & Activity Type Filters -->
+                    <div v-if="scheduleViewTab === 'schedules'" class="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition-all"
+                            :class="
+                                scheduleStatusFilter === 'IN_PROGRESS'
+                                    ? 'bg-indigo-600 text-white shadow-xs'
+                                    : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                            "
+                            @click="scheduleStatusFilter = scheduleStatusFilter === 'IN_PROGRESS' ? 'all' : 'IN_PROGRESS'"
+                        >
+                            <span
+                                class="size-1.5 rounded-full"
+                                :class="scheduleStatusFilter === 'IN_PROGRESS' ? 'bg-white animate-pulse' : 'bg-indigo-500'"
+                            ></span>
+                            <span>Sedang Dikerjakan ({{ inProgressSchedulesCount }})</span>
+                        </button>
+
+                        <div class="flex items-center rounded-md border border-border bg-background p-0.5 text-[11px]">
+                            <button
+                                type="button"
+                                class="rounded px-2 py-0.5 font-semibold transition-colors"
+                                :class="scheduleTypeFilter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
+                                @click="scheduleTypeFilter = 'all'"
+                            >
+                                Semua Jenis
+                            </button>
+                            <button
+                                type="button"
+                                class="rounded px-2 py-0.5 font-semibold transition-colors"
+                                :class="scheduleTypeFilter === 'work_order' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
+                                @click="scheduleTypeFilter = 'work_order'"
+                            >
+                                Work Order
+                            </button>
+                            <button
+                                type="button"
+                                class="rounded px-2 py-0.5 font-semibold transition-colors"
+                                :class="scheduleTypeFilter === 'preventive' ? 'bg-teal-600 text-white' : 'text-muted-foreground hover:text-foreground'"
+                                @click="scheduleTypeFilter = 'preventive'"
+                            >
+                                Reguler Activity
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Technician Filter Pills for SPV / Manager / Admin -->
-                <div v-if="scheduleViewTab === 'schedules' && !isTeknisi && activeTechnicians.length > 0" class="flex flex-wrap items-center gap-1.5">
-                    <span class="text-[11px] font-semibold text-muted-foreground mr-1">Filter Teknisi:</span>
+                <div v-if="scheduleViewTab === 'schedules' && !isTeknisi && activeTechnicians.length > 0" class="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span class="text-[11px] font-semibold text-muted-foreground mr-1">Filter Tim Teknis:</span>
                     <button
                         type="button"
                         class="rounded-md px-2 py-1 text-[11px] font-bold transition-all"
@@ -633,15 +713,15 @@ function woStatusBadge(status: string) {
                 </div>
             </div>
 
-            <!-- View 1: Technician Work Order Schedules Table -->
+            <!-- View 1: Unified Technician Schedules Table (Work Order + Reguler Activity) -->
             <div v-if="scheduleViewTab === 'schedules'" class="overflow-x-auto">
                 <table class="w-full text-left text-xs">
                     <thead class="border-b border-border/70 bg-muted/30 text-[11px] font-bold uppercase text-muted-foreground">
                         <tr>
                             <th v-if="!isTeknisi" class="px-4 py-3">Teknisi Bertugas</th>
                             <th class="px-4 py-3">Waktu Jadwal</th>
-                            <th class="px-4 py-3">Work Order</th>
-                            <th class="px-4 py-3">Pelanggan & Lokasi</th>
+                            <th class="px-4 py-3">Kegiatan / Work Order</th>
+                            <th class="px-4 py-3">Pelanggan / Lokasi BTS</th>
                             <th class="px-4 py-3">Status</th>
                             <th class="px-4 py-3">Pemberi Tugas / Catatan</th>
                             <th class="px-4 py-3 text-right">Aksi</th>
@@ -652,6 +732,7 @@ function woStatusBadge(status: string) {
                             v-for="sch in displayedSchedules"
                             :key="sch.id"
                             class="transition-colors hover:bg-muted/30"
+                            :class="sch.status === 'IN_PROGRESS' ? 'bg-indigo-500/[0.03]' : ''"
                         >
                             <td v-if="!isTeknisi" class="px-4 py-3">
                                 <div class="flex items-center gap-1.5 font-bold text-foreground">
@@ -659,9 +740,22 @@ function woStatusBadge(status: string) {
                                     <span>{{ sch.technician_name }}</span>
                                 </div>
                                 <div class="text-[10px] text-muted-foreground pl-5">{{ sch.technician_role }}</div>
+                                <div
+                                    v-if="sch.team_technicians && sch.team_technicians.length > 0"
+                                    class="text-[10px] text-indigo-600 dark:text-indigo-400 pl-5 mt-0.5 truncate max-w-[180px]"
+                                    :title="`Tim: ${sch.team_technicians.join(', ')}`"
+                                >
+                                    Tim: {{ sch.team_technicians.join(', ') }}
+                                </div>
                             </td>
                             <td class="px-4 py-3">
-                                <div v-if="sch.continuation_scheduled_at_formatted" class="space-y-0.5">
+                                <div v-if="sch.status === 'IN_PROGRESS'" class="space-y-0.5">
+                                    <span class="inline-flex items-center gap-1 rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                                        <span class="size-1.5 rounded-full bg-indigo-600 animate-pulse"></span> Sedang Dikerjakan
+                                    </span>
+                                    <div class="font-bold text-foreground">{{ sch.scheduled_at_formatted }}</div>
+                                </div>
+                                <div v-else-if="sch.continuation_scheduled_at_formatted" class="space-y-0.5">
                                     <span class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
                                         <Clock class="size-3" /> Lanjutan Besok
                                     </span>
@@ -677,6 +771,14 @@ function woStatusBadge(status: string) {
                             <td class="px-4 py-3">
                                 <div class="font-bold text-foreground">{{ sch.wo_number }}</div>
                                 <span
+                                    v-if="sch.is_preventive"
+                                    class="inline-flex items-center gap-1 mt-0.5 rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300"
+                                >
+                                    <RadioTower class="size-2.5" />
+                                    {{ sch.type_label }}
+                                </span>
+                                <span
+                                    v-else
                                     class="inline-block mt-0.5 rounded px-1.5 py-0.2 text-[10px] font-semibold"
                                     :class="sch.is_dismantle ? 'bg-red-500/10 text-red-600' : 'bg-emerald-500/10 text-emerald-600'"
                                 >
@@ -702,6 +804,9 @@ function woStatusBadge(status: string) {
                                 <div class="text-[11px] font-medium text-foreground">
                                     SPV: {{ sch.spv_name }}
                                 </div>
+                                <div v-if="isTeknisi && sch.team_technicians && sch.team_technicians.length > 0" class="text-[10px] text-indigo-600 dark:text-indigo-400 truncate">
+                                    Tim: {{ sch.team_technicians.join(', ') }}
+                                </div>
                                 <div v-if="sch.continuation_reason" class="text-[10px] text-amber-600 dark:text-amber-400 line-clamp-1 italic">
                                     Alasan tunda: {{ sch.continuation_reason }}
                                 </div>
@@ -711,10 +816,10 @@ function woStatusBadge(status: string) {
                             </td>
                             <td class="px-4 py-3 text-right">
                                 <Link
-                                    :href="`/work-orders?q=${sch.wo_number}`"
+                                    :href="sch.target_url || `/work-orders?q=${sch.wo_number}`"
                                     class="inline-flex items-center gap-1 font-bold text-[#fb4f00] hover:underline"
                                 >
-                                    <span>Buka WO</span>
+                                    <span>{{ sch.action_label || 'Buka WO' }}</span>
                                     <ArrowRight class="size-3" />
                                 </Link>
                             </td>
@@ -722,8 +827,8 @@ function woStatusBadge(status: string) {
                         <tr v-if="displayedSchedules.length === 0">
                             <td :colspan="isTeknisi ? 6 : 7" class="py-10 text-center text-muted-foreground space-y-1">
                                 <CalendarClock class="mx-auto size-7 text-muted-foreground/40" />
-                                <p class="font-medium text-foreground">Tidak ada jadwal penugasan aktif saat ini.</p>
-                                <p class="text-[11px]">Semua pekerjaan teknisi telah selesai atau belum ada penugasan baru dari SPV.</p>
+                                <p class="font-medium text-foreground">Tidak ada jadwal penugasan aktif pada filter ini.</p>
+                                <p class="text-[11px]">Semua pekerjaan telah selesai atau belum ada penugasan baru dari SPV.</p>
                             </td>
                         </tr>
                     </tbody>

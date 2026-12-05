@@ -7,6 +7,7 @@ use App\Enums\Role;
 use App\Enums\WorkOrderStatus;
 use App\Models\ActivityLog;
 use App\Models\BtsBsc;
+use App\Models\BtsPreventiveSchedule;
 use App\Models\Customer;
 use App\Models\CustomerDevice;
 use App\Models\Item;
@@ -36,7 +37,35 @@ class DashboardController extends Controller
 
         $stockStats = $summary->dashboardStats();
 
-        // 2. Work Order Stats
+        // 2. Work Order & Reguler Activity (Preventive BTS/BSC) Stats
+        $activePreventives = BtsPreventiveSchedule::query()
+            ->whereIn('status', [
+                BtsPreventiveSchedule::STATUS_SCHEDULED,
+                BtsPreventiveSchedule::STATUS_IN_PROGRESS,
+            ])
+            ->with([
+                'btsBsc:id,nama,alamat',
+                'assignedTechnician:id,name,email,role',
+                'assigner:id,name',
+            ])
+            ->orderByRaw("CASE WHEN status = 'IN_PROGRESS' THEN 0 ELSE 1 END")
+            ->orderByRaw('COALESCE(scheduled_date, created_at) ASC')
+            ->get();
+
+        $preventiveScheduledCount = $activePreventives
+            ->where('status', BtsPreventiveSchedule::STATUS_SCHEDULED)
+            ->count();
+        $preventiveInProgressCount = $activePreventives
+            ->where('status', BtsPreventiveSchedule::STATUS_IN_PROGRESS)
+            ->count();
+
+        $woActiveOperations = WorkOrder::query()->whereIn('status', [
+            WorkOrderStatus::Scheduled,
+            WorkOrderStatus::InProgress,
+            WorkOrderStatus::PendingContinuation,
+            WorkOrderStatus::WaitingVerification,
+        ])->count();
+
         $woStats = [
             'total' => WorkOrder::query()->count(),
             'pending_schedule' => WorkOrder::query()->pendingSchedule()->count(),
@@ -45,18 +74,11 @@ class DashboardController extends Controller
             'pending_continuation' => WorkOrder::query()->pendingContinuation()->count(),
             'waiting_verification' => WorkOrder::query()->waitingVerification()->count(),
             'completed' => WorkOrder::query()->completed()->count(),
-            'active_operations' => WorkOrder::query()->whereIn('status', [
-                WorkOrderStatus::Scheduled,
-                WorkOrderStatus::InProgress,
-                WorkOrderStatus::PendingContinuation,
-                WorkOrderStatus::WaitingVerification,
-            ])->count(),
-            'my_tasks_count' => $user && $user->isTeknisi()
-                ? WorkOrder::query()->forTechnician($user->id)->whereNotIn('status', [
-                    WorkOrderStatus::Completed,
-                    WorkOrderStatus::Cancelled,
-                ])->count()
-                : 0,
+            'preventive_scheduled' => $preventiveScheduledCount,
+            'preventive_in_progress' => $preventiveInProgressCount,
+            'active_preventives' => $activePreventives->count(),
+            'active_operations' => $woActiveOperations + $activePreventives->count(),
+            'my_tasks_count' => 0,
         ];
 
         // 3. Recent Work Orders
@@ -70,12 +92,7 @@ class DashboardController extends Controller
             ->limit(5)
             ->get();
 
-        // 3b. Jadwal Work Order per Teknisi yang Diberikan SPV
-        $technicians = User::query()
-            ->whereIn('role', [Role::Teknisi, Role::TsRepresentative, Role::TsArea])
-            ->orderBy('name')
-            ->get(['id', 'name', 'email', 'role']);
-
+        // 3b. Jadwal Penugasan Terkini (Work Order + Reguler Activity / Preventive BTS/BSC)
         $scheduledWorkOrders = WorkOrder::query()
             ->whereIn('status', [
                 WorkOrderStatus::Scheduled,
@@ -87,53 +104,56 @@ class DashboardController extends Controller
             ->with([
                 'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,kontak,status',
                 'customer.btsBsc:id,nama',
-                'assignedTechnician:id,name,role',
+                'assignedTechnician:id,name,email,role',
                 'creator:id,name',
             ])
             ->orderByRaw('COALESCE(continuation_scheduled_at, scheduled_at, created_at) ASC')
             ->get();
 
-        $technicianSchedules = $technicians->map(function ($tech) use ($scheduledWorkOrders) {
-            $techWos = $scheduledWorkOrders->where('assigned_technician_id', $tech->id)->values();
+        $technicians = User::query()
+            ->whereIn('role', [Role::Teknisi, Role::TsRepresentative, Role::TsArea])
+            ->orderBy('name')
+            ->get(['id', 'name', 'email', 'role']);
+
+        // Pastikan assignee di luar role teknisi (jika ada penugasan langsung) tetap tampil di monitoring SPV/Manager
+        $existingTechIds = $technicians->pluck('id')->all();
+        $extraAssigneeIds = $scheduledWorkOrders->pluck('assigned_technician_id')
+            ->merge($activePreventives->pluck('assigned_technician_id'))
+            ->filter()
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->diff($existingTechIds)
+            ->values();
+
+        if ($extraAssigneeIds->isNotEmpty()) {
+            $extraUsers = User::query()
+                ->whereIn('id', $extraAssigneeIds)
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'role']);
+            $technicians = $technicians->concat($extraUsers)->sortBy('name')->values();
+        }
+
+        $isAssignedToUser = static function (WorkOrder|BtsPreventiveSchedule $item, int $userId): bool {
+            if ((int) $item->assigned_technician_id === $userId) {
+                return true;
+            }
+
+            $teamIds = array_map('intval', $item->team_technician_ids ?? []);
+
+            return in_array($userId, $teamIds, true);
+        };
+
+        $mapWorkOrderSchedule = static function (WorkOrder $wo): array {
+            $sortPriority = match ($wo->status) {
+                WorkOrderStatus::InProgress => 0,
+                WorkOrderStatus::PendingContinuation, WorkOrderStatus::RevisionNeeded => 1,
+                default => 2,
+            };
 
             return [
-                'id' => $tech->id,
-                'name' => $tech->name,
-                'email' => $tech->email,
-                'role_label' => $tech->role->label(),
-                'active_schedules_count' => $techWos->count(),
-                'schedules' => $techWos->map(fn ($wo) => [
-                    'id' => $wo->id,
-                    'wo_number' => $wo->wo_number,
-                    'type' => $wo->type->value,
-                    'type_label' => $wo->type->label(),
-                    'is_dismantle' => $wo->isDismantle(),
-                    'status' => $wo->status->value,
-                    'status_label' => $wo->status->label(),
-                    'badge_class' => $wo->status->badgeClass(),
-                    'scheduled_at' => $wo->scheduled_at?->format('Y-m-d H:i'),
-                    'scheduled_at_formatted' => $wo->scheduled_at?->translatedFormat('d M Y, H:i') ?? '-',
-                    'continuation_scheduled_at' => $wo->continuation_scheduled_at?->format('Y-m-d H:i'),
-                    'continuation_scheduled_at_formatted' => $wo->continuation_scheduled_at?->translatedFormat('d M Y, H:i'),
-                    'continuation_reason' => $wo->continuation_reason,
-                    'notes' => $wo->notes,
-                    'spv_name' => $wo->creator?->name ?? 'SPV',
-                    'customer' => [
-                        'id' => $wo->customer?->id,
-                        'nama_pelanggan' => $wo->customer?->nama_pelanggan,
-                        'cid' => $wo->customer?->cid,
-                        'alamat' => $wo->customer?->alamat,
-                        'lastmile' => $wo->customer?->lastmile,
-                        'bts_name' => $wo->customer?->btsBsc?->nama,
-                    ],
-                ])->all(),
-            ];
-        })->values()->all();
-
-        // Jadwal tugas teknisi yang sedang login
-        $mySchedules = $user && $user->isTeknisi()
-            ? $scheduledWorkOrders->where('assigned_technician_id', $user->id)->values()->map(fn ($wo) => [
-                'id' => $wo->id,
+                'id' => 'wo-'.$wo->id,
+                'source' => 'work_order',
+                'is_preventive' => false,
                 'wo_number' => $wo->wo_number,
                 'type' => $wo->type->value,
                 'type_label' => $wo->type->label(),
@@ -141,6 +161,8 @@ class DashboardController extends Controller
                 'status' => $wo->status->value,
                 'status_label' => $wo->status->label(),
                 'badge_class' => $wo->status->badgeClass(),
+                'sort_priority' => $sortPriority,
+                'sort_timestamp' => ($wo->continuation_scheduled_at ?? $wo->scheduled_at ?? $wo->created_at)?->timestamp ?? PHP_INT_MAX,
                 'scheduled_at' => $wo->scheduled_at?->format('Y-m-d H:i'),
                 'scheduled_at_formatted' => $wo->scheduled_at?->translatedFormat('d M Y, H:i') ?? '-',
                 'continuation_scheduled_at' => $wo->continuation_scheduled_at?->format('Y-m-d H:i'),
@@ -148,6 +170,10 @@ class DashboardController extends Controller
                 'continuation_reason' => $wo->continuation_reason,
                 'notes' => $wo->notes,
                 'spv_name' => $wo->creator?->name ?? 'SPV',
+                'team_technician_ids' => array_map('intval', $wo->team_technician_ids ?? []),
+                'team_technicians' => collect($wo->team_technicians ?? [])->pluck('name')->values()->all(),
+                'target_url' => '/work-orders?q='.urlencode($wo->wo_number),
+                'action_label' => 'Buka WO',
                 'customer' => [
                     'id' => $wo->customer?->id,
                     'nama_pelanggan' => $wo->customer?->nama_pelanggan,
@@ -156,8 +182,106 @@ class DashboardController extends Controller
                     'lastmile' => $wo->customer?->lastmile,
                     'bts_name' => $wo->customer?->btsBsc?->nama,
                 ],
-            ])->all()
+            ];
+        };
+
+        $mapPreventiveSchedule = static function (BtsPreventiveSchedule $prv): array {
+            $sortPriority = $prv->status === BtsPreventiveSchedule::STATUS_IN_PROGRESS ? 0 : 2;
+
+            return [
+                'id' => 'prv-'.$prv->id,
+                'source' => 'preventive',
+                'is_preventive' => true,
+                'wo_number' => $prv->reference_code,
+                'type' => 'PREVENTIVE_BTS',
+                'type_label' => 'Reguler Activity · Preventive BTS (Visit #'.$prv->visit_sequence.')',
+                'is_dismantle' => false,
+                'status' => $prv->status,
+                'status_label' => $prv->statusLabel(),
+                'badge_class' => $prv->badgeClass(),
+                'sort_priority' => $sortPriority,
+                'sort_timestamp' => ($prv->scheduled_date ?? $prv->created_at)?->timestamp ?? PHP_INT_MAX,
+                'scheduled_at' => $prv->scheduled_date?->format('Y-m-d'),
+                'scheduled_at_formatted' => $prv->scheduled_date
+                    ? $prv->scheduled_date->translatedFormat('d M Y')
+                    : 'Minggu '.$prv->target_week.' ('.$prv->period_month.')',
+                'continuation_scheduled_at' => null,
+                'continuation_scheduled_at_formatted' => null,
+                'continuation_reason' => null,
+                'notes' => $prv->notes,
+                'spv_name' => $prv->assigner?->name ?? 'SPV',
+                'team_technician_ids' => array_map('intval', $prv->team_technician_ids ?? []),
+                'team_technicians' => collect($prv->team_technicians ?? [])->pluck('name')->values()->all(),
+                'target_url' => '/work-orders/reguler-activity?period='.urlencode($prv->period_month),
+                'action_label' => 'Buka Reguler Activity',
+                'customer' => [
+                    'id' => null,
+                    'nama_pelanggan' => $prv->btsBsc?->nama ?? 'Site BTS / BSC',
+                    'cid' => null,
+                    'alamat' => $prv->btsBsc?->alamat ?? '-',
+                    'lastmile' => 'Preventive BTS',
+                    'bts_name' => null,
+                ],
+            ];
+        };
+
+        $sortSchedules = static function ($collection) {
+            return $collection->sort(function (array $a, array $b): int {
+                if ($a['sort_priority'] !== $b['sort_priority']) {
+                    return $a['sort_priority'] <=> $b['sort_priority'];
+                }
+
+                return $a['sort_timestamp'] <=> $b['sort_timestamp'];
+            })->values();
+        };
+
+        $technicianSchedules = $technicians->map(function ($tech) use (
+            $scheduledWorkOrders,
+            $activePreventives,
+            $mapWorkOrderSchedule,
+            $mapPreventiveSchedule,
+            $sortSchedules,
+            $isAssignedToUser,
+        ) {
+            $techWos = $scheduledWorkOrders
+                ->where('assigned_technician_id', $tech->id)
+                ->map($mapWorkOrderSchedule);
+
+            $techPreventives = $activePreventives
+                ->where('assigned_technician_id', $tech->id)
+                ->map($mapPreventiveSchedule);
+
+            $combined = $sortSchedules($techWos->concat($techPreventives));
+
+            // Hitung total tugas aktif termasuk jika teknisi menjadi anggota tim pada jadwal lain
+            $totalInvolvedCount = $scheduledWorkOrders->filter(fn ($wo) => $isAssignedToUser($wo, $tech->id))->count()
+                + $activePreventives->filter(fn ($prv) => $isAssignedToUser($prv, $tech->id))->count();
+
+            return [
+                'id' => $tech->id,
+                'name' => $tech->name,
+                'email' => $tech->email,
+                'role_label' => $tech->role->label(),
+                'active_schedules_count' => $totalInvolvedCount,
+                'schedules' => $combined->all(),
+            ];
+        })->values()->all();
+
+        // Jadwal & Tugas Saya (semua jenis jadwal & kegiatan aktif yang diberikan SPV kepada user yang login)
+        $mySchedules = $user
+            ? $sortSchedules(
+                $scheduledWorkOrders
+                    ->filter(fn (WorkOrder $wo) => $isAssignedToUser($wo, $user->id))
+                    ->map($mapWorkOrderSchedule)
+                    ->concat(
+                        $activePreventives
+                            ->filter(fn (BtsPreventiveSchedule $prv) => $isAssignedToUser($prv, $user->id))
+                            ->map($mapPreventiveSchedule)
+                    )
+            )->all()
             : [];
+
+        $woStats['my_tasks_count'] = $user && $user->isTeknisi() ? count($mySchedules) : 0;
 
         // 4. Customer & Network Infrastructure Stats
         $customerOverview = [
