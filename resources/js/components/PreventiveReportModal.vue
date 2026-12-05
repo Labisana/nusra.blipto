@@ -5,6 +5,8 @@ import {
     Building2,
     Camera,
     CheckCircle2,
+    Download,
+    FileText,
     RadioTower,
     Trash2,
     Upload,
@@ -12,6 +14,12 @@ import {
     Zap,
 } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
+import {
+    type DocPhotoEntry,
+    type DocSectionInput,
+    generatePreventiveWordBlob,
+    triggerDownloadBlob,
+} from '@/lib/preventiveWordDoc';
 
 export type PreventiveScheduleForReport = {
     id: number;
@@ -19,6 +27,9 @@ export type PreventiveScheduleForReport = {
     bts_nama: string;
     bts_alamat?: string;
     visit_sequence: number;
+    started_at?: string | null;
+    assigned_technician?: { id: number; name: string; email: string } | null;
+    team_technicians?: { id: number; name: string; email: string }[];
     result_summary?: string | null;
 };
 
@@ -178,8 +189,10 @@ function createInitialChecklist() {
     };
 }
 
-const activeTab = ref<'tower' | 'civil' | 'electrical' | 'ups' | 'summary'>('tower');
+const activeTab = ref<'tower' | 'civil' | 'electrical' | 'ups' | 'summary' | 'word'>('tower');
 const checklist = reactive(createInitialChecklist());
+const isGeneratingWord = ref(false);
+const hasDownloadedWord = ref(false);
 
 // Foto per item pengecekan (key = kode item, misal "1.1", "2.1.1", "3.2.5", dll.)
 const itemPhotoFiles = ref<Record<string, File>>({});
@@ -202,8 +215,6 @@ const activePlnItems = computed(() =>
 const form = useForm({
     result_summary: '',
     checklist_data: '',
-    photos: [] as File[],
-    item_photos: {} as Record<string, File>,
 });
 
 watch(
@@ -211,6 +222,7 @@ watch(
     (isOpen) => {
         if (isOpen) {
             activeTab.value = 'tower';
+            hasDownloadedWord.value = false;
             Object.assign(checklist, createInitialChecklist());
 
             Object.values(itemPhotoPreviews.value).forEach((u) => URL.revokeObjectURL(u));
@@ -272,6 +284,176 @@ function removePhoto(index: number) {
     photoPreviews.value.splice(index, 1);
 }
 
+function mapItemsToDocEntries(items: CheckItem[]): DocPhotoEntry[] {
+    return items.map((item) => {
+        const parts: string[] = [];
+        if (item.value) parts.push(item.value);
+        if (item.status) parts.push(item.status);
+        if (item.keterangan) parts.push(item.keterangan);
+
+        return {
+            caption: item.label,
+            detail: parts.length > 0 ? parts.join(' · ') : undefined,
+            file: itemPhotoFiles.value[item.code] ?? null,
+            previewUrl: itemPhotoPreviews.value[item.code] ?? null,
+        };
+    });
+}
+
+const officersText = computed(() => {
+    const names: string[] = [];
+    if (props.schedule?.assigned_technician?.name) {
+        names.push(props.schedule.assigned_technician.name);
+    }
+    for (const m of props.schedule?.team_technicians ?? []) {
+        if (m.name && !names.includes(m.name)) {
+            names.push(m.name);
+        }
+    }
+    return names.length > 0 ? names.join(', ') : '-';
+});
+
+const todayFormatted = computed(() => {
+    const d = new Date();
+    return d.toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+    });
+});
+
+const wordSections = computed<DocSectionInput[]>(() => {
+    const secs: DocSectionInput[] = [
+        {
+            title: 'PENGECEKAN FISIK TOWER',
+            description:
+                '*Pengecekan dilakukan dengan melakukan pengecekan fisik seperti kondisi spanner, tower, pondasi tower, seling dll dalam keadaan baik.',
+            items: mapItemsToDocEntries(checklist.tower),
+            note: checklist.tower_note,
+        },
+        {
+            title: 'PENGECEKAN SHELTER/SERVER',
+            description:
+                '*Pengecekan dilakukan dengan melakukan pengecekan fisik seperti kondisi bangunan, atap, dinding, lantai, kerapihan dll dalam keadaan baik.',
+            items: mapItemsToDocEntries(checklist.civil_shelter),
+            note: checklist.civil_note,
+        },
+        {
+            title: 'PENGECEKAN OUTDOOR AREA',
+            description:
+                '*Pengecekan dilakukan dengan melakukan pengecekan seperti kondisi rack outdoor, ODC, manhole, pengkabelan, tray kabel dll dalam keadaan baik.',
+            items: mapItemsToDocEntries(checklist.civil_outdoor),
+            note: checklist.civil_note,
+        },
+        {
+            title: 'PENGECEKAN AC (PENDINGIN RUANGAN)',
+            description:
+                '*Pengecekan dilakukan dengan melakukan pengecekan seperti kondisi AC, indoor dan outdoor serta suhu ruangan dalam keadaan baik.',
+            items: mapItemsToDocEntries(checklist.electrical_ac),
+            note: checklist.electrical_note,
+        },
+        {
+            title: `PENGECEKAN POWER SOURCE (${checklist.pln_phase})`,
+            description: `*Pengecekan dilakukan dengan melakukan pengecekan Output PLN sesuai standar (${checklist.pln_phase}, Daya: ${checklist.pln_daya_kva || '-'}, ${checklist.pln_type}, KWH: ${checklist.pln_kwh_meter || '-'}).`,
+            items: mapItemsToDocEntries(activePlnItems.value),
+            note: checklist.electrical_note,
+        },
+    ];
+
+    if (checklist.has_genset) {
+        secs.push({
+            title: 'PENGECEKAN GENSET',
+            description:
+                '*Pengecekan dilakukan dengan melakukan pengecekan seperti kondisi fisik Genset, Solar, Oli, Accu dll dalam keadaan baik.',
+            items: mapItemsToDocEntries(checklist.electrical_genset),
+            note: checklist.electrical_note,
+        });
+    }
+
+    const filledBatteries = checklist.ups_batteries
+        .map((v, i) => (v.trim() ? `Batt ${i + 1}: ${v.trim()}V` : null))
+        .filter(Boolean)
+        .join(', ');
+
+    secs.push({
+        title: 'PENGECEKAN UPS/INVERTER',
+        description:
+            '*Pengecekan dilakukan dengan melakukan pengecekan seperti kondisi fisik, Battery, Output dll dalam keadaan baik.',
+        items: [
+            ...mapItemsToDocEntries(checklist.ups_items),
+            {
+                caption: 'Pengukuran Battery 1 – 16 (Volt)',
+                detail: filledBatteries || 'OK',
+                file: itemPhotoFiles.value['4.4'] ?? null,
+                previewUrl: itemPhotoPreviews.value['4.4'] ?? null,
+            },
+            ...mapItemsToDocEntries(checklist.ups_output),
+        ],
+        note: checklist.ups_note,
+    });
+
+    if (checklist.has_ats) {
+        secs.push({
+            title: 'PENGECEKAN AMF/ATS',
+            description:
+                '*Pengecekan dilakukan dengan melakukan pengecekan seperti kondisi fisik kerapihan rangkaian serta simulasi dalam keadaan baik.',
+            items: mapItemsToDocEntries(checklist.electrical_ats),
+            note: checklist.electrical_note,
+        });
+    }
+
+    if (photoFiles.value.length > 0) {
+        secs.push({
+            title: 'LAMPIRAN / DOKUMENTASI TAMBAHAN',
+            description:
+                '*Berisi hasil foto dokumentasi pendukung atau scan dokumen check list dari tim operation ketika melakukan kegiatan.',
+            items: photoFiles.value.map((f, idx) => ({
+                caption: f.name.replace(/\.[^.]+$/, '') || `Dokumentasi Tambahan ${idx + 1}`,
+                file: f,
+                previewUrl: photoPreviews.value[idx] ?? null,
+            })),
+            note: form.result_summary,
+        });
+    }
+
+    return secs;
+});
+
+function pairItems(items: DocPhotoEntry[]): Array<[DocPhotoEntry, DocPhotoEntry | null]> {
+    const pairs: Array<[DocPhotoEntry, DocPhotoEntry | null]> = [];
+    for (let i = 0; i < items.length; i += 2) {
+        pairs.push([items[i], items[i + 1] ?? null]);
+    }
+    return pairs;
+}
+
+async function downloadWordDocument() {
+    if (!props.schedule || isGeneratingWord.value) return;
+    isGeneratingWord.value = true;
+    try {
+        const blob = await generatePreventiveWordBlob(
+            {
+                referenceCode: props.schedule.reference_code,
+                siteName: props.schedule.bts_nama,
+                siteAddress: props.schedule.bts_alamat || '-',
+                startedAt: props.schedule.started_at || todayFormatted.value,
+                finishedAt: todayFormatted.value,
+                officers: officersText.value,
+                summary: form.result_summary,
+            },
+            wordSections.value,
+        );
+        const safeSite = props.schedule.bts_nama.replace(/[^a-zA-Z0-9_-]+/g, '_');
+        triggerDownloadBlob(
+            blob,
+            `Berita_Acara_Preventive_${safeSite}_${props.schedule.reference_code}.docx`,
+        );
+        hasDownloadedWord.value = true;
+    } finally {
+        isGeneratingWord.value = false;
+    }
+}
+
 function submit() {
     if (!props.schedule) return;
 
@@ -302,18 +484,16 @@ function submit() {
     };
 
     form.checklist_data = JSON.stringify(payloadChecklist);
-    form.photos = photoFiles.value;
-    form.item_photos = itemPhotoFiles.value;
 
+    // Photo tidak dikirim/disimpan ke database (hanya masuk ke dokumen Word .docx)
     form.post(`/bts-bsc/preventive/${props.schedule.id}/complete`, {
-        forceFormData: true,
         preserveScroll: true,
         onSuccess: () => {
             emit('submitted');
             emit('close');
         },
         onError: () => {
-            if (form.errors.result_summary || form.errors.photos) {
+            if (form.errors.result_summary) {
                 activeTab.value = 'summary';
             }
         },
@@ -326,6 +506,7 @@ const tabs = [
     { id: 'electrical', label: '3. Electrical', icon: Zap },
     { id: 'ups', label: '4. UPS / Inverter', icon: BatteryCharging },
     { id: 'summary', label: '5. Hasil & Foto', icon: Camera },
+    { id: 'word', label: '6. Dokumen Word', icon: FileText },
 ] as const;
 </script>
 
@@ -1030,7 +1211,7 @@ const tabs = [
                         <!-- TAB 5: HASIL & PHOTO DOKUMENTASI TAMBAHAN -->
                         <div v-show="activeTab === 'summary'" class="space-y-4">
                             <div class="rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
-                                Setelah disimpan, seluruh hasil checklist dan photo dokumentasi ini akan otomatis tercatat pada menu <strong>Rekap Kegiatan</strong>.
+                                Semua foto yang diunggah hanya dimasukkan ke <strong>Dokumen Word (.docx)</strong> pada langkah 6 dan <strong>tidak disimpan ke database</strong>.
                             </div>
 
                             <div class="grid gap-1.5">
@@ -1076,8 +1257,7 @@ const tabs = [
 
                             <div class="space-y-2">
                                 <label class="text-xs font-semibold text-foreground">
-                                    Photo Dokumentasi Tambahan
-                                    <span v-if="totalPhotosCount === 0" class="text-destructive">*</span>
+                                    Photo Dokumentasi Tambahan (Opsional)
                                 </label>
                                 <label
                                     class="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-border bg-muted/20 p-4 text-center transition-colors hover:border-[#fb4f00]/60 hover:bg-[#fb4f00]/[0.03]"
@@ -1108,12 +1288,154 @@ const tabs = [
                                 </div>
                             </div>
                         </div>
+
+                        <!-- TAB 6: PREVIEW & DOWNLOAD DOKUMEN WORD (.DOCX) -->
+                        <div v-show="activeTab === 'word'" class="space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/10 px-4 py-3">
+                                <div class="text-xs text-blue-800 dark:text-blue-200">
+                                    <div class="font-bold">Preview Berita Acara Dokumentasi Preventive (Format Word .docx)</div>
+                                    <p class="mt-0.5 text-[11px]">
+                                        Semua foto ({{ totalPhotosCount }} foto) disematkan langsung ke dokumen Word ini tanpa disimpan ke database. Unduh dokumen terlebih dahulu sebelum menyimpan selesai.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    :disabled="isGeneratingWord"
+                                    class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-blue-700 disabled:opacity-50"
+                                    @click="downloadWordDocument"
+                                >
+                                    <Download class="size-3.5" />
+                                    {{ isGeneratingWord ? 'Membuat Word...' : 'Download Word (.docx)' }}
+                                </button>
+                            </div>
+
+                            <!-- Visual A4 Document Preview -->
+                            <div class="mx-auto max-w-3xl rounded-xl border border-border bg-white p-6 text-slate-900 shadow-sm space-y-5">
+                                <div class="text-center border-b border-slate-300 pb-3">
+                                    <div class="text-base font-extrabold tracking-wide">BERITA ACARA</div>
+                                    <div class="text-sm font-bold tracking-wide">DOKUMENTASI PREVENTIVE BSC/BTS</div>
+                                </div>
+
+                                <div class="text-xs space-y-2">
+                                    <p>Telah melakukan kegiatan dengan detail sebagai berikut :</p>
+                                    <table class="w-full text-xs">
+                                        <tbody>
+                                            <tr>
+                                                <td class="w-48 py-0.5 font-semibold">Nama Site POP/BSC/BTS</td>
+                                                <td class="w-3 py-0.5">:</td>
+                                                <td class="py-0.5">{{ schedule.bts_nama }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="py-0.5 font-semibold">Alamat Site POP/BSC/BTS</td>
+                                                <td class="py-0.5">:</td>
+                                                <td class="py-0.5">{{ schedule.bts_alamat || '-' }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="py-0.5 font-semibold">Ket</td>
+                                                <td class="py-0.5">:</td>
+                                                <td class="py-0.5">REGULER PREVENTIVE</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="py-0.5 font-semibold">Kegiatan</td>
+                                                <td class="py-0.5">:</td>
+                                                <td class="py-0.5">PENGECEKAN KONDISI POP/BSC/BTS</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="py-0.5 font-semibold">Tanggal Mulai Pekerjaan</td>
+                                                <td class="py-0.5">:</td>
+                                                <td class="py-0.5">{{ schedule.started_at || todayFormatted }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="py-0.5 font-semibold">Tanggal Selesai Pekerjaan</td>
+                                                <td class="py-0.5">:</td>
+                                                <td class="py-0.5">{{ todayFormatted }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="py-0.5 font-semibold">Petugas BLiP</td>
+                                                <td class="py-0.5">:</td>
+                                                <td class="py-0.5">{{ officersText }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                    <p class="pt-1 leading-relaxed text-slate-700">
+                                        Data dokumentasi ini selanjutnya akan digunakan sebagai acuan oleh pihak PT BLiP Integrator Provider untuk mengevaluasi secara teknis maupun administrasi atas site yang telah dikerjakan, berikut kami lampirkan dokumentasi pekerjaannya.
+                                    </p>
+                                </div>
+
+                                <div class="text-xs font-extrabold uppercase tracking-wide text-slate-800">
+                                    FOTO – FOTO YANG HARUS DILENGKAPI
+                                </div>
+
+                                <!-- Sections with 2-column Photo + Caption tables -->
+                                <div v-for="sec in wordSections" :key="sec.title" class="space-y-2">
+                                    <div>
+                                        <div class="text-xs font-extrabold text-slate-900">{{ sec.title }}</div>
+                                        <p class="text-[11px] italic text-slate-600">{{ sec.description }}</p>
+                                    </div>
+
+                                    <table class="w-full border-collapse border border-slate-300 text-xs">
+                                        <tbody>
+                                            <template v-for="(pair, pIdx) in pairItems(sec.items)" :key="pIdx">
+                                                <!-- Baris Gambar -->
+                                                <tr>
+                                                    <td class="w-1/2 border border-slate-300 p-2 text-center align-middle">
+                                                        <img
+                                                            v-if="pair[0].previewUrl"
+                                                            :src="pair[0].previewUrl"
+                                                            :alt="pair[0].caption"
+                                                            class="mx-auto max-h-40 rounded object-contain"
+                                                        />
+                                                        <div v-else class="py-8 text-[11px] italic text-slate-400">
+                                                            (Belum ada foto)
+                                                        </div>
+                                                    </td>
+                                                    <td class="w-1/2 border border-slate-300 p-2 text-center align-middle">
+                                                        <template v-if="pair[1]">
+                                                            <img
+                                                                v-if="pair[1].previewUrl"
+                                                                :src="pair[1].previewUrl"
+                                                                :alt="pair[1].caption"
+                                                                class="mx-auto max-h-40 rounded object-contain"
+                                                            />
+                                                            <div v-else class="py-8 text-[11px] italic text-slate-400">
+                                                                (Belum ada foto)
+                                                            </div>
+                                                        </template>
+                                                    </td>
+                                                </tr>
+                                                <!-- Baris Keterangan Nama Dokumentasi -->
+                                                <tr class="bg-slate-100">
+                                                    <td class="w-1/2 border border-slate-300 px-2 py-1.5 text-center">
+                                                        <div class="font-bold text-slate-800">{{ pair[0].caption }}</div>
+                                                        <div v-if="pair[0].detail" class="text-[10px] text-slate-600">
+                                                            {{ pair[0].detail }}
+                                                        </div>
+                                                    </td>
+                                                    <td class="w-1/2 border border-slate-300 px-2 py-1.5 text-center">
+                                                        <template v-if="pair[1]">
+                                                            <div class="font-bold text-slate-800">{{ pair[1].caption }}</div>
+                                                            <div v-if="pair[1].detail" class="text-[10px] text-slate-600">
+                                                                {{ pair[1].detail }}
+                                                            </div>
+                                                        </template>
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                        </tbody>
+                                    </table>
+
+                                    <p class="text-[11px] italic text-slate-700">
+                                        *Catatan : {{ sec.note?.trim() || '-' }}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Footer -->
                     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-muted/15 px-5 py-3">
                         <div class="text-[11px] text-muted-foreground">
-                            Total Foto: <strong class="text-foreground">{{ totalPhotosCount }}</strong> ·
+                            Foto di Word: <strong class="text-foreground">{{ totalPhotosCount }}</strong> (tidak masuk DB) ·
                             PLN: <strong class="text-foreground">{{ checklist.pln_phase }}</strong> ·
                             Genset: <strong class="text-foreground">{{ checklist.has_genset ? 'Ada' : 'Tidak' }}</strong> ·
                             ATS: <strong class="text-foreground">{{ checklist.has_ats ? 'Ada' : 'Tidak' }}</strong>
@@ -1123,7 +1445,7 @@ const tabs = [
                                 Batal
                             </button>
                             <button
-                                v-if="activeTab !== 'summary'"
+                                v-if="activeTab !== 'word'"
                                 type="button"
                                 class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e04600]"
                                 @click="
@@ -1134,20 +1456,32 @@ const tabs = [
                                               ? 'electrical'
                                               : activeTab === 'electrical'
                                                 ? 'ups'
-                                                : 'summary'
+                                                : activeTab === 'ups'
+                                                  ? 'summary'
+                                                  : 'word'
                                 "
                             >
                                 Lanjut &rarr;
                             </button>
-                            <button
-                                v-else
-                                type="submit"
-                                :disabled="form.processing || totalPhotosCount === 0 || !form.result_summary.trim()"
-                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                            >
-                                <CheckCircle2 class="size-3.5" />
-                                {{ form.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
-                            </button>
+                            <template v-else>
+                                <button
+                                    type="button"
+                                    :disabled="isGeneratingWord"
+                                    class="inline-flex items-center gap-1.5 rounded-xl border border-blue-600/30 bg-blue-600/10 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-600 hover:text-white dark:text-blue-300 disabled:opacity-50"
+                                    @click="downloadWordDocument"
+                                >
+                                    <Download class="size-3.5" />
+                                    {{ isGeneratingWord ? 'Menyiapkan...' : 'Download .docx' }}
+                                </button>
+                                <button
+                                    type="submit"
+                                    :disabled="form.processing || !form.result_summary.trim()"
+                                    class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                >
+                                    <CheckCircle2 class="size-3.5" />
+                                    {{ form.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                                </button>
+                            </template>
                         </div>
                     </div>
                 </form>

@@ -415,25 +415,7 @@ class BtsBscController extends Controller
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'min:3', 'max:3000'],
             'checklist_data' => ['nullable'],
-            'photos' => ['nullable', 'array'],
-            'photos.*' => ['image', 'max:5120'],
-            'item_photos' => ['nullable', 'array'],
-            'item_photos.*' => ['image', 'max:5120'],
-        ], [
-            'photos.*.image' => 'File dokumentasi harus berupa gambar (JPG/PNG/WEBP).',
-            'photos.*.max' => 'Ukuran maksimal setiap foto adalah 5 MB.',
-            'item_photos.*.image' => 'Foto item pengecekan harus berupa gambar (JPG/PNG/WEBP).',
-            'item_photos.*.max' => 'Ukuran maksimal setiap foto item adalah 5 MB.',
         ]);
-
-        $generalPhotos = $request->file('photos', []);
-        $itemPhotos = $request->file('item_photos', []);
-
-        if (empty($generalPhotos) && empty($itemPhotos)) {
-            return back()->withErrors([
-                'photos' => 'Photo dokumentasi wajib diunggah minimal 1 foto (pada item pengecekan atau dokumentasi tambahan).',
-            ]);
-        }
 
         $checklistData = $validated['checklist_data'] ?? null;
         if (is_string($checklistData)) {
@@ -441,43 +423,7 @@ class BtsBscController extends Controller
             $checklistData = is_array($decoded) ? $decoded : null;
         }
 
-        $attachments = $schedule->attachments ?? [];
-        $itemPhotoUrls = [];
-
-        foreach ($itemPhotos as $itemCode => $photo) {
-            if (! $photo) {
-                continue;
-            }
-            $storedPath = $photo->store("preventive-photos/{$schedule->period_month}", 'public');
-            $url = '/storage/' . ltrim($storedPath, '/');
-            $itemPhotoUrls[(string) $itemCode] = $url;
-            $attachments[] = $url;
-        }
-
-        foreach ($generalPhotos as $photo) {
-            if (! $photo) {
-                continue;
-            }
-            $storedPath = $photo->store("preventive-photos/{$schedule->period_month}", 'public');
-            $attachments[] = '/storage/' . ltrim($storedPath, '/');
-        }
-
-        // Sematkan photo_url ke masing-masing item checklist yang memiliki foto
-        if (is_array($checklistData) && ! empty($itemPhotoUrls)) {
-            foreach ($checklistData as $sectionKey => &$sectionVal) {
-                if (! is_array($sectionVal)) {
-                    continue;
-                }
-                foreach ($sectionVal as &$item) {
-                    if (is_array($item) && isset($item['code']) && isset($itemPhotoUrls[(string) $item['code']])) {
-                        $item['photo_url'] = $itemPhotoUrls[(string) $item['code']];
-                    }
-                }
-                unset($item);
-            }
-            unset($sectionVal);
-        }
-
+        // Photo dokumentasi hanya dimasukkan ke file Word (.docx) dan tidak disimpan ke database
         $schedule->update([
             'status' => BtsPreventiveSchedule::STATUS_COMPLETED,
             'started_at' => $schedule->started_at ?? now(),
@@ -485,7 +431,7 @@ class BtsBscController extends Controller
             'completed_by' => $user->id,
             'result_summary' => $validated['result_summary'],
             'checklist_data' => $checklistData,
-            'attachments' => $attachments,
+            'attachments' => [],
         ]);
 
         $schedule->load('btsBsc');
