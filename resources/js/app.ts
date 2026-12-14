@@ -12,6 +12,7 @@ void createInertiaApp({
     layout: (name) => {
         switch (true) {
             case name === 'Welcome':
+            case name === 'fiber-optic/PublicMap':
                 return null;
             case name.startsWith('auth/'):
                 return AuthLayout;

@@ -3,6 +3,7 @@
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\FiberOpticController;
+use App\Http\Controllers\FiberOpticPublicMapController;
 use App\Http\Controllers\Inventory\BtsBscController;
 use App\Http\Controllers\Inventory\CustomerController;
 use App\Http\Controllers\Inventory\CustomerDeviceController;
@@ -18,9 +19,22 @@ use App\Http\Controllers\WorkOrders\RegularActivityController;
 use App\Http\Controllers\WorkOrders\TechnicianActivityController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => auth()->check()
-    ? redirect()->route('dashboard')
-    : redirect()->route('login'))->name('home');
+Route::get('/', function (\Illuminate\Http\Request $request) {
+    if ($request->getPort() === 8082 || $request->header('X-Public-Fo-Map') === '1') {
+        return app(FiberOpticPublicMapController::class)->index($request);
+    }
+
+    return auth()->check()
+        ? redirect()->route('dashboard')
+        : redirect()->route('login');
+})->name('home');
+
+// Public View-Only Fiber Optic Map & Mapping Calon Pelanggan (khusus akses publik / port 8082)
+Route::get('fo-map', [FiberOpticPublicMapController::class, 'index'])
+    ->name('fiber-optic.public-map');
+Route::post('fo-map/prospects', [FiberOpticPublicMapController::class, 'storeProspect'])
+    ->middleware('throttle:30,1')
+    ->name('fiber-optic.public-map.store-prospect');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
