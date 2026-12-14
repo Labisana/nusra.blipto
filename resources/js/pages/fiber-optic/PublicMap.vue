@@ -181,7 +181,7 @@ const debouncedSearch = ref('');
 let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const filterKlasifikasi = ref('');
 const filterLetakKabel = ref('');
-const mapStyle = ref<'fast' | 'osm' | 'satellite'>('fast');
+const mapStyle = ref<'osm' | 'street' | 'satellite'>('osm');
 const showInfraNodes = ref(true);
 const showProspectsLayer = ref(true);
 const showLeftPanel = ref(true);
@@ -310,7 +310,7 @@ const mapWrapper = ref<HTMLElement | null>(null);
 const mapContainer = ref<HTMLElement | null>(null);
 let mapResizeObserver: ResizeObserver | null = null;
 let mainMap: L.Map | null = null;
-let fastLayer: L.TileLayer | null = null;
+let streetLayer: L.TileLayer | null = null;
 let osmLayer: L.TileLayer | null = null;
 let satLayer: L.TileLayer | null = null;
 let segmentsLayerGroup: L.LayerGroup | null = null;
@@ -329,15 +329,6 @@ function initMap() {
         preferCanvas: true,
     });
 
-    fastLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-        attribution: '&copy; OpenStreetMap &copy; CARTO',
-        subdomains: 'abcd',
-        maxZoom: 20,
-        updateWhenIdle: true,
-        updateWhenZooming: false,
-        keepBuffer: 2,
-    });
-
     osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 19,
@@ -345,6 +336,17 @@ function initMap() {
         updateWhenZooming: false,
         keepBuffer: 2,
     });
+
+    streetLayer = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+        {
+            attribution: 'Tiles &copy; Esri',
+            maxZoom: 19,
+            updateWhenIdle: true,
+            updateWhenZooming: false,
+            keepBuffer: 2,
+        },
+    );
 
     satLayer = L.tileLayer(
         'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -357,7 +359,7 @@ function initMap() {
         },
     );
 
-    fastLayer.addTo(mainMap);
+    osmLayer.addTo(mainMap);
 
     segmentsLayerGroup = L.layerGroup().addTo(mainMap);
     nodesLayerGroup = L.layerGroup().addTo(mainMap);
@@ -642,16 +644,16 @@ function submitProspect() {
 }
 
 watch(mapStyle, (val) => {
-    if (!mainMap || !fastLayer || !osmLayer || !satLayer) return;
-    [fastLayer, osmLayer, satLayer].forEach((lyr) => {
+    if (!mainMap || !streetLayer || !osmLayer || !satLayer) return;
+    [osmLayer, streetLayer, satLayer].forEach((lyr) => {
         if (mainMap!.hasLayer(lyr)) mainMap!.removeLayer(lyr);
     });
     if (val === 'satellite') {
         satLayer.addTo(mainMap);
-    } else if (val === 'osm') {
-        osmLayer.addTo(mainMap);
+    } else if (val === 'street') {
+        streetLayer.addTo(mainMap);
     } else {
-        fastLayer.addTo(mainMap);
+        osmLayer.addTo(mainMap);
     }
 });
 
@@ -834,18 +836,18 @@ onBeforeUnmount(() => {
                     <button
                         type="button"
                         class="rounded-md px-2.5 py-1 font-semibold transition-colors"
-                        :class="mapStyle === 'fast' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
-                        @click="mapStyle = 'fast'"
+                        :class="mapStyle === 'osm' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
+                        @click="mapStyle = 'osm'"
                     >
-                        Peta Cepat
+                        Peta
                     </button>
                     <button
                         type="button"
                         class="rounded-md px-2.5 py-1 font-semibold transition-colors"
-                        :class="mapStyle === 'osm' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
-                        @click="mapStyle = 'osm'"
+                        :class="mapStyle === 'street' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
+                        @click="mapStyle = 'street'"
                     >
-                        OSM
+                        Street
                     </button>
                     <button
                         type="button"
