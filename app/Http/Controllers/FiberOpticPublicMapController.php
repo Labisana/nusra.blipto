@@ -8,6 +8,8 @@ use App\Models\CustomerProspect;
 use App\Models\FiberOpticSegment;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -16,71 +18,82 @@ class FiberOpticPublicMapController extends Controller
 {
     public function index(Request $request): Response
     {
-        $segments = FiberOpticSegment::query()
-            ->orderByRaw('CASE WHEN no IS NULL THEN 1 ELSE 0 END, no ASC')
-            ->orderBy('id')
-            ->get([
-                'id',
-                'no',
-                'segmen_id',
-                'nama_segmen',
-                'area_kota',
-                'klasifikasi',
-                'letak_kabel',
-                'jumlah_core',
-                'panjang_kabel',
-                'jumlah_tiang',
-                'jumlah_slack',
-                'odc',
-                'jb',
-                'odp',
-                'coordinates',
-                'map_nodes',
-                'color',
-            ]);
+        $infra = Cache::remember('public_fo_map_infra_v1', 120, function (): array {
+            $segments = FiberOpticSegment::query()
+                ->orderByRaw('CASE WHEN no IS NULL THEN 1 ELSE 0 END, no ASC')
+                ->orderBy('id')
+                ->get([
+                    'id',
+                    'no',
+                    'segmen_id',
+                    'nama_segmen',
+                    'area_kota',
+                    'klasifikasi',
+                    'letak_kabel',
+                    'jumlah_core',
+                    'panjang_kabel',
+                    'odc',
+                    'jb',
+                    'odp',
+                    'coordinates',
+                    'map_nodes',
+                    'color',
+                ]);
 
-        $totalOdp = 0;
-        foreach ($segments as $seg) {
-            foreach (($seg->map_nodes ?? []) as $node) {
-                if (($node['type'] ?? '') === 'ODP') {
-                    $totalOdp++;
+            $totalOdp = 0;
+            foreach ($segments as $seg) {
+                foreach (($seg->map_nodes ?? []) as $node) {
+                    if (($node['type'] ?? '') === 'ODP') {
+                        $totalOdp++;
+                    }
                 }
             }
-        }
 
-        // Hitung jumlah pelanggan aktif per ODP saja (tanpa menampilkan data pribadi pelanggan)
-        $odpCustomerCounts = [];
-        $customers = Customer::query()
-            ->where('status', '!=', CustomerStatus::NonAktif)
-            ->whereNotNull('odp')
-            ->where('odp', '!=', '')
-            ->get(['odp']);
+            // Aggregate SQL count per ODP (cepat, tanpa load seluruh model Customer)
+            $odpRows = Customer::query()
+                ->selectRaw('UPPER(TRIM(odp)) as odp_key, COUNT(*) as total')
+                ->where('status', '!=', CustomerStatus::NonAktif)
+                ->whereNotNull('odp')
+                ->where('odp', '!=', '')
+                ->groupBy(DB::raw('UPPER(TRIM(odp))'))
+                ->get();
 
-        foreach ($customers as $cust) {
-            $key = strtoupper(trim((string) $cust->odp));
-            if ($key !== '') {
-                $odpCustomerCounts[$key] = ($odpCustomerCounts[$key] ?? 0) + 1;
+            $odpCustomerCounts = [];
+            foreach ($odpRows as $row) {
+                if (! empty($row->odp_key)) {
+                    $odpCustomerCounts[(string) $row->odp_key] = (int) $row->total;
+                }
             }
-        }
+
+            return [
+                'segments' => $segments->toArray(),
+                'odpCustomerCounts' => $odpCustomerCounts,
+                'total_segments' => $segments->count(),
+                'backbone_count' => $segments->where('klasifikasi', 'Backbone')->count(),
+                'distribusi_count' => $segments->where('klasifikasi', 'Distribusi')->count(),
+                'total_length_meters' => round((float) $segments->sum('panjang_kabel'), 2),
+                'total_odp' => $totalOdp,
+            ];
+        });
 
         $prospects = CustomerProspect::query()
             ->latest('id')
             ->get();
 
         $stats = [
-            'total_segments' => $segments->count(),
-            'backbone_count' => $segments->where('klasifikasi', 'Backbone')->count(),
-            'distribusi_count' => $segments->where('klasifikasi', 'Distribusi')->count(),
-            'total_length_meters' => round((float) $segments->sum('panjang_kabel'), 2),
-            'total_odp' => $totalOdp,
+            'total_segments' => $infra['total_segments'],
+            'backbone_count' => $infra['backbone_count'],
+            'distribusi_count' => $infra['distribusi_count'],
+            'total_length_meters' => $infra['total_length_meters'],
+            'total_odp' => $infra['total_odp'],
             'total_prospects' => $prospects->count(),
             'coverable_prospects' => $prospects->where('coverage_status', CustomerProspect::COVERAGE_COVERABLE)->count(),
         ];
 
         return Inertia::render('fiber-optic/PublicMap', [
-            'segments' => $segments,
+            'segments' => $infra['segments'],
             'stats' => $stats,
-            'odpCustomerCounts' => $odpCustomerCounts,
+            'odpCustomerCounts' => $infra['odpCustomerCounts'],
             'prospects' => $prospects,
         ]);
     }

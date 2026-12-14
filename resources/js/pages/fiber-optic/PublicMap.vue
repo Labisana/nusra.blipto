@@ -177,15 +177,24 @@ function createProspectDivIcon(coverageStatus: string, isPreview = false): L.Div
 
 // UI State
 const search = ref('');
+const debouncedSearch = ref('');
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 const filterKlasifikasi = ref('');
 const filterLetakKabel = ref('');
-const mapStyle = ref<'osm' | 'satellite'>('osm');
+const mapStyle = ref<'fast' | 'osm' | 'satellite'>('fast');
 const showInfraNodes = ref(true);
 const showProspectsLayer = ref(true);
 const showLeftPanel = ref(true);
 const leftPanelTab = ref<'prospects' | 'segments'>('prospects');
 const selectedSegmentId = ref<number | null>(null);
 const selectedProspectId = ref<number | null>(null);
+
+watch(search, (val) => {
+    if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+        debouncedSearch.value = val;
+    }, 180);
+});
 
 // Mapping Calon Pelanggan State
 const isMappingMode = ref(false);
@@ -207,7 +216,7 @@ const prospectForm = useForm({
 });
 
 const filteredSegments = computed(() => {
-    const term = search.value.trim().toLowerCase();
+    const term = debouncedSearch.value.trim().toLowerCase();
     return props.segments.filter((seg) => {
         if (filterKlasifikasi.value && seg.klasifikasi !== filterKlasifikasi.value) return false;
         if (filterLetakKabel.value && seg.letak_kabel !== filterLetakKabel.value) return false;
@@ -219,7 +228,7 @@ const filteredSegments = computed(() => {
 });
 
 const filteredProspects = computed(() => {
-    const term = search.value.trim().toLowerCase();
+    const term = debouncedSearch.value.trim().toLowerCase();
     if (!term) return props.prospects;
     return props.prospects.filter((p) =>
         [p.nama_calon_pelanggan, p.alamat, p.kontak, p.pic_sales, p.nearest_odp_name, p.tipe_layanan]
@@ -301,13 +310,14 @@ const mapWrapper = ref<HTMLElement | null>(null);
 const mapContainer = ref<HTMLElement | null>(null);
 let mapResizeObserver: ResizeObserver | null = null;
 let mainMap: L.Map | null = null;
+let fastLayer: L.TileLayer | null = null;
 let osmLayer: L.TileLayer | null = null;
 let satLayer: L.TileLayer | null = null;
 let segmentsLayerGroup: L.LayerGroup | null = null;
 let nodesLayerGroup: L.LayerGroup | null = null;
 let prospectsLayerGroup: L.LayerGroup | null = null;
 let previewLayerGroup: L.LayerGroup | null = null;
-const polylineMap = new Map<number, L.Polyline | L.CircleMarker>();
+const polylineMap = new Map<number, { layer: L.Polyline | L.CircleMarker; seg: FiberOpticSegmentRow }>();
 const prospectMarkerMap = new Map<number, L.Marker>();
 
 function initMap() {
@@ -316,11 +326,24 @@ function initMap() {
     mainMap = L.map(mapContainer.value, {
         center: [-8.5833, 116.1167],
         zoom: 12,
+        preferCanvas: true,
+    });
+
+    fastLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        subdomains: 'abcd',
+        maxZoom: 20,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 2,
     });
 
     osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 19,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 2,
     });
 
     satLayer = L.tileLayer(
@@ -328,10 +351,13 @@ function initMap() {
         {
             attribution: 'Tiles &copy; Esri',
             maxZoom: 19,
+            updateWhenIdle: true,
+            updateWhenZooming: false,
+            keepBuffer: 2,
         },
     );
 
-    osmLayer.addTo(mainMap);
+    fastLayer.addTo(mainMap);
 
     segmentsLayerGroup = L.layerGroup().addTo(mainMap);
     nodesLayerGroup = L.layerGroup().addTo(mainMap);
@@ -499,12 +525,12 @@ function renderAllLayers(fitBounds = false) {
                 opacity: isSelected ? 1 : 0.88,
                 dashArray: isDarat ? '8, 6' : undefined,
             });
-            line.bindPopup(buildSegmentPopupHtml(seg));
+            line.bindPopup(() => buildSegmentPopupHtml(seg));
             line.on('click', () => {
                 if (!isMappingMode.value) selectedSegmentId.value = seg.id;
             });
             line.addTo(segmentsLayerGroup);
-            polylineMap.set(seg.id, line);
+            polylineMap.set(seg.id, { layer: line, seg });
             coords.forEach((pt) => bounds.extend(pt));
         } else if (coords.length === 1) {
             const dot = L.circleMarker(coords[0], {
@@ -513,9 +539,9 @@ function renderAllLayers(fitBounds = false) {
                 fillColor: color,
                 fillOpacity: 0.9,
             });
-            dot.bindPopup(buildSegmentPopupHtml(seg));
+            dot.bindPopup(() => buildSegmentPopupHtml(seg));
             dot.addTo(segmentsLayerGroup);
-            polylineMap.set(seg.id, dot);
+            polylineMap.set(seg.id, { layer: dot, seg });
             bounds.extend(coords[0]);
         }
 
@@ -525,17 +551,19 @@ function renderAllLayers(fitBounds = false) {
                 const marker = L.marker([node.lat, node.lng], {
                     icon: createNodeDivIcon(node.type),
                 });
-                const odpKey = String(node.name ?? '').trim().toUpperCase();
-                const custCount = node.type === 'ODP' ? (props.odpCustomerCounts?.[odpKey] ?? 0) : null;
-                marker.bindPopup(`
-                    <div style="min-width:185px;font-family:sans-serif;font-size:12px;line-height:1.45;">
-                        <div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(node.name || node.type)}</div>
-                        <div style="font-size:11px;color:#475569;margin-top:2px;">Tipe: <strong>${escapeHtml(node.type)}</strong></div>
-                        <div style="font-size:11px;color:#475569;">Segmen: <strong>${escapeHtml(seg.nama_segmen)}</strong></div>
-                        ${custCount !== null ? `<div style="margin-top:5px;padding-top:5px;border-top:1px solid #e2e8f0;font-size:11px;color:#0284c7;font-weight:700;">Pelanggan aktif terhubung: ${custCount}</div>` : ''}
-                        <div style="font-size:10px;color:#94a3b8;margin-top:4px;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
-                    </div>
-                `);
+                marker.bindPopup(() => {
+                    const odpKey = String(node.name ?? '').trim().toUpperCase();
+                    const custCount = node.type === 'ODP' ? (props.odpCustomerCounts?.[odpKey] ?? 0) : null;
+                    return `
+                        <div style="min-width:185px;font-family:sans-serif;font-size:12px;line-height:1.45;">
+                            <div style="font-weight:800;font-size:13px;color:#0f172a;">${escapeHtml(node.name || node.type)}</div>
+                            <div style="font-size:11px;color:#475569;margin-top:2px;">Tipe: <strong>${escapeHtml(node.type)}</strong></div>
+                            <div style="font-size:11px;color:#475569;">Segmen: <strong>${escapeHtml(seg.nama_segmen)}</strong></div>
+                            ${custCount !== null ? `<div style="margin-top:5px;padding-top:5px;border-top:1px solid #e2e8f0;font-size:11px;color:#0284c7;font-weight:700;">Pelanggan aktif terhubung: ${custCount}</div>` : ''}
+                            <div style="font-size:10px;color:#94a3b8;margin-top:4px;">${node.lat.toFixed(6)}, ${node.lng.toFixed(6)}</div>
+                        </div>
+                    `;
+                });
                 marker.addTo(nodesLayerGroup);
                 bounds.extend([node.lat, node.lng]);
             }
@@ -547,7 +575,7 @@ function renderAllLayers(fitBounds = false) {
             const marker = L.marker([p.latitude, p.longitude], {
                 icon: createProspectDivIcon(p.coverage_status, false),
             });
-            marker.bindPopup(buildProspectPopupHtml(p));
+            marker.bindPopup(() => buildProspectPopupHtml(p));
             marker.on('click', () => {
                 selectedProspectId.value = p.id;
             });
@@ -564,12 +592,13 @@ function renderAllLayers(fitBounds = false) {
 
 function focusSegment(seg: FiberOpticSegmentRow) {
     selectedSegmentId.value = seg.id;
-    const layer = polylineMap.get(seg.id);
-    if (layer && mainMap) {
+    const entry = polylineMap.get(seg.id);
+    if (entry && mainMap) {
+        const { layer } = entry;
         if ('getBounds' in layer) {
             mainMap.fitBounds(layer.getBounds(), { padding: [50, 50], maxZoom: 16 });
         } else {
-            mainMap.flyTo(layer.getLatLng(), 16, { duration: 0.6 });
+            mainMap.flyTo(layer.getLatLng(), 16, { duration: 0.5 });
         }
         layer.openPopup();
     }
@@ -613,18 +642,41 @@ function submitProspect() {
 }
 
 watch(mapStyle, (val) => {
-    if (!mainMap || !osmLayer || !satLayer) return;
+    if (!mainMap || !fastLayer || !osmLayer || !satLayer) return;
+    [fastLayer, osmLayer, satLayer].forEach((lyr) => {
+        if (mainMap!.hasLayer(lyr)) mainMap!.removeLayer(lyr);
+    });
     if (val === 'satellite') {
-        if (mainMap.hasLayer(osmLayer)) mainMap.removeLayer(osmLayer);
         satLayer.addTo(mainMap);
-    } else {
-        if (mainMap.hasLayer(satLayer)) mainMap.removeLayer(satLayer);
+    } else if (val === 'osm') {
         osmLayer.addTo(mainMap);
+    } else {
+        fastLayer.addTo(mainMap);
+    }
+});
+
+watch(selectedSegmentId, (newId, oldId) => {
+    if (oldId != null) {
+        const prev = polylineMap.get(oldId);
+        if (prev) {
+            if ('setStyle' in prev.layer) {
+                prev.layer.setStyle({
+                    weight: prev.seg.klasifikasi === 'Backbone' ? 4 : 3,
+                    opacity: 0.88,
+                });
+            }
+        }
+    }
+    if (newId != null) {
+        const curr = polylineMap.get(newId);
+        if (curr && 'setStyle' in curr.layer) {
+            curr.layer.setStyle({ weight: 6, opacity: 1 });
+        }
     }
 });
 
 watch(
-    [filteredSegments, filteredProspects, showInfraNodes, showProspectsLayer, selectedSegmentId],
+    [filteredSegments, filteredProspects, showInfraNodes, showProspectsLayer],
     () => renderAllLayers(false),
 );
 
@@ -782,10 +834,18 @@ onBeforeUnmount(() => {
                     <button
                         type="button"
                         class="rounded-md px-2.5 py-1 font-semibold transition-colors"
+                        :class="mapStyle === 'fast' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
+                        @click="mapStyle = 'fast'"
+                    >
+                        Peta Cepat
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded-md px-2.5 py-1 font-semibold transition-colors"
                         :class="mapStyle === 'osm' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'"
                         @click="mapStyle = 'osm'"
                     >
-                        Peta
+                        OSM
                     </button>
                     <button
                         type="button"

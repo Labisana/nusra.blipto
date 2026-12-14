@@ -37,6 +37,26 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $isPublicFoMap = $request->is('fo-map*')
+            || $request->header('X-Public-Fo-Map') === '1'
+            || $request->getPort() === 8082;
+
+        if ($isPublicFoMap) {
+            return [
+                ...parent::share($request),
+                'name' => config('app.name'),
+                'auth' => ['user' => null],
+                'flash' => [
+                    'toast' => fn (): ?array => $request->session()->get('toast'),
+                    'whatsapp_report' => null,
+                ],
+                'notifications_data' => ['unread_count' => 0, 'activities' => [], 'action_items' => []],
+                'pending_approvals_count' => 0,
+                'pending_approvals' => [],
+                'sidebarOpen' => false,
+            ];
+        }
+
         $user = $request->user();
 
         return [
