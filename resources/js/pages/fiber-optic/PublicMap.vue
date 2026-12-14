@@ -20,7 +20,7 @@ import {
 } from '@lucide/vue';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 type CoordPoint = [number, number];
 type MapNodeType = 'Tiang' | 'Slack' | 'ODC' | 'JB' | 'ODP';
@@ -297,7 +297,9 @@ const nearestAnalysis = computed(() => {
 });
 
 // Leaflet Map
+const mapWrapper = ref<HTMLElement | null>(null);
 const mapContainer = ref<HTMLElement | null>(null);
+let mapResizeObserver: ResizeObserver | null = null;
 let mainMap: L.Map | null = null;
 let osmLayer: L.TileLayer | null = null;
 let satLayer: L.TileLayer | null = null;
@@ -631,19 +633,31 @@ watch(
     () => renderPreviewMarker(),
 );
 
-watch(showLeftPanel, () => {
-    setTimeout(() => mainMap?.invalidateSize(), 220);
+watch(showLeftPanel, async () => {
+    await nextTick();
+    mainMap?.invalidateSize({ animate: false });
+    setTimeout(() => mainMap?.invalidateSize({ animate: false }), 150);
 });
 
-watch(isMappingMode, () => {
-    setTimeout(() => mainMap?.invalidateSize(), 220);
+watch(isMappingMode, async () => {
+    await nextTick();
+    mainMap?.invalidateSize({ animate: false });
+    setTimeout(() => mainMap?.invalidateSize({ animate: false }), 150);
 });
 
 onMounted(() => {
     initMap();
+    if (mapWrapper.value && typeof ResizeObserver !== 'undefined') {
+        mapResizeObserver = new ResizeObserver(() => {
+            mainMap?.invalidateSize({ animate: false });
+        });
+        mapResizeObserver.observe(mapWrapper.value);
+    }
 });
 
 onBeforeUnmount(() => {
+    mapResizeObserver?.disconnect();
+    mapResizeObserver = null;
     mainMap?.remove();
     mainMap = null;
 });
@@ -924,12 +938,12 @@ onBeforeUnmount(() => {
             </aside>
 
             <!-- Center Interactive Map -->
-            <main class="relative flex-1 overflow-hidden">
-                <div
-                    ref="mapContainer"
-                    class="h-full w-full"
-                    :class="isMappingMode ? 'cursor-crosshair' : ''"
-                ></div>
+            <main
+                ref="mapWrapper"
+                class="relative flex-1 overflow-hidden"
+                :class="isMappingMode ? '[&_.leaflet-container]:!cursor-crosshair' : ''"
+            >
+                <div ref="mapContainer" class="h-full w-full"></div>
 
                 <!-- Floating Hint When Mapping Mode is Active -->
                 <div
