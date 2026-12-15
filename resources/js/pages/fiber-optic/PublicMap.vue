@@ -107,6 +107,11 @@ function formatLength(meters: number | null | undefined): string {
     return `${Math.round(meters).toLocaleString('id-ID')} m`;
 }
 
+function formatMeters(meters: number | null | undefined): string {
+    if (meters == null || !Number.isFinite(meters) || meters <= 0) return '0 m';
+    return `${Math.round(meters).toLocaleString('id-ID')} m`;
+}
+
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
     const R = 6371000;
     const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -584,7 +589,7 @@ function renderSelectedProspectRoute(p: CustomerProspectRow | null) {
         dashArray: isRoad ? undefined : '6, 6',
         opacity: 0.95,
     });
-    const distLabel = p.distance_to_odp_meters != null ? formatLength(p.distance_to_odp_meters) : '-';
+    const distLabel = p.distance_to_odp_meters != null ? formatMeters(p.distance_to_odp_meters) : '-';
     line.bindTooltip(
         `Tarikan kabel: ${distLabel} (${isRoad ? 'via jalan raya' : 'garis lurus'}) ke ${p.nearest_odp_name ?? 'Jalur FO'}`,
         { direction: 'center' },
@@ -625,7 +630,7 @@ function buildProspectPopupHtml(p: CustomerProspectRow): string {
             <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px;">
                 <tr><td style="color:#64748b;padding:2px 0;">Estimasi Coverage</td><td style="text-align:right;font-weight:700;color:${cov.color};">${cov.label}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">ODP Terdekat</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.nearest_odp_name ?? '-')}</td></tr>
-                <tr><td style="color:#64748b;padding:2px 0;">Tarikan Kabel</td><td style="text-align:right;font-weight:700;">${p.distance_to_odp_meters != null ? `${formatLength(p.distance_to_odp_meters)} ${p.routing_method === 'road' ? '(jalan raya)' : '(lurus)'}` : '-'}</td></tr>
+                <tr><td style="color:#64748b;padding:2px 0;">Tarikan Kabel</td><td style="text-align:right;font-weight:700;">${p.distance_to_odp_meters != null ? `${formatMeters(p.distance_to_odp_meters)} ${p.routing_method === 'road' ? '(jalan raya)' : '(lurus)'}` : '-'}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Bandwidth</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.kebutuhan_bandwidth ?? '-')}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Kontak</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.kontak ?? '-')}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Sales / Penginput</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.pic_sales ?? '-')}</td></tr>
@@ -1077,7 +1082,7 @@ onBeforeUnmount(() => {
                                 {{ coverageBadge(p.coverage_status).label }}
                             </span>
                             <span v-if="p.distance_to_odp_meters != null" class="text-[10px] font-semibold text-muted-foreground">
-                                {{ p.nearest_odp_name ? `${p.nearest_odp_name} · ` : '' }}{{ formatLength(p.distance_to_odp_meters) }}
+                                {{ p.nearest_odp_name ? `${p.nearest_odp_name} · ` : '' }}{{ formatMeters(p.distance_to_odp_meters) }}
                             </span>
                         </div>
                         <div v-if="p.pic_sales" class="mt-1 text-[10px] text-muted-foreground">
@@ -1266,11 +1271,11 @@ onBeforeUnmount(() => {
                                 <div>
                                     Estimasi tarikan kabel
                                     <span class="font-semibold">({{ nearestAnalysis.method === 'road' ? 'via jalan raya' : 'garis lurus' }})</span>:
-                                    <strong class="text-xs">±{{ formatLength(nearestAnalysis.distance) }}</strong>
+                                    <strong class="text-xs">±{{ formatMeters(nearestAnalysis.distance) }}</strong>
                                 </div>
                                 <div class="text-[10px] opacity-85">
-                                    Rekomendasi +10% slack: <strong>±{{ formatLength(nearestAnalysis.recommendedCableWithSlack) }}</strong>
-                                    <span v-if="nearestAnalysis.method === 'road'"> · Garis lurus: ±{{ formatLength(nearestAnalysis.straightDistance) }}</span>
+                                    Rekomendasi +10% slack: <strong>±{{ formatMeters(nearestAnalysis.recommendedCableWithSlack) }}</strong>
+                                    <span v-if="nearestAnalysis.method === 'road'"> · Garis lurus: ±{{ formatMeters(nearestAnalysis.straightDistance) }}</span>
                                 </div>
                             </template>
                         </div>
