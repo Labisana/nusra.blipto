@@ -44,10 +44,14 @@ class FiberOpticPublicMapController extends Controller
                 ]);
 
             $totalOdp = 0;
+            $totalSlack = 0;
             foreach ($segments as $seg) {
                 foreach (($seg->map_nodes ?? []) as $node) {
-                    if (($node['type'] ?? '') === 'ODP') {
+                    $type = $node['type'] ?? '';
+                    if ($type === 'ODP') {
                         $totalOdp++;
+                    } elseif ($type === 'Slack') {
+                        $totalSlack++;
                     }
                 }
             }
@@ -76,6 +80,7 @@ class FiberOpticPublicMapController extends Controller
                 'distribusi_count' => $segments->where('klasifikasi', 'Distribusi')->count(),
                 'total_length_meters' => round((float) $segments->sum('panjang_kabel'), 2),
                 'total_odp' => $totalOdp,
+                'total_slack' => $totalSlack,
             ];
         });
 
@@ -89,6 +94,7 @@ class FiberOpticPublicMapController extends Controller
             'distribusi_count' => $infra['distribusi_count'],
             'total_length_meters' => $infra['total_length_meters'],
             'total_odp' => $infra['total_odp'],
+            'total_slack' => $infra['total_slack'] ?? 0,
             'total_prospects' => $prospects->count(),
             'coverable_prospects' => $prospects->where('coverage_status', CustomerProspect::COVERAGE_COVERABLE)->count(),
         ];
@@ -127,6 +133,7 @@ class FiberOpticPublicMapController extends Controller
             'kontak' => ['nullable', 'string', 'max:60'],
             'alamat' => ['required', 'string', 'max:500'],
             'tipe_layanan' => ['required', 'string', Rule::in(['Broadband', 'Busol', 'Metro', 'Dark Fiber', 'Collocation', 'Other'])],
+            'source_type' => ['nullable', 'string', Rule::in(['ODP', 'Slack'])],
             'kebutuhan_bandwidth' => ['nullable', 'string', 'max:80'],
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
@@ -136,8 +143,9 @@ class FiberOpticPublicMapController extends Controller
 
         $lat = (float) $validated['latitude'];
         $lng = (float) $validated['longitude'];
+        $sourceType = $validated['source_type'] ?? 'ODP';
 
-        $nearest = $this->findNearestInfrastructure($lat, $lng);
+        $nearest = $this->findNearestInfrastructure($lat, $lng, $sourceType);
 
         $distance = $nearest['distance'];
         $routingMethod = 'straight';
@@ -289,19 +297,20 @@ class FiberOpticPublicMapController extends Controller
     }
 
     /**
-     * Cari ODP terdekat (prioritas) atau titik jalur FO terdekat menggunakan rumus Haversine.
+     * Cari titik ODP terdekat (opsi utama) atau Slack terdekat (opsi kedua),
+     * dengan fallback ke titik jalur FO terdekat menggunakan rumus Haversine.
      *
      * @return array{odp_name: string|null, segment_name: string|null, distance: float|null, target_lat: float|null, target_lng: float|null}
      */
-    private function findNearestInfrastructure(float $lat, float $lng): array
+    private function findNearestInfrastructure(float $lat, float $lng, string $preferredType = 'ODP'): array
     {
         $segments = FiberOpticSegment::query()->get(['nama_segmen', 'segmen_id', 'map_nodes', 'coordinates']);
 
-        $bestOdpDist = null;
-        $bestOdpName = null;
-        $bestOdpSeg = null;
-        $bestOdpLat = null;
-        $bestOdpLng = null;
+        $bestNodeDist = null;
+        $bestNodeName = null;
+        $bestNodeSeg = null;
+        $bestNodeLat = null;
+        $bestNodeLng = null;
 
         $bestLineDist = null;
         $bestLineSeg = null;
@@ -312,7 +321,7 @@ class FiberOpticPublicMapController extends Controller
             $segLabel = $seg->nama_segmen ?: $seg->segmen_id;
 
             foreach (($seg->map_nodes ?? []) as $node) {
-                if (($node['type'] ?? '') !== 'ODP') {
+                if (($node['type'] ?? '') !== $preferredType) {
                     continue;
                 }
                 if (! isset($node['lat'], $node['lng'])) {
@@ -321,12 +330,19 @@ class FiberOpticPublicMapController extends Controller
                 $nLat = (float) $node['lat'];
                 $nLng = (float) $node['lng'];
                 $dist = $this->haversineMeters($lat, $lng, $nLat, $nLng);
-                if ($bestOdpDist === null || $dist < $bestOdpDist) {
-                    $bestOdpDist = $dist;
-                    $bestOdpName = (string) ($node['name'] ?: 'ODP');
-                    $bestOdpSeg = $segLabel;
-                    $bestOdpLat = $nLat;
-                    $bestOdpLng = $nLng;
+                if ($bestNodeDist === null || $dist < $bestNodeDist) {
+                    $bestNodeDist = $dist;
+                    $rawName = trim((string) ($node['name'] ?? ''));
+                    if ($preferredType === 'Slack') {
+                        $bestNodeName = $rawName !== ''
+                            ? (stripos($rawName, 'slack') !== false ? $rawName : 'Slack '.$rawName)
+                            : 'Slack';
+                    } else {
+                        $bestNodeName = $rawName !== '' ? $rawName : 'ODP';
+                    }
+                    $bestNodeSeg = $segLabel;
+                    $bestNodeLat = $nLat;
+                    $bestNodeLng = $nLng;
                 }
             }
 
@@ -346,13 +362,13 @@ class FiberOpticPublicMapController extends Controller
             }
         }
 
-        if ($bestOdpDist !== null) {
+        if ($bestNodeDist !== null) {
             return [
-                'odp_name' => $bestOdpName,
-                'segment_name' => $bestOdpSeg,
-                'distance' => $bestOdpDist,
-                'target_lat' => $bestOdpLat,
-                'target_lng' => $bestOdpLng,
+                'odp_name' => $bestNodeName,
+                'segment_name' => $bestNodeSeg,
+                'distance' => $bestNodeDist,
+                'target_lat' => $bestNodeLat,
+                'target_lng' => $bestNodeLng,
             ];
         }
 

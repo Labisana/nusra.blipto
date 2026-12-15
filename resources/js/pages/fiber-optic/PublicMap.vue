@@ -79,6 +79,7 @@ type Stats = {
     distribusi_count: number;
     total_length_meters: number;
     total_odp: number;
+    total_slack?: number;
     total_prospects: number;
     coverable_prospects: number;
 };
@@ -224,6 +225,7 @@ const prospectForm = useForm({
     kontak: '',
     alamat: '',
     tipe_layanan: 'Broadband',
+    source_type: 'ODP' as 'ODP' | 'Slack',
     kebutuhan_bandwidth: '',
     latitude: '' as string | number,
     longitude: '' as string | number,
@@ -253,7 +255,7 @@ const filteredProspects = computed(() => {
     );
 });
 
-// All ODP nodes for nearest-ODP live calculation
+// All ODP & Slack nodes for nearest-source live calculation
 const allOdpPoints = computed(() => {
     const pts: { name: string; segName: string; lat: number; lng: number }[] = [];
     for (const seg of props.segments) {
@@ -272,29 +274,45 @@ const allOdpPoints = computed(() => {
     return pts;
 });
 
-const nearestAnalysis = computed(() => {
-    const lat = Number(prospectForm.latitude);
-    const lng = Number(prospectForm.longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || prospectForm.latitude === '' || prospectForm.longitude === '') {
-        return null;
+const allSlackPoints = computed(() => {
+    const pts: { name: string; segName: string; lat: number; lng: number }[] = [];
+    for (const seg of props.segments) {
+        const segName = seg.nama_segmen || seg.segmen_id;
+        for (const node of seg.map_nodes ?? []) {
+            if (node.type === 'Slack' && typeof node.lat === 'number' && typeof node.lng === 'number') {
+                const rawName = (node.name || '').trim();
+                pts.push({
+                    name: rawName ? (rawName.toLowerCase().includes('slack') ? rawName : `Slack ${rawName}`) : 'Slack',
+                    segName,
+                    lat: node.lat,
+                    lng: node.lng,
+                });
+            }
+        }
     }
+    return pts;
+});
 
+function findNearestSourcePoint(lat: number, lng: number, sourceType: 'ODP' | 'Slack') {
+    const pool = sourceType === 'Slack' ? allSlackPoints.value : allOdpPoints.value;
     let bestDist = Infinity;
     let bestName: string | null = null;
     let bestSeg: string | null = null;
     let bestPt: CoordPoint | null = null;
+    let usedFallback = false;
 
-    for (const odp of allOdpPoints.value) {
-        const d = haversineMeters(lat, lng, odp.lat, odp.lng);
+    for (const item of pool) {
+        const d = haversineMeters(lat, lng, item.lat, item.lng);
         if (d < bestDist) {
             bestDist = d;
-            bestName = odp.name;
-            bestSeg = odp.segName;
-            bestPt = [odp.lat, odp.lng];
+            bestName = item.name;
+            bestSeg = item.segName;
+            bestPt = [item.lat, item.lng];
         }
     }
 
     if (bestPt === null) {
+        usedFallback = true;
         for (const seg of props.segments) {
             for (const pt of seg.coordinates ?? []) {
                 const d = haversineMeters(lat, lng, pt[0], pt[1]);
@@ -307,6 +325,22 @@ const nearestAnalysis = computed(() => {
             }
         }
     }
+
+    return { bestDist, bestName, bestSeg, bestPt, usedFallback };
+}
+
+const nearestAnalysis = computed(() => {
+    const lat = Number(prospectForm.latitude);
+    const lng = Number(prospectForm.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || prospectForm.latitude === '' || prospectForm.longitude === '') {
+        return null;
+    }
+
+    const { bestDist, bestName, bestSeg, bestPt, usedFallback } = findNearestSourcePoint(
+        lat,
+        lng,
+        prospectForm.source_type,
+    );
 
     if (bestPt === null || !Number.isFinite(bestDist)) return null;
 
@@ -321,6 +355,8 @@ const nearestAnalysis = computed(() => {
                 : 'OUT_OF_RANGE'
             : 'CONDITIONAL';
     return {
+        sourceType: prospectForm.source_type,
+        usedFallback,
         odpName: bestName,
         segmentName: bestSeg,
         distance: effectiveDist,
@@ -349,27 +385,7 @@ async function fetchRoadRouteEstimate() {
         return;
     }
 
-    // Cari titik ODP/FO terdekat sebagai titik asal tarikan kabel
-    let bestPt: CoordPoint | null = null;
-    let bestDist = Infinity;
-    for (const odp of allOdpPoints.value) {
-        const d = haversineMeters(lat, lng, odp.lat, odp.lng);
-        if (d < bestDist) {
-            bestDist = d;
-            bestPt = [odp.lat, odp.lng];
-        }
-    }
-    if (!bestPt) {
-        for (const seg of props.segments) {
-            for (const pt of seg.coordinates ?? []) {
-                const d = haversineMeters(lat, lng, pt[0], pt[1]);
-                if (d < bestDist) {
-                    bestDist = d;
-                    bestPt = pt;
-                }
-            }
-        }
-    }
+    const { bestDist, bestPt } = findNearestSourcePoint(lat, lng, prospectForm.source_type);
     if (!bestPt) {
         roadRouteData.value = null;
         return;
@@ -838,7 +854,7 @@ watch(
 );
 
 watch(
-    () => [prospectForm.latitude, prospectForm.longitude, isMappingMode.value],
+    () => [prospectForm.latitude, prospectForm.longitude, prospectForm.source_type, isMappingMode.value],
     () => {
         renderPreviewMarker();
         void fetchRoadRouteEstimate();
@@ -1258,7 +1274,55 @@ onBeforeUnmount(() => {
                         </p>
                     </div>
 
-                    <!-- Live Nearest ODP Road Cable Pull & Coverage Analysis -->
+                    <!-- Pilihan Sumber Tarikan Kabel: Opsi Utama ODP, Opsi Kedua Slack -->
+                    <div class="rounded-xl border border-border bg-muted/25 p-2.5 space-y-1.5">
+                        <div class="flex items-center justify-between">
+                            <span class="font-bold text-foreground">Titik Asal Tarikan Kabel</span>
+                            <span class="text-[10px] text-muted-foreground">
+                                ODP: {{ allOdpPoints.length }} · Slack: {{ allSlackPoints.length }}
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button
+                                type="button"
+                                class="flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-all"
+                                :class="
+                                    prospectForm.source_type === 'ODP'
+                                        ? 'border-sky-600 bg-sky-600 text-white shadow-2xs'
+                                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                "
+                                @click="prospectForm.source_type = 'ODP'"
+                            >
+                                <span>1. ODP</span>
+                                <span
+                                    class="rounded px-1 py-0.2 text-[9px]"
+                                    :class="prospectForm.source_type === 'ODP' ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground'"
+                                >
+                                    Utama
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                class="flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-all"
+                                :class="
+                                    prospectForm.source_type === 'Slack'
+                                        ? 'border-violet-600 bg-violet-600 text-white shadow-2xs'
+                                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                                "
+                                @click="prospectForm.source_type = 'Slack'"
+                            >
+                                <span>2. Slack</span>
+                                <span
+                                    class="rounded px-1 py-0.2 text-[9px]"
+                                    :class="prospectForm.source_type === 'Slack' ? 'bg-white/20 text-white' : 'bg-muted text-muted-foreground'"
+                                >
+                                    Opsi 2
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Live Nearest ODP/Slack Road Cable Pull & Coverage Analysis -->
                     <div
                         v-if="nearestAnalysis"
                         class="rounded-xl border p-3 space-y-1.5"
@@ -1273,8 +1337,15 @@ onBeforeUnmount(() => {
                         </div>
                         <div class="text-[11px] space-y-0.5 opacity-95">
                             <div>
-                                ODP / Titik terdekat: <strong>{{ nearestAnalysis.odpName ?? 'Jalur FO' }}</strong>
+                                {{ nearestAnalysis.sourceType === 'Slack' ? 'Slack' : 'ODP' }} terdekat:
+                                <strong>{{ nearestAnalysis.odpName ?? 'Jalur FO' }}</strong>
                                 <span v-if="nearestAnalysis.segmentName"> ({{ nearestAnalysis.segmentName }})</span>
+                            </div>
+                            <div
+                                v-if="nearestAnalysis.sourceType === 'Slack' && nearestAnalysis.usedFallback"
+                                class="text-[10px] font-semibold italic"
+                            >
+                                * Belum ada titik node Slack pada peta, otomatis memakai titik jalur FO terdekat.
                             </div>
                             <div v-if="roadRouteLoading" class="font-semibold italic">
                                 Menghitung rute tarikan kabel mengikuti jalan raya...
