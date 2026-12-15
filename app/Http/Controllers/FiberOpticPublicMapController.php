@@ -155,13 +155,12 @@ class FiberOpticPublicMapController extends Controller
             $routeGeometry = $roadRoute['geometry'];
         }
 
-        $coverageStatus = CustomerProspect::COVERAGE_OUT_OF_RANGE;
-        if ($distance !== null) {
-            if ($distance <= 250) {
-                $coverageStatus = CustomerProspect::COVERAGE_COVERABLE;
-            } elseif ($distance <= 500) {
-                $coverageStatus = CustomerProspect::COVERAGE_SURVEY;
-            }
+        if ($validated['tipe_layanan'] === 'Broadband') {
+            $coverageStatus = ($distance !== null && $distance <= 300)
+                ? CustomerProspect::COVERAGE_COVERABLE
+                : CustomerProspect::COVERAGE_OUT_OF_RANGE;
+        } else {
+            $coverageStatus = CustomerProspect::COVERAGE_CONDITIONAL;
         }
 
         CustomerProspect::query()->create([

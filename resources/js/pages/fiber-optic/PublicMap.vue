@@ -66,7 +66,7 @@ type CustomerProspectRow = {
     distance_to_odp_meters: number | null;
     routing_method?: 'road' | 'straight' | string;
     route_geometry?: CoordPoint[] | null;
-    coverage_status: 'COVERABLE' | 'SURVEY' | 'OUT_OF_RANGE';
+    coverage_status: 'COVERABLE' | 'CONDITIONAL' | 'SURVEY' | 'OUT_OF_RANGE';
     pic_sales: string | null;
     catatan: string | null;
     status: string;
@@ -133,19 +133,20 @@ function coverageBadge(status: string): { label: string; class: string; color: s
     switch (status) {
         case 'COVERABLE':
             return {
-                label: 'Tercover (≤ 250 m)',
+                label: 'Tercover (≤ 300 m)',
                 class: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
                 color: '#10b981',
             };
+        case 'CONDITIONAL':
         case 'SURVEY':
             return {
-                label: 'Perlu Survey (251–500 m)',
+                label: 'Kondisional (Perlu Survey)',
                 class: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
                 color: '#f59e0b',
             };
         default:
             return {
-                label: 'Jauh dari ODP (> 500 m)',
+                label: 'Di Luar Jangkauan (> 300 m)',
                 class: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
                 color: '#ef4444',
             };
@@ -313,7 +314,12 @@ const nearestAnalysis = computed(() => {
         roadRouteData.value && Number.isFinite(roadRouteData.value.distance_meters)
             ? Math.round(roadRouteData.value.distance_meters)
             : Math.round(bestDist);
-    const status = effectiveDist <= 250 ? 'COVERABLE' : effectiveDist <= 500 ? 'SURVEY' : 'OUT_OF_RANGE';
+    const status =
+        prospectForm.tipe_layanan === 'Broadband'
+            ? effectiveDist <= 300
+                ? 'COVERABLE'
+                : 'OUT_OF_RANGE'
+            : 'CONDITIONAL';
     return {
         odpName: bestName,
         segmentName: bestSeg,
@@ -827,6 +833,11 @@ watch(
 );
 
 watch(
+    () => prospectForm.tipe_layanan,
+    () => renderPreviewMarker(),
+);
+
+watch(
     () => [prospectForm.latitude, prospectForm.longitude, isMappingMode.value],
     () => {
         renderPreviewMarker();
@@ -1140,8 +1151,9 @@ onBeforeUnmount(() => {
                         <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-[#fb4f00]"></span> Backbone</span>
                         <span class="inline-flex items-center gap-1"><span class="h-0.5 w-3 bg-[#0ea5e9]"></span> Distribusi</span>
                         <span class="inline-flex items-center gap-1"><span class="size-2 rounded-full bg-[#0284c7]"></span> ODP</span>
-                        <span class="inline-flex items-center gap-1"><span class="size-2 rounded-full bg-[#10b981]"></span> CP Tercover</span>
-                        <span class="inline-flex items-center gap-1"><span class="size-2 rounded-full bg-[#f59e0b]"></span> CP Survey</span>
+                        <span class="inline-flex items-center gap-1"><span class="size-2 rounded-full bg-[#10b981]"></span> Tercover (≤300m)</span>
+                        <span class="inline-flex items-center gap-1"><span class="size-2 rounded-full bg-[#f59e0b]"></span> Kondisional</span>
+                        <span class="inline-flex items-center gap-1"><span class="size-2 rounded-full bg-[#ef4444]"></span> >300m</span>
                     </div>
                 </div>
             </aside>

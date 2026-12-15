@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Model;
 class CustomerProspect extends Model
 {
     public const COVERAGE_COVERABLE = 'COVERABLE';
+    public const COVERAGE_CONDITIONAL = 'CONDITIONAL';
     public const COVERAGE_SURVEY = 'SURVEY';
     public const COVERAGE_OUT_OF_RANGE = 'OUT_OF_RANGE';
 
