@@ -32,6 +32,9 @@ Route::get('/', function (\Illuminate\Http\Request $request) {
 // Public View-Only Fiber Optic Map & Mapping Calon Pelanggan (khusus akses publik / port 8082)
 Route::get('fo-map', [FiberOpticPublicMapController::class, 'index'])
     ->name('fiber-optic.public-map');
+Route::get('fo-map/route-estimate', [FiberOpticPublicMapController::class, 'routeEstimate'])
+    ->middleware('throttle:120,1')
+    ->name('fiber-optic.public-map.route-estimate');
 Route::post('fo-map/prospects', [FiberOpticPublicMapController::class, 'storeProspect'])
     ->middleware('throttle:30,1')
     ->name('fiber-optic.public-map.store-prospect');

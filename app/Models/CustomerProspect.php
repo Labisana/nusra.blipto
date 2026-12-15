@@ -38,6 +38,8 @@ class CustomerProspect extends Model
         'nearest_odp_name',
         'nearest_segment_name',
         'distance_to_odp_meters',
+        'routing_method',
+        'route_geometry',
         'coverage_status',
         'pic_sales',
         'catatan',
@@ -53,6 +55,7 @@ class CustomerProspect extends Model
             'latitude' => 'float',
             'longitude' => 'float',
             'distance_to_odp_meters' => 'float',
+            'route_geometry' => 'array',
         ];
     }
 }

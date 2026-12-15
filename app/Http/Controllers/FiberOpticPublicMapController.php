@@ -6,13 +6,16 @@ use App\Enums\CustomerStatus;
 use App\Models\Customer;
 use App\Models\CustomerProspect;
 use App\Models\FiberOpticSegment;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class FiberOpticPublicMapController extends Controller
 {
@@ -98,6 +101,25 @@ class FiberOpticPublicMapController extends Controller
         ]);
     }
 
+    public function routeEstimate(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'from_lat' => ['required', 'numeric', 'between:-90,90'],
+            'from_lng' => ['required', 'numeric', 'between:-180,180'],
+            'to_lat' => ['required', 'numeric', 'between:-90,90'],
+            'to_lng' => ['required', 'numeric', 'between:-180,180'],
+        ]);
+
+        $route = $this->computeRoadRoute(
+            (float) $validated['from_lat'],
+            (float) $validated['from_lng'],
+            (float) $validated['to_lat'],
+            (float) $validated['to_lng'],
+        );
+
+        return response()->json($route);
+    }
+
     public function storeProspect(Request $request): RedirectResponse
     {
         $validated = $request->validate([
@@ -118,6 +140,21 @@ class FiberOpticPublicMapController extends Controller
         $nearest = $this->findNearestInfrastructure($lat, $lng);
 
         $distance = $nearest['distance'];
+        $routingMethod = 'straight';
+        $routeGeometry = null;
+
+        if ($nearest['target_lat'] !== null && $nearest['target_lng'] !== null) {
+            $roadRoute = $this->computeRoadRoute(
+                $nearest['target_lat'],
+                $nearest['target_lng'],
+                $lat,
+                $lng,
+            );
+            $distance = $roadRoute['distance_meters'];
+            $routingMethod = $roadRoute['method'];
+            $routeGeometry = $roadRoute['geometry'];
+        }
+
         $coverageStatus = CustomerProspect::COVERAGE_OUT_OF_RANGE;
         if ($distance !== null) {
             if ($distance <= 250) {
@@ -138,6 +175,8 @@ class FiberOpticPublicMapController extends Controller
             'nearest_odp_name' => $nearest['odp_name'],
             'nearest_segment_name' => $nearest['segment_name'],
             'distance_to_odp_meters' => $distance !== null ? round($distance, 2) : null,
+            'routing_method' => $routingMethod,
+            'route_geometry' => $routeGeometry,
             'coverage_status' => $coverageStatus,
             'pic_sales' => isset($validated['pic_sales']) ? trim($validated['pic_sales']) : null,
             'catatan' => isset($validated['catatan']) ? trim($validated['catatan']) : null,
@@ -148,9 +187,112 @@ class FiberOpticPublicMapController extends Controller
     }
 
     /**
+     * Hitung estimasi tarikan kabel mengikuti jalan raya via OSRM (OpenStreetMap),
+     * dengan fallback otomatis ke garis lurus (Haversine) apabila layanan routing tidak tersedia.
+     *
+     * @return array{method: string, distance_meters: float, straight_distance_meters: float, geometry: array<int, array{0: float, 1: float}>}
+     */
+    private function computeRoadRoute(float $fromLat, float $fromLng, float $toLat, float $toLng): array
+    {
+        $straightDistance = round($this->haversineMeters($fromLat, $fromLng, $toLat, $toLng), 2);
+        $fallback = [
+            'method' => 'straight',
+            'distance_meters' => $straightDistance,
+            'straight_distance_meters' => $straightDistance,
+            'geometry' => [
+                [round($fromLat, 6), round($fromLng, 6)],
+                [round($toLat, 6), round($toLng, 6)],
+            ],
+        ];
+
+        $cacheKey = sprintf(
+            'osrm_route_v1_%s_%s_%s_%s',
+            number_format($fromLat, 5, '.', ''),
+            number_format($fromLng, 5, '.', ''),
+            number_format($toLat, 5, '.', ''),
+            number_format($toLng, 5, '.', ''),
+        );
+
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        try {
+            $url = sprintf(
+                'https://router.project-osrm.org/route/v1/driving/%F,%F;%F,%F',
+                $fromLng,
+                $fromLat,
+                $toLng,
+                $toLat,
+            );
+
+            $response = Http::timeout(5)
+                ->withHeaders(['User-Agent' => 'BLiP-Nusra-FO-Map/1.1'])
+                ->get($url, [
+                    'overview' => 'full',
+                    'geometries' => 'geojson',
+                ]);
+
+            if (! $response->successful()) {
+                return $fallback;
+            }
+
+            $data = $response->json();
+            $route = $data['routes'][0] ?? null;
+            $rawCoords = $route['geometry']['coordinates'] ?? null;
+
+            if (! is_array($route) || ! is_array($rawCoords) || count($rawCoords) < 2) {
+                return $fallback;
+            }
+
+            // Konversi GeoJSON [lng, lat] -> Leaflet [lat, lng]
+            $geometry = [];
+            foreach ($rawCoords as $pt) {
+                if (is_array($pt) && count($pt) >= 2) {
+                    $geometry[] = [round((float) $pt[1], 6), round((float) $pt[0], 6)];
+                }
+            }
+
+            if (count($geometry) < 2) {
+                return $fallback;
+            }
+
+            // Tambahkan jarak drop-in dari titik ODP aktual ke ruas jalan awal & dari ruas jalan akhir ke titik pelanggan
+            $startDrop = $this->haversineMeters($fromLat, $fromLng, $geometry[0][0], $geometry[0][1]);
+            $lastPt = $geometry[count($geometry) - 1];
+            $endDrop = $this->haversineMeters($lastPt[0], $lastPt[1], $toLat, $toLng);
+
+            if ($startDrop > 2) {
+                array_unshift($geometry, [round($fromLat, 6), round($fromLng, 6)]);
+            }
+            if ($endDrop > 2) {
+                $geometry[] = [round($toLat, 6), round($toLng, 6)];
+            }
+
+            $roadDistance = (float) ($route['distance'] ?? 0) + $startDrop + $endDrop;
+            // Pastikan jarak jalan tidak lebih kecil dari garis lurus akibat pembulatan
+            $totalDistance = max($roadDistance, $straightDistance);
+
+            $result = [
+                'method' => 'road',
+                'distance_meters' => round($totalDistance, 2),
+                'straight_distance_meters' => $straightDistance,
+                'geometry' => $geometry,
+            ];
+
+            Cache::put($cacheKey, $result, 900);
+
+            return $result;
+        } catch (Throwable) {
+            return $fallback;
+        }
+    }
+
+    /**
      * Cari ODP terdekat (prioritas) atau titik jalur FO terdekat menggunakan rumus Haversine.
      *
-     * @return array{odp_name: string|null, segment_name: string|null, distance: float|null}
+     * @return array{odp_name: string|null, segment_name: string|null, distance: float|null, target_lat: float|null, target_lng: float|null}
      */
     private function findNearestInfrastructure(float $lat, float $lng): array
     {
@@ -159,9 +301,13 @@ class FiberOpticPublicMapController extends Controller
         $bestOdpDist = null;
         $bestOdpName = null;
         $bestOdpSeg = null;
+        $bestOdpLat = null;
+        $bestOdpLng = null;
 
         $bestLineDist = null;
         $bestLineSeg = null;
+        $bestLineLat = null;
+        $bestLineLng = null;
 
         foreach ($segments as $seg) {
             $segLabel = $seg->nama_segmen ?: $seg->segmen_id;
@@ -173,11 +319,15 @@ class FiberOpticPublicMapController extends Controller
                 if (! isset($node['lat'], $node['lng'])) {
                     continue;
                 }
-                $dist = $this->haversineMeters($lat, $lng, (float) $node['lat'], (float) $node['lng']);
+                $nLat = (float) $node['lat'];
+                $nLng = (float) $node['lng'];
+                $dist = $this->haversineMeters($lat, $lng, $nLat, $nLng);
                 if ($bestOdpDist === null || $dist < $bestOdpDist) {
                     $bestOdpDist = $dist;
                     $bestOdpName = (string) ($node['name'] ?: 'ODP');
                     $bestOdpSeg = $segLabel;
+                    $bestOdpLat = $nLat;
+                    $bestOdpLng = $nLng;
                 }
             }
 
@@ -185,10 +335,14 @@ class FiberOpticPublicMapController extends Controller
                 if (! is_array($pt) || count($pt) < 2) {
                     continue;
                 }
-                $dist = $this->haversineMeters($lat, $lng, (float) $pt[0], (float) $pt[1]);
+                $pLat = (float) $pt[0];
+                $pLng = (float) $pt[1];
+                $dist = $this->haversineMeters($lat, $lng, $pLat, $pLng);
                 if ($bestLineDist === null || $dist < $bestLineDist) {
                     $bestLineDist = $dist;
                     $bestLineSeg = $segLabel;
+                    $bestLineLat = $pLat;
+                    $bestLineLng = $pLng;
                 }
             }
         }
@@ -198,6 +352,8 @@ class FiberOpticPublicMapController extends Controller
                 'odp_name' => $bestOdpName,
                 'segment_name' => $bestOdpSeg,
                 'distance' => $bestOdpDist,
+                'target_lat' => $bestOdpLat,
+                'target_lng' => $bestOdpLng,
             ];
         }
 
@@ -205,6 +361,8 @@ class FiberOpticPublicMapController extends Controller
             'odp_name' => null,
             'segment_name' => $bestLineSeg,
             'distance' => $bestLineDist,
+            'target_lat' => $bestLineLat,
+            'target_lng' => $bestLineLng,
         ];
     }
 

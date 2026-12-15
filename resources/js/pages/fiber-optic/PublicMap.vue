@@ -64,6 +64,8 @@ type CustomerProspectRow = {
     nearest_odp_name: string | null;
     nearest_segment_name: string | null;
     distance_to_odp_meters: number | null;
+    routing_method?: 'road' | 'straight' | string;
+    route_geometry?: CoordPoint[] | null;
     coverage_status: 'COVERABLE' | 'SURVEY' | 'OUT_OF_RANGE';
     pic_sales: string | null;
     catatan: string | null;
@@ -202,6 +204,14 @@ const coordPasteInput = ref('');
 const gpsLoading = ref(false);
 const gpsError = ref('');
 const successBanner = ref('');
+const roadRouteLoading = ref(false);
+const roadRouteData = ref<{
+    method: 'road' | 'straight';
+    distance_meters: number;
+    straight_distance_meters: number;
+    geometry: CoordPoint[];
+} | null>(null);
+let routeAbortController: AbortController | null = null;
 
 const prospectForm = useForm({
     nama_calon_pelanggan: '',
@@ -294,16 +304,103 @@ const nearestAnalysis = computed(() => {
 
     if (bestPt === null || !Number.isFinite(bestDist)) return null;
 
-    const status = bestDist <= 250 ? 'COVERABLE' : bestDist <= 500 ? 'SURVEY' : 'OUT_OF_RANGE';
+    const effectiveDist =
+        roadRouteData.value && Number.isFinite(roadRouteData.value.distance_meters)
+            ? Math.round(roadRouteData.value.distance_meters)
+            : Math.round(bestDist);
+    const status = effectiveDist <= 250 ? 'COVERABLE' : effectiveDist <= 500 ? 'SURVEY' : 'OUT_OF_RANGE';
     return {
         odpName: bestName,
         segmentName: bestSeg,
-        distance: Math.round(bestDist),
+        distance: effectiveDist,
+        straightDistance: Math.round(bestDist),
+        recommendedCableWithSlack: Math.round(effectiveDist * 1.1),
+        method: roadRouteData.value?.method ?? 'straight',
+        geometry: roadRouteData.value?.geometry ?? null,
         targetPoint: bestPt,
         status,
         badge: coverageBadge(status),
     };
 });
+
+async function fetchRoadRouteEstimate() {
+    if (!isMappingMode.value) {
+        roadRouteData.value = null;
+        roadRouteLoading.value = false;
+        return;
+    }
+
+    const lat = Number(prospectForm.latitude);
+    const lng = Number(prospectForm.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || prospectForm.latitude === '' || prospectForm.longitude === '') {
+        roadRouteData.value = null;
+        roadRouteLoading.value = false;
+        return;
+    }
+
+    // Cari titik ODP/FO terdekat sebagai titik asal tarikan kabel
+    let bestPt: CoordPoint | null = null;
+    let bestDist = Infinity;
+    for (const odp of allOdpPoints.value) {
+        const d = haversineMeters(lat, lng, odp.lat, odp.lng);
+        if (d < bestDist) {
+            bestDist = d;
+            bestPt = [odp.lat, odp.lng];
+        }
+    }
+    if (!bestPt) {
+        for (const seg of props.segments) {
+            for (const pt of seg.coordinates ?? []) {
+                const d = haversineMeters(lat, lng, pt[0], pt[1]);
+                if (d < bestDist) {
+                    bestDist = d;
+                    bestPt = pt;
+                }
+            }
+        }
+    }
+    if (!bestPt) {
+        roadRouteData.value = null;
+        return;
+    }
+
+    if (routeAbortController) {
+        routeAbortController.abort();
+    }
+    routeAbortController = new AbortController();
+    roadRouteLoading.value = true;
+    roadRouteData.value = null;
+    renderPreviewMarker();
+
+    try {
+        const params = new URLSearchParams({
+            from_lat: String(bestPt[0]),
+            from_lng: String(bestPt[1]),
+            to_lat: String(lat),
+            to_lng: String(lng),
+        });
+        const res = await fetch(`/fo-map/route-estimate?${params.toString()}`, {
+            headers: { Accept: 'application/json' },
+            signal: routeAbortController.signal,
+        });
+        if (!res.ok) throw new Error('Route request failed');
+        const json = await res.json();
+        if (json && typeof json.distance_meters === 'number' && Array.isArray(json.geometry)) {
+            roadRouteData.value = {
+                method: json.method === 'road' ? 'road' : 'straight',
+                distance_meters: json.distance_meters,
+                straight_distance_meters: json.straight_distance_meters ?? Math.round(bestDist),
+                geometry: json.geometry,
+            };
+        }
+    } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+        roadRouteData.value = null;
+    } finally {
+        roadRouteLoading.value = false;
+        renderPreviewMarker();
+    }
+}
 
 // Leaflet Map
 const mapWrapper = ref<HTMLElement | null>(null);
@@ -316,6 +413,7 @@ let satLayer: L.TileLayer | null = null;
 let segmentsLayerGroup: L.LayerGroup | null = null;
 let nodesLayerGroup: L.LayerGroup | null = null;
 let prospectsLayerGroup: L.LayerGroup | null = null;
+let selectedProspectRouteLayer: L.LayerGroup | null = null;
 let previewLayerGroup: L.LayerGroup | null = null;
 const polylineMap = new Map<number, { layer: L.Polyline | L.CircleMarker; seg: FiberOpticSegmentRow }>();
 const prospectMarkerMap = new Map<number, L.Marker>();
@@ -364,6 +462,7 @@ function initMap() {
     segmentsLayerGroup = L.layerGroup().addTo(mainMap);
     nodesLayerGroup = L.layerGroup().addTo(mainMap);
     prospectsLayerGroup = L.layerGroup().addTo(mainMap);
+    selectedProspectRouteLayer = L.layerGroup().addTo(mainMap);
     previewLayerGroup = L.layerGroup().addTo(mainMap);
 
     mainMap.on('click', (e: L.LeafletMouseEvent) => {
@@ -439,24 +538,58 @@ function renderPreviewMarker() {
 
     const analysis = nearestAnalysis.value;
     if (analysis?.targetPoint) {
-        const line = L.polyline(
-            [
-                [lat, lng],
-                analysis.targetPoint,
-            ],
-            {
-                color: analysis.badge.color,
-                weight: 3,
-                dashArray: '6, 6',
-                opacity: 0.9,
-            },
-        );
-        line.bindTooltip(
-            `±${analysis.distance.toLocaleString('id-ID')} m ke ${analysis.odpName ?? analysis.segmentName ?? 'Jalur FO'}`,
-            { permanent: true, direction: 'center', className: 'text-xs font-bold' },
-        );
+        const isRoad = analysis.method === 'road' && Array.isArray(analysis.geometry) && analysis.geometry.length >= 2;
+        const routePts: CoordPoint[] = isRoad ? analysis.geometry! : [analysis.targetPoint, [lat, lng]];
+
+        // Outer white halo agar garis tarikan kabel jalan raya terlihat sangat jelas di atas peta
+        if (isRoad) {
+            L.polyline(routePts, {
+                color: '#ffffff',
+                weight: 7,
+                opacity: 0.85,
+            }).addTo(previewLayerGroup);
+        }
+
+        const line = L.polyline(routePts, {
+            color: analysis.badge.color,
+            weight: isRoad ? 4 : 3,
+            dashArray: isRoad ? undefined : '6, 6',
+            opacity: 0.95,
+        });
+        const labelText = roadRouteLoading.value
+            ? `Menghitung jalur jalan raya... (±${analysis.straightDistance.toLocaleString('id-ID')} m lurus)`
+            : `±${analysis.distance.toLocaleString('id-ID')} m (${isRoad ? 'via jalan raya' : 'garis lurus'}) ke ${analysis.odpName ?? analysis.segmentName ?? 'Jalur FO'}`;
+        line.bindTooltip(labelText, { permanent: true, direction: 'center', className: 'text-xs font-bold' });
         line.addTo(previewLayerGroup);
     }
+}
+
+function renderSelectedProspectRoute(p: CustomerProspectRow | null) {
+    if (!selectedProspectRouteLayer) return;
+    selectedProspectRouteLayer.clearLayers();
+    if (!p || !Array.isArray(p.route_geometry) || p.route_geometry.length < 2) return;
+
+    const cov = coverageBadge(p.coverage_status);
+    const isRoad = p.routing_method === 'road';
+
+    L.polyline(p.route_geometry, {
+        color: '#ffffff',
+        weight: 6,
+        opacity: 0.8,
+    }).addTo(selectedProspectRouteLayer);
+
+    const line = L.polyline(p.route_geometry, {
+        color: cov.color,
+        weight: 3.5,
+        dashArray: isRoad ? undefined : '6, 6',
+        opacity: 0.95,
+    });
+    const distLabel = p.distance_to_odp_meters != null ? formatLength(p.distance_to_odp_meters) : '-';
+    line.bindTooltip(
+        `Tarikan kabel: ${distLabel} (${isRoad ? 'via jalan raya' : 'garis lurus'}) ke ${p.nearest_odp_name ?? 'Jalur FO'}`,
+        { direction: 'center' },
+    );
+    line.addTo(selectedProspectRouteLayer);
 }
 
 function buildSegmentPopupHtml(seg: FiberOpticSegmentRow): string {
@@ -492,7 +625,7 @@ function buildProspectPopupHtml(p: CustomerProspectRow): string {
             <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px;">
                 <tr><td style="color:#64748b;padding:2px 0;">Estimasi Coverage</td><td style="text-align:right;font-weight:700;color:${cov.color};">${cov.label}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">ODP Terdekat</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.nearest_odp_name ?? '-')}</td></tr>
-                <tr><td style="color:#64748b;padding:2px 0;">Jarak ke FO/ODP</td><td style="text-align:right;font-weight:600;">${p.distance_to_odp_meters != null ? formatLength(p.distance_to_odp_meters) : '-'}</td></tr>
+                <tr><td style="color:#64748b;padding:2px 0;">Tarikan Kabel</td><td style="text-align:right;font-weight:700;">${p.distance_to_odp_meters != null ? `${formatLength(p.distance_to_odp_meters)} ${p.routing_method === 'road' ? '(jalan raya)' : '(lurus)'}` : '-'}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Bandwidth</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.kebutuhan_bandwidth ?? '-')}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Kontak</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.kontak ?? '-')}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Sales / Penginput</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.pic_sales ?? '-')}</td></tr>
@@ -580,6 +713,7 @@ function renderAllLayers(fitBounds = false) {
             marker.bindPopup(() => buildProspectPopupHtml(p));
             marker.on('click', () => {
                 selectedProspectId.value = p.id;
+                renderSelectedProspectRoute(p);
             });
             marker.addTo(prospectsLayerGroup);
             prospectMarkerMap.set(p.id, marker);
@@ -608,9 +742,14 @@ function focusSegment(seg: FiberOpticSegmentRow) {
 
 function focusProspect(p: CustomerProspectRow) {
     selectedProspectId.value = p.id;
+    renderSelectedProspectRoute(p);
     const marker = prospectMarkerMap.get(p.id);
     if (marker && mainMap) {
-        mainMap.flyTo([p.latitude, p.longitude], 17, { duration: 0.6 });
+        if (Array.isArray(p.route_geometry) && p.route_geometry.length >= 2) {
+            mainMap.fitBounds(L.latLngBounds(p.route_geometry), { padding: [60, 60], maxZoom: 17 });
+        } else {
+            mainMap.flyTo([p.latitude, p.longitude], 17, { duration: 0.6 });
+        }
         marker.openPopup();
     }
 }
@@ -684,7 +823,10 @@ watch(
 
 watch(
     () => [prospectForm.latitude, prospectForm.longitude, isMappingMode.value],
-    () => renderPreviewMarker(),
+    () => {
+        renderPreviewMarker();
+        void fetchRoadRouteEstimate();
+    },
 );
 
 watch(showLeftPanel, async () => {
@@ -1099,7 +1241,7 @@ onBeforeUnmount(() => {
                         </p>
                     </div>
 
-                    <!-- Live Nearest ODP Coverage Analysis -->
+                    <!-- Live Nearest ODP Road Cable Pull & Coverage Analysis -->
                     <div
                         v-if="nearestAnalysis"
                         class="rounded-xl border p-3 space-y-1.5"
@@ -1108,18 +1250,29 @@ onBeforeUnmount(() => {
                         <div class="flex items-center justify-between gap-2">
                             <span class="inline-flex items-center gap-1 font-bold">
                                 <RadioTower class="size-3.5" />
-                                Estimasi Coverage
+                                Tarikan Kabel & Coverage
                             </span>
                             <span class="font-extrabold">{{ nearestAnalysis.badge.label }}</span>
                         </div>
-                        <div class="text-[11px] opacity-90">
+                        <div class="text-[11px] space-y-0.5 opacity-95">
                             <div>
-                                Titik terdekat: <strong>{{ nearestAnalysis.odpName ?? 'Jalur FO' }}</strong>
+                                ODP / Titik terdekat: <strong>{{ nearestAnalysis.odpName ?? 'Jalur FO' }}</strong>
                                 <span v-if="nearestAnalysis.segmentName"> ({{ nearestAnalysis.segmentName }})</span>
                             </div>
-                            <div>
-                                Estimasi jarak: <strong>±{{ formatLength(nearestAnalysis.distance) }}</strong>
+                            <div v-if="roadRouteLoading" class="font-semibold italic">
+                                Menghitung rute tarikan kabel mengikuti jalan raya...
                             </div>
+                            <template v-else>
+                                <div>
+                                    Estimasi tarikan kabel
+                                    <span class="font-semibold">({{ nearestAnalysis.method === 'road' ? 'via jalan raya' : 'garis lurus' }})</span>:
+                                    <strong class="text-xs">±{{ formatLength(nearestAnalysis.distance) }}</strong>
+                                </div>
+                                <div class="text-[10px] opacity-85">
+                                    Rekomendasi +10% slack: <strong>±{{ formatLength(nearestAnalysis.recommendedCableWithSlack) }}</strong>
+                                    <span v-if="nearestAnalysis.method === 'road'"> · Garis lurus: ±{{ formatLength(nearestAnalysis.straightDistance) }}</span>
+                                </div>
+                            </template>
                         </div>
                     </div>
 
