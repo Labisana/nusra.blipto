@@ -45,6 +45,7 @@ class HandleInertiaRequests extends Middleware
             return [
                 ...parent::share($request),
                 'name' => config('app.name'),
+                'csrf_token' => fn (): string => csrf_token(),
                 'auth' => ['user' => null],
                 'flash' => [
                     'toast' => fn (): ?array => $request->session()->get('toast'),
@@ -62,6 +63,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            'csrf_token' => fn (): string => csrf_token(),
             'auth' => [
                 'user' => $user ? [
                     'id' => $user->id,
