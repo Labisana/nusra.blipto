@@ -25,6 +25,12 @@ const tabs = computed(() => {
         icon: typeof ArrowDownToLine;
     }> = [
         {
+            key: 'stock',
+            label: 'Stock',
+            href: '/stok',
+            icon: Boxes,
+        },
+        {
             key: 'incoming',
             label: 'Barang Masuk',
             href: '/barang-masuk',
@@ -35,12 +41,6 @@ const tabs = computed(() => {
             label: 'Barang Keluar',
             href: '/barang-keluar',
             icon: ArrowUpFromLine,
-        },
-        {
-            key: 'stock',
-            label: 'Stock',
-            href: '/stok',
-            icon: Boxes,
         },
     ];
 

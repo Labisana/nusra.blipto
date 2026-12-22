@@ -55,13 +55,6 @@ const mainNavItems = computed<NavItem[]>(() => {
         },
     ];
 
-    items.push({
-        title: 'Gudang',
-        href: '/barang-masuk',
-        icon: Warehouse,
-        activeUrls: ['/barang-masuk', '/barang-keluar', '/stok', '/laporan'],
-    });
-
     if (!isTeknisi.value) {
         items.push({
             title: 'Pelanggan',
@@ -128,6 +121,13 @@ const mainNavItems = computed<NavItem[]>(() => {
         title: 'Infrastruktur FO',
         href: '/infrastruktur-fo',
         icon: Map,
+    });
+
+    items.push({
+        title: 'Gudang',
+        href: '/stok',
+        icon: Warehouse,
+        activeUrls: ['/stok', '/barang-masuk', '/barang-keluar', '/laporan'],
     });
 
     if (canManageUsers.value) {
