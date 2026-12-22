@@ -2,6 +2,7 @@
 import { Head, Link, router } from '@inertiajs/vue3';
 import { Download, Filter } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import GudangTabs from '@/components/inventory/GudangTabs.vue';
 import { useRole } from '@/composables/useRole';
 import type {
     CustomerOption,
@@ -125,6 +126,8 @@ const exportUrl = computed(() => {
                         </a>
                     </div>
                 </div>
+
+                <GudangTabs active="reports" />
 
                 <!-- Filter Card -->
                 <div

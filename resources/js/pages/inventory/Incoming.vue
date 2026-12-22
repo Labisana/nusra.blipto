@@ -17,6 +17,7 @@ import {
 } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import BarcodeScannerModal from '@/components/BarcodeScannerModal.vue';
+import GudangTabs from '@/components/inventory/GudangTabs.vue';
 import WhatsAppReportModal from '@/components/WhatsAppReportModal.vue';
 import { useRole } from '@/composables/useRole';
 import type {
@@ -686,6 +687,8 @@ function lineError(
                 </button>
             </div>
         </div>
+
+        <GudangTabs active="incoming" />
 
         <!-- History Table Card -->
         <div class="rounded-2xl border border-border/80 bg-card shadow-2xs">

@@ -1,22 +1,17 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import {
-    ArrowDownToLine,
-    ArrowUpFromLine,
     Boxes,
     CalendarCheck2,
     ClipboardList,
-    FileBarChart2,
     LayoutGrid,
     Map,
     RadioTower,
     ScrollText,
     ShieldCheck,
-    Unplug,
     UserCog,
     Users,
     Warehouse,
-    Wrench,
 } from '@lucide/vue';
 import { computed } from 'vue';
 import AppLogo from '@/components/AppLogo.vue';
@@ -60,37 +55,11 @@ const mainNavItems = computed<NavItem[]>(() => {
         },
     ];
 
-    const gudangSubItems: NavItem[] = [
-        {
-            title: 'Barang Masuk',
-            href: '/barang-masuk',
-            icon: ArrowDownToLine,
-        },
-        {
-            title: 'Barang Keluar',
-            href: '/barang-keluar',
-            icon: ArrowUpFromLine,
-        },
-        {
-            title: 'Stock',
-            href: '/stok',
-            icon: Boxes,
-        },
-    ];
-
-    if (canViewReports.value) {
-        gudangSubItems.push({
-            title: 'Laporan',
-            href: '/laporan',
-            icon: FileBarChart2,
-        });
-    }
-
     items.push({
         title: 'Gudang',
-        href: '/stok',
+        href: '/barang-masuk',
         icon: Warehouse,
-        items: gudangSubItems,
+        activeUrls: ['/barang-masuk', '/barang-keluar', '/stok', '/laporan'],
     });
 
     if (!isTeknisi.value) {

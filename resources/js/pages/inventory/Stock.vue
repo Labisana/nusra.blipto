@@ -2,6 +2,7 @@
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { Pencil, Plus, Search, Trash2, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import GudangTabs from '@/components/inventory/GudangTabs.vue';
 import { useRole } from '@/composables/useRole';
 import type { ItemOption, SelectOption, SerialRow } from '@/types/inventory';
 
@@ -164,6 +165,8 @@ function statusLabel(item: ItemOption): string {
                 </button>
             </div>
         </div>
+
+        <GudangTabs active="stock" />
 
         <!-- Quick Summary Stats -->
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">

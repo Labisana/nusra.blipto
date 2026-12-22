@@ -117,7 +117,10 @@ watch(
                 <SidebarMenuItem v-else>
                     <SidebarMenuButton
                         as-child
-                        :is-active="isCurrentUrl(item.href)"
+                        :is-active="
+                            isCurrentUrl(item.href) ||
+                            Boolean(item.activeUrls?.some((u) => isCurrentUrl(u)))
+                        "
                         :tooltip="item.title"
                     >
                         <Link
