@@ -11,6 +11,7 @@ use App\Models\BtsPreventiveSchedule;
 use App\Models\Customer;
 use App\Models\CustomerDevice;
 use App\Models\CustomerVisitSchedule;
+use App\Models\InfraPreventiveSchedule;
 use App\Models\Item;
 use App\Models\User;
 use App\Models\WorkOrder;
@@ -68,19 +69,39 @@ class DashboardController extends Controller
             ->orderByRaw('COALESCE(scheduled_date, created_at) ASC')
             ->get();
 
+        $activeInfraPreventives = InfraPreventiveSchedule::query()
+            ->whereIn('status', [
+                InfraPreventiveSchedule::STATUS_SCHEDULED,
+                InfraPreventiveSchedule::STATUS_IN_PROGRESS,
+            ])
+            ->with([
+                'segment:id,segmen_id,nama_segmen,area_kota,klasifikasi',
+                'assignedTechnician:id,name,email,role',
+                'assigner:id,name',
+            ])
+            ->orderByRaw("CASE WHEN status = 'IN_PROGRESS' THEN 0 ELSE 1 END")
+            ->orderByRaw('COALESCE(scheduled_date, created_at) ASC')
+            ->get();
+
         $preventiveScheduledCount = $activePreventives
             ->where('status', BtsPreventiveSchedule::STATUS_SCHEDULED)
             ->count()
             + $activeCustomerVisits
                 ->where('status', CustomerVisitSchedule::STATUS_SCHEDULED)
+                ->count()
+            + $activeInfraPreventives
+                ->where('status', InfraPreventiveSchedule::STATUS_SCHEDULED)
                 ->count();
         $preventiveInProgressCount = $activePreventives
             ->where('status', BtsPreventiveSchedule::STATUS_IN_PROGRESS)
             ->count()
             + $activeCustomerVisits
                 ->where('status', CustomerVisitSchedule::STATUS_IN_PROGRESS)
+                ->count()
+            + $activeInfraPreventives
+                ->where('status', InfraPreventiveSchedule::STATUS_IN_PROGRESS)
                 ->count();
-        $activeRegulerCount = $activePreventives->count() + $activeCustomerVisits->count();
+        $activeRegulerCount = $activePreventives->count() + $activeCustomerVisits->count() + $activeInfraPreventives->count();
 
         $woActiveOperations = WorkOrder::query()->whereIn('status', [
             WorkOrderStatus::Scheduled,
@@ -143,6 +164,7 @@ class DashboardController extends Controller
         $extraAssigneeIds = $scheduledWorkOrders->pluck('assigned_technician_id')
             ->merge($activePreventives->pluck('assigned_technician_id'))
             ->merge($activeCustomerVisits->pluck('assigned_technician_id'))
+            ->merge($activeInfraPreventives->pluck('assigned_technician_id'))
             ->filter()
             ->map(fn ($id) => (int) $id)
             ->unique()
@@ -157,7 +179,7 @@ class DashboardController extends Controller
             $technicians = $technicians->concat($extraUsers)->sortBy('name')->values();
         }
 
-        $isAssignedToUser = static function (WorkOrder|BtsPreventiveSchedule|CustomerVisitSchedule $item, int $userId): bool {
+        $isAssignedToUser = static function (WorkOrder|BtsPreventiveSchedule|CustomerVisitSchedule|InfraPreventiveSchedule $item, int $userId): bool {
             if ((int) $item->assigned_technician_id === $userId) {
                 return true;
             }
@@ -289,6 +311,46 @@ class DashboardController extends Controller
             ];
         };
 
+        $mapInfraPreventiveSchedule = static function (InfraPreventiveSchedule $inf): array {
+            $sortPriority = $inf->status === InfraPreventiveSchedule::STATUS_IN_PROGRESS ? 0 : 2;
+
+            return [
+                'id' => 'inf-'.$inf->id,
+                'source' => 'preventive',
+                'is_preventive' => true,
+                'wo_number' => $inf->reference_code,
+                'type' => 'PREVENTIVE_INFRA',
+                'type_label' => 'Reguler Activity · Preventive Infra ('.$inf->segment?->klasifikasi.' · #'.$inf->visit_sequence.'/'.$inf->monthly_quota.')',
+                'is_dismantle' => false,
+                'status' => $inf->status,
+                'status_label' => $inf->statusLabel(),
+                'badge_class' => $inf->badgeClass(),
+                'sort_priority' => $sortPriority,
+                'sort_timestamp' => ($inf->scheduled_date ?? $inf->created_at)?->timestamp ?? PHP_INT_MAX,
+                'scheduled_at' => $inf->scheduled_date?->format('Y-m-d'),
+                'scheduled_at_formatted' => $inf->scheduled_date
+                    ? $inf->scheduled_date->translatedFormat('d M Y')
+                    : 'Minggu '.$inf->target_week.' ('.$inf->period_month.')',
+                'continuation_scheduled_at' => null,
+                'continuation_scheduled_at_formatted' => null,
+                'continuation_reason' => null,
+                'notes' => $inf->notes,
+                'spv_name' => $inf->assigner?->name ?? 'SPV',
+                'team_technician_ids' => array_map('intval', $inf->team_technician_ids ?? []),
+                'team_technicians' => collect($inf->team_technicians ?? [])->pluck('name')->values()->all(),
+                'target_url' => '/work-orders/reguler-activity?tab=infra&month='.urlencode($inf->period_month),
+                'action_label' => 'Buka Preventive Infra',
+                'customer' => [
+                    'id' => null,
+                    'nama_pelanggan' => $inf->segment?->nama_segmen ?? 'Segmen FO',
+                    'cid' => $inf->segment?->segmen_id,
+                    'alamat' => $inf->segment?->area_kota ?? '-',
+                    'lastmile' => $inf->segment?->klasifikasi,
+                    'bts_name' => null,
+                ],
+            ];
+        };
+
         $sortSchedules = static function ($collection) {
             return $collection->sort(function (array $a, array $b): int {
                 if ($a['sort_priority'] !== $b['sort_priority']) {
@@ -303,9 +365,11 @@ class DashboardController extends Controller
             $scheduledWorkOrders,
             $activePreventives,
             $activeCustomerVisits,
+            $activeInfraPreventives,
             $mapWorkOrderSchedule,
             $mapPreventiveSchedule,
             $mapCustomerVisitSchedule,
+            $mapInfraPreventiveSchedule,
             $sortSchedules,
             $isAssignedToUser,
         ) {
@@ -321,12 +385,17 @@ class DashboardController extends Controller
                 ->where('assigned_technician_id', $tech->id)
                 ->map($mapCustomerVisitSchedule);
 
-            $combined = $sortSchedules($techWos->concat($techPreventives)->concat($techCustomerVisits));
+            $techInfra = $activeInfraPreventives
+                ->where('assigned_technician_id', $tech->id)
+                ->map($mapInfraPreventiveSchedule);
+
+            $combined = $sortSchedules($techWos->concat($techPreventives)->concat($techCustomerVisits)->concat($techInfra));
 
             // Hitung total tugas aktif termasuk jika teknisi menjadi anggota tim pada jadwal lain
             $totalInvolvedCount = $scheduledWorkOrders->filter(fn ($wo) => $isAssignedToUser($wo, $tech->id))->count()
                 + $activePreventives->filter(fn ($prv) => $isAssignedToUser($prv, $tech->id))->count()
-                + $activeCustomerVisits->filter(fn ($cv) => $isAssignedToUser($cv, $tech->id))->count();
+                + $activeCustomerVisits->filter(fn ($cv) => $isAssignedToUser($cv, $tech->id))->count()
+                + $activeInfraPreventives->filter(fn ($inf) => $isAssignedToUser($inf, $tech->id))->count();
 
             return [
                 'id' => $tech->id,
@@ -353,6 +422,11 @@ class DashboardController extends Controller
                         $activeCustomerVisits
                             ->filter(fn (CustomerVisitSchedule $cv) => $isAssignedToUser($cv, $user->id))
                             ->map($mapCustomerVisitSchedule)
+                    )
+                    ->concat(
+                        $activeInfraPreventives
+                            ->filter(fn (InfraPreventiveSchedule $inf) => $isAssignedToUser($inf, $user->id))
+                            ->map($mapInfraPreventiveSchedule)
                     )
             )->all()
             : [];

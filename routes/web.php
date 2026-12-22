@@ -16,6 +16,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Users\UserController;
 use App\Http\Controllers\WorkOrderController;
 use App\Http\Controllers\WorkOrders\CustomerVisitController;
+use App\Http\Controllers\WorkOrders\InfraPreventiveController;
 use App\Http\Controllers\WorkOrders\RegularActivityController;
 use App\Http\Controllers\WorkOrders\TechnicianActivityController;
 use Illuminate\Support\Facades\Route;
@@ -111,6 +112,9 @@ Route::middleware(['auth'])->group(function () {
     Route::post('work-orders/customer-visits/{schedule}/schedule', [CustomerVisitController::class, 'schedule'])->name('work-orders.customer-visits.schedule');
     Route::post('work-orders/customer-visits/{schedule}/start', [CustomerVisitController::class, 'start'])->name('work-orders.customer-visits.start');
     Route::post('work-orders/customer-visits/{schedule}/complete', [CustomerVisitController::class, 'complete'])->name('work-orders.customer-visits.complete');
+    Route::post('work-orders/infra-preventive/{schedule}/schedule', [InfraPreventiveController::class, 'schedule'])->name('work-orders.infra-preventive.schedule');
+    Route::post('work-orders/infra-preventive/{schedule}/start', [InfraPreventiveController::class, 'start'])->name('work-orders.infra-preventive.start');
+    Route::post('work-orders/infra-preventive/{schedule}/complete', [InfraPreventiveController::class, 'complete'])->name('work-orders.infra-preventive.complete');
     Route::post('work-orders', [WorkOrderController::class, 'store'])->name('work-orders.store');
     Route::post('work-orders/{workOrder}/schedule', [WorkOrderController::class, 'schedule'])->name('work-orders.schedule');
     Route::post('work-orders/{workOrder}/start', [WorkOrderController::class, 'start'])->name('work-orders.start');

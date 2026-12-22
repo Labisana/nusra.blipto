@@ -2,6 +2,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
     Building2,
+    Cable,
     Calendar,
     CalendarCheck2,
     CalendarPlus,
@@ -20,6 +21,7 @@ import {
 } from '@lucide/vue';
 import { ref } from 'vue';
 import CustomerVisitReportModal from '@/components/CustomerVisitReportModal.vue';
+import InfraPreventiveReportModal from '@/components/InfraPreventiveReportModal.vue';
 import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
 import { useRole } from '@/composables/useRole';
 
@@ -97,6 +99,45 @@ type CustomerVisitRow = {
     can_execute: boolean;
 };
 
+type InfraScheduleRow = {
+    id: number;
+    reference_code: string;
+    fiber_optic_segment_id: number;
+    segmen_id: string;
+    nama_segmen: string;
+    area_kota: string;
+    klasifikasi: string;
+    letak_kabel: string;
+    jumlah_core: number;
+    panjang_kabel: number;
+    target_month: string;
+    jumlah_tiang: number;
+    jumlah_slack: number;
+    odc: string | null;
+    jb: string | null;
+    odp: string | null;
+    period_month: string;
+    visit_sequence: number;
+    monthly_quota: number;
+    target_week: number;
+    is_carry_over: boolean;
+    scheduled_date: string | null;
+    assigned_technician_id: number | null;
+    assigned_technician: { id: number; name: string; email: string } | null;
+    team_technician_ids: number[];
+    team_technicians: { id: number; name: string; email: string }[];
+    status: string;
+    status_label: string;
+    badge_class: string;
+    started_at: string | null;
+    completed_at: string | null;
+    notes: string | null;
+    result_summary: string | null;
+    assigner_name: string | null;
+    completer_name: string | null;
+    can_execute: boolean;
+};
+
 type WorkingWeek = {
     week: number;
     label: string;
@@ -151,6 +192,19 @@ const props = defineProps<{
         quarterly_count: number;
     };
     customerWeeklySummary: WeeklySummaryRow[];
+    infraSchedules: InfraScheduleRow[];
+    infraSummary: {
+        month: string;
+        total_segments: number;
+        backbone_slots: number;
+        distribusi_slots: number;
+        total: number;
+        pending_schedule: number;
+        scheduled: number;
+        in_progress: number;
+        completed: number;
+    };
+    infraWeeklySummary: WeeklySummaryRow[];
     workingWeeks: WorkingWeek[];
     currentWeek: number;
     selectedWeek: number | null;
@@ -158,10 +212,11 @@ const props = defineProps<{
     technicians: { id: number; name: string }[];
     isTeknisi: boolean;
     filters: {
-        tab: 'bts' | 'customers';
+        tab: 'bts' | 'customers' | 'infra';
         month: string;
         status: string;
         visit_cycle: string;
+        klasifikasi: string;
         week: string;
         bts_bsc_id: number | null;
         technician_id: number | null;
@@ -171,14 +226,26 @@ const props = defineProps<{
 
 const { isSpv, isManager } = useRole();
 
-const activeTab = ref<'bts' | 'customers'>(props.filters.tab || 'bts');
+const activeTab = ref<'bts' | 'customers' | 'infra'>(props.filters.tab || 'bts');
 const month = ref(props.filters.month);
 const status = ref(props.filters.status || 'semua');
 const visitCycle = ref(props.filters.visit_cycle || 'semua');
+const klasifikasi = ref(props.filters.klasifikasi || 'semua');
 const targetWeek = ref(props.filters.week || String(props.currentWeek));
 const btsId = ref(props.filters.bts_bsc_id ? String(props.filters.bts_bsc_id) : '');
 const techId = ref(props.filters.technician_id ? String(props.filters.technician_id) : '');
 const search = ref(props.filters.q || '');
+
+// Infra Preventive Schedule & Report Modals
+const showInfraScheduleModal = ref(false);
+const showInfraCompleteModal = ref(false);
+const activeInfra = ref<InfraScheduleRow | null>(null);
+const scheduleInfraForm = useForm({
+    scheduled_date: '',
+    assigned_technician_id: '' as string | number,
+    team_technician_ids: [] as number[],
+    notes: '',
+});
 
 // BTS Preventive Schedule Modal (SPV / Manager)
 const showBtsScheduleModal = ref(false);
@@ -207,7 +274,7 @@ const scheduleVisitForm = useForm({
 // Customer Visit Complete Modal (6-step Berita Acara + Conota + Word)
 const showCustomerCompleteModal = ref(false);
 
-function switchTab(nextTab: 'bts' | 'customers') {
+function switchTab(nextTab: 'bts' | 'customers' | 'infra') {
     activeTab.value = nextTab;
     applyFilters();
 }
@@ -226,6 +293,7 @@ function applyFilters() {
             status: status.value,
             week: targetWeek.value || 'all',
             visit_cycle: activeTab.value === 'customers' ? visitCycle.value : undefined,
+            klasifikasi: activeTab.value === 'infra' ? klasifikasi.value : undefined,
             bts_bsc_id: activeTab.value === 'bts' && btsId.value ? btsId.value : undefined,
             technician_id: techId.value || undefined,
             q: search.value || undefined,
@@ -241,11 +309,58 @@ function applyFilters() {
 function resetFilters() {
     status.value = 'semua';
     visitCycle.value = 'semua';
+    klasifikasi.value = 'semua';
     targetWeek.value = String(props.currentWeek);
     btsId.value = '';
     techId.value = '';
     search.value = '';
     applyFilters();
+}
+
+// Infra Preventive Actions
+function openInfraScheduleModal(inf: InfraScheduleRow) {
+    activeInfra.value = inf;
+    const defaultWeekObj = props.workingWeeks.find((w) => w.week === inf.target_week);
+    scheduleInfraForm.scheduled_date = inf.scheduled_date || defaultWeekObj?.start_date || new Date().toISOString().slice(0, 10);
+    scheduleInfraForm.assigned_technician_id = inf.assigned_technician_id ? String(inf.assigned_technician_id) : '';
+    scheduleInfraForm.team_technician_ids = [...(inf.team_technician_ids || [])];
+    scheduleInfraForm.notes = inf.notes || '';
+    scheduleInfraForm.clearErrors();
+    showInfraScheduleModal.value = true;
+}
+
+function toggleInfraTeamMember(id: number) {
+    const idx = scheduleInfraForm.team_technician_ids.indexOf(id);
+    if (idx >= 0) {
+        scheduleInfraForm.team_technician_ids.splice(idx, 1);
+    } else {
+        scheduleInfraForm.team_technician_ids.push(id);
+    }
+}
+
+function submitInfraSchedule() {
+    if (!activeInfra.value) return;
+    scheduleInfraForm.post(`/work-orders/infra-preventive/${activeInfra.value.id}/schedule`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showInfraScheduleModal.value = false;
+            activeInfra.value = null;
+        },
+    });
+}
+
+function startInfraPreventive(inf: InfraScheduleRow) {
+    router.post(`/work-orders/infra-preventive/${inf.id}/start`, {}, { preserveScroll: true });
+}
+
+function openInfraCompleteModal(inf: InfraScheduleRow) {
+    activeInfra.value = inf;
+    showInfraCompleteModal.value = true;
+}
+
+function closeInfraCompleteModal() {
+    showInfraCompleteModal.value = false;
+    activeInfra.value = null;
 }
 
 function openBtsScheduleModal(s: ScheduleRow) {
@@ -429,6 +544,26 @@ function formatMonthLabel(ym: string): string {
                     {{ customerVisitSummary.total }}
                 </span>
             </button>
+
+            <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all"
+                :class="
+                    activeTab === 'infra'
+                        ? 'bg-[#fb4f00] text-white shadow-xs'
+                        : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+                "
+                @click="switchTab('infra')"
+            >
+                <Cable class="size-4" />
+                <span>Preventive Infra</span>
+                <span
+                    class="rounded-full px-2 py-0.5 text-[10px]"
+                    :class="activeTab === 'infra' ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
+                >
+                    {{ infraSummary.total }}
+                </span>
+            </button>
         </div>
 
         <!-- Rekomendasi Jadwal per Minggu (Senin - Jumat) -->
@@ -456,7 +591,7 @@ function formatMonthLabel(ym: string): string {
 
             <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 <button
-                    v-for="w in activeTab === 'bts' ? btsWeeklySummary : customerWeeklySummary"
+                    v-for="w in activeTab === 'bts' ? btsWeeklySummary : activeTab === 'customers' ? customerWeeklySummary : infraWeeklySummary"
                     :key="w.week"
                     type="button"
                     class="flex flex-col rounded-xl border p-3 text-left transition-all hover:border-[#fb4f00]/50"
@@ -765,7 +900,7 @@ function formatMonthLabel(ym: string): string {
         <!-- ================================================================ -->
         <!-- TAB 2: REGULAR VISIT PELANGGAN (/1 BULAN & /3 BULAN)             -->
         <!-- ================================================================ -->
-        <template v-else>
+        <template v-else-if="activeTab === 'customers'">
             <!-- Info Pembagian Siklus Visit Pelanggan -->
             <div class="rounded-2xl border border-sky-500/30 bg-sky-500/[0.06] p-4 text-xs">
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1056,6 +1191,266 @@ function formatMonthLabel(ym: string): string {
                 </div>
             </div>
         </template>
+
+        <!-- ================================================================ -->
+        <!-- TAB 3: PREVENTIVE INFRA (INFRASTRUKTUR FIBER OPTIK)              -->
+        <!-- ================================================================ -->
+        <template v-else>
+            <!-- Info Target Visit Bulanan Infra FO -->
+            <div class="rounded-2xl border border-indigo-500/30 bg-indigo-500/[0.06] p-4 text-xs">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="space-y-1">
+                        <div class="font-bold text-foreground">
+                            Target Preventive Infrastruktur FO — {{ formatMonthLabel(infraSummary.month) }}
+                        </div>
+                        <p class="text-muted-foreground">
+                            Diambil otomatis dari <strong>Target Month (Visit)</strong> pada <strong>{{ infraSummary.total_segments }} segmen FO</strong>:
+                            <strong class="text-[#fb4f00]">Backbone: {{ infraSummary.backbone_slots }} visit</strong>
+                            &nbsp;·&nbsp;
+                            <strong class="text-sky-600 dark:text-sky-400">Distribusi: {{ infraSummary.distribusi_slots }} visit</strong>
+                            (total <strong>{{ infraSummary.total }}</strong> jadwal dibagi merata Minggu 1–4).
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- KPI Cards Preventive Infra -->
+            <div class="grid grid-cols-2 gap-3" :class="isTeknisi ? 'sm:grid-cols-4' : 'sm:grid-cols-5'">
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-muted-foreground">Total Visit Bulan Ini</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ infraSummary.total }}</p>
+                </div>
+                <div v-if="!isTeknisi" class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-slate-600 dark:text-slate-300">Menunggu Jadwal SPV</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ infraSummary.pending_schedule }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-sky-600 dark:text-sky-400">Terjadwal</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ infraSummary.scheduled }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-amber-600 dark:text-amber-400">Sedang Dikerjakan</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ infraSummary.in_progress }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-emerald-600 dark:text-emerald-400">Selesai</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ infraSummary.completed }}</p>
+                </div>
+            </div>
+
+            <!-- Filter Bar Preventive Infra -->
+            <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                <form class="flex flex-wrap items-center gap-2.5" @submit.prevent="applyFilters">
+                    <div class="relative min-w-[200px] flex-1">
+                        <Search class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground" />
+                        <input
+                            v-model="search"
+                            type="text"
+                            placeholder="Cari segmen FO, area/kota, teknisi..."
+                            class="w-full rounded-xl border border-border bg-background py-1.5 pr-3 pl-8.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        />
+                    </div>
+
+                    <input
+                        v-model="month"
+                        type="month"
+                        class="rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    />
+
+                    <select
+                        v-model="klasifikasi"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="semua">Semua Klasifikasi</option>
+                        <option value="Backbone">Backbone</option>
+                        <option value="Distribusi">Distribusi</option>
+                    </select>
+
+                    <select
+                        v-if="!isTeknisi && technicians.length > 0"
+                        v-model="techId"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="">Semua Teknisi</option>
+                        <option v-for="t in technicians" :key="t.id" :value="String(t.id)">
+                            {{ t.name }}
+                        </option>
+                    </select>
+
+                    <select
+                        v-model="status"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="semua">Semua Status</option>
+                        <option v-if="!isTeknisi" value="PENDING_SCHEDULE">Menunggu Jadwal SPV</option>
+                        <option value="SCHEDULED">Terjadwal</option>
+                        <option value="IN_PROGRESS">Sedang Dikerjakan</option>
+                        <option value="COMPLETED">Selesai</option>
+                    </select>
+
+                    <button
+                        type="submit"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#e04600]"
+                    >
+                        <Filter class="size-3.5" />
+                        Terapkan
+                    </button>
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                        @click="resetFilters"
+                    >
+                        <RotateCcw class="size-3.5" />
+                        Reset
+                    </button>
+                </form>
+            </div>
+
+            <!-- Daftar Jadwal Preventive Infra -->
+            <div class="grid gap-3">
+                <div
+                    v-for="inf in infraSchedules"
+                    :key="inf.id"
+                    class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all hover:border-[#fb4f00]/30"
+                    :class="inf.is_carry_over ? 'border-amber-500/40 bg-amber-500/[0.02]' : ''"
+                >
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div class="min-w-0 flex-1 space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono text-xs font-bold text-[#fb4f00]">
+                                    {{ inf.reference_code }}
+                                </span>
+                                <span
+                                    class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    :class="inf.badge_class"
+                                >
+                                    {{ inf.status_label }}
+                                </span>
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    :class="inf.klasifikasi === 'Backbone' ? 'bg-[#fb4f00]/15 text-[#fb4f00]' : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'"
+                                >
+                                    {{ inf.klasifikasi }} · {{ inf.letak_kabel }}
+                                </span>
+                                <span class="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                    Visit #{{ inf.visit_sequence }}/{{ inf.monthly_quota }} ({{ inf.target_month }}) · Minggu {{ inf.target_week }}
+                                </span>
+                                <span
+                                    v-if="inf.is_carry_over"
+                                    class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+                                >
+                                    Lanjutan Minggu {{ inf.target_week }}
+                                </span>
+                            </div>
+
+                            <div class="flex flex-wrap items-baseline gap-2">
+                                <h2 class="text-sm font-bold text-foreground">
+                                    {{ inf.segmen_id }} — {{ inf.nama_segmen }}
+                                </h2>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                                <span class="inline-flex items-center gap-1">
+                                    <MapPin class="size-3.5 shrink-0" />
+                                    {{ inf.area_kota || '-' }}
+                                </span>
+                                <span>{{ inf.jumlah_core }} Core · {{ Math.round(inf.panjang_kabel).toLocaleString('id-ID') }} m</span>
+                                <span v-if="inf.scheduled_date" class="inline-flex items-center gap-1 font-semibold text-foreground">
+                                    <Calendar class="size-3.5 text-[#fb4f00]" />
+                                    Jadwal: {{ inf.scheduled_date }}
+                                </span>
+                                <span v-if="inf.assigned_technician" class="inline-flex items-center gap-1">
+                                    <User class="size-3.5 text-[#fb4f00]" />
+                                    Lead: <strong class="text-foreground">{{ inf.assigned_technician.name }}</strong>
+                                </span>
+                                <span v-if="inf.team_technicians.length > 0" class="inline-flex items-center gap-1">
+                                    <Users class="size-3.5 text-sky-500" />
+                                    Tim: {{ inf.team_technicians.map((m) => m.name).join(', ') }}
+                                </span>
+                            </div>
+
+                            <div
+                                v-if="inf.notes"
+                                class="mt-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-xs text-foreground"
+                            >
+                                <span class="font-semibold text-muted-foreground">Instruksi SPV:</span>
+                                {{ inf.notes }}
+                            </div>
+
+                            <div
+                                v-if="inf.result_summary"
+                                class="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200"
+                            >
+                                <span class="font-bold">Hasil Preventive Infra ({{ inf.completed_at }}):</span>
+                                {{ inf.result_summary }}
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                            <button
+                                v-if="(isSpv || isManager) && (inf.status === 'PENDING_SCHEDULE' || inf.status === 'SCHEDULED')"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-3.5 py-2 text-xs font-semibold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
+                                @click="openInfraScheduleModal(inf)"
+                            >
+                                <CalendarPlus class="size-3.5" />
+                                {{ inf.status === 'PENDING_SCHEDULE' ? 'Jadwalkan SPV' : 'Ubah Jadwal' }}
+                            </button>
+
+                            <button
+                                v-if="inf.status === 'SCHEDULED' && inf.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500 hover:text-white dark:text-amber-300"
+                                @click="startInfraPreventive(inf)"
+                            >
+                                <Play class="size-3.5" />
+                                Mulai Preventive
+                            </button>
+
+                            <button
+                                v-if="inf.status === 'IN_PROGRESS' && inf.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-700"
+                                @click="openInfraCompleteModal(inf)"
+                            >
+                                <CheckCircle2 class="size-3.5" />
+                                Selesai &amp; Isi Hasil
+                            </button>
+
+                            <span
+                                v-if="inf.status === 'COMPLETED'"
+                                class="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400"
+                            >
+                                <CheckCircle2 class="size-4" />
+                                Preventive Selesai
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    v-if="infraSchedules.length === 0"
+                    class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
+                >
+                    <Cable class="mx-auto mb-2 size-8 text-muted-foreground/40" />
+                    <p class="font-semibold text-foreground">
+                        Tidak ada jadwal Preventive Infra untuk filter saat ini.
+                    </p>
+                    <p class="mt-1">
+                        {{
+                            isTeknisi
+                                ? 'Jadwal Preventive Infra akan muncul setelah SPV / Manager menugaskan Anda.'
+                                : 'Coba ubah filter minggu, klasifikasi, status, atau bulan.'
+                        }}
+                    </p>
+                </div>
+            </div>
+        </template>
     </div>
 
     <!-- Modal Checklist & Photo Dokumentasi Preventive BTS/BSC -->
@@ -1284,5 +1679,119 @@ function formatMonthLabel(ym: string): string {
         :open="showCustomerCompleteModal"
         :schedule="activeCustomerVisit"
         @close="closeCustomerCompleteModal"
+    />
+
+    <!-- Modal Penjadwalan Preventive Infra (SPV / Manager) -->
+    <div
+        v-if="showInfraScheduleModal && activeInfra"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+    >
+        <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-xl">
+            <div class="flex items-center justify-between border-b border-border px-5 py-4">
+                <div>
+                    <h3 class="text-sm font-bold text-foreground">
+                        Atur Jadwal Preventive Infra — {{ activeInfra.segmen_id }}
+                    </h3>
+                    <p class="text-[11px] text-muted-foreground">
+                        {{ activeInfra.nama_segmen }} · Visit #{{ activeInfra.visit_sequence }}/{{ activeInfra.monthly_quota }} · Minggu {{ activeInfra.target_week }} (Senin–Jumat)
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+                    @click="showInfraScheduleModal = false"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+
+            <form class="space-y-4 p-5 text-xs" @submit.prevent="submitInfraSchedule">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="font-semibold text-foreground">Tanggal Preventive (Senin–Jumat) *</label>
+                        <input
+                            v-model="scheduleInfraForm.scheduled_date"
+                            type="date"
+                            required
+                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        />
+                        <p v-if="scheduleInfraForm.errors.scheduled_date" class="mt-1 text-[11px] text-rose-600">
+                            {{ scheduleInfraForm.errors.scheduled_date }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <label class="font-semibold text-foreground">Teknisi Utama (Lead) *</label>
+                        <select
+                            v-model="scheduleInfraForm.assigned_technician_id"
+                            required
+                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        >
+                            <option value="">-- Pilih Teknisi --</option>
+                            <option v-for="t in technicians" :key="t.id" :value="String(t.id)">
+                                {{ t.name }}
+                            </option>
+                        </select>
+                        <p v-if="scheduleInfraForm.errors.assigned_technician_id" class="mt-1 text-[11px] text-rose-600">
+                            {{ scheduleInfraForm.errors.assigned_technician_id }}
+                        </p>
+                    </div>
+                </div>
+
+                <div v-if="technicians.length > 1">
+                    <label class="font-semibold text-foreground">Anggota Tim Pendamping (Opsional)</label>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                        <button
+                            v-for="t in technicians.filter((u) => String(u.id) !== String(scheduleInfraForm.assigned_technician_id))"
+                            :key="t.id"
+                            type="button"
+                            class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                            :class="
+                                scheduleInfraForm.team_technician_ids.includes(t.id)
+                                    ? 'border-[#fb4f00] bg-[#fb4f00]/15 text-[#fb4f00]'
+                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                            "
+                            @click="toggleInfraTeamMember(t.id)"
+                        >
+                            {{ t.name }}
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="font-semibold text-foreground">Instruksi / Catatan SPV</label>
+                    <textarea
+                        v-model="scheduleInfraForm.notes"
+                        rows="2"
+                        placeholder="Mis: Cek kelayakan kabel, tiang, slack, ODC/JB/ODP, dan ukur redaman..."
+                        class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                    ></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2 border-t border-border pt-3">
+                    <button
+                        type="button"
+                        class="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"
+                        @click="showInfraScheduleModal = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#e54800] disabled:opacity-50"
+                        :disabled="scheduleInfraForm.processing"
+                    >
+                        {{ scheduleInfraForm.processing ? 'Menyimpan...' : 'Simpan Jadwal' }}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Laporan Preventive Infra (Checklist + Conota + TTD + Word .docx) -->
+    <InfraPreventiveReportModal
+        :open="showInfraCompleteModal"
+        :schedule="activeInfra"
+        @close="closeInfraCompleteModal"
     />
 </template>

@@ -1,0 +1,587 @@
+<script setup lang="ts">
+import { router } from '@inertiajs/vue3';
+import {
+    Cable,
+    Camera,
+    CheckCircle2,
+    Download,
+    FileText,
+    Network,
+    PenTool,
+    Trash2,
+    Upload,
+    X,
+} from '@lucide/vue';
+import { computed, reactive, ref, watch } from 'vue';
+import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
+import SignaturePad from '@/components/SignaturePad.vue';
+import {
+    type DocPhotoEntry,
+    type DocSectionInput,
+    generatePreventiveWordBlob,
+    triggerDownloadBlob,
+} from '@/lib/preventiveWordDoc';
+
+export type InfraScheduleProp = {
+    id: number;
+    reference_code: string;
+    segmen_id: string;
+    nama_segmen: string;
+    area_kota: string;
+    klasifikasi: string;
+    letak_kabel: string;
+    jumlah_core: number;
+    panjang_kabel: number;
+    target_month: string;
+    visit_sequence: number;
+    monthly_quota: number;
+    started_at: string | null;
+    assigned_technician: { id: number; name: string; email: string } | null;
+    team_technicians: { id: number; name: string; email: string }[];
+    result_summary: string | null;
+};
+
+type CheckRow = {
+    code: string;
+    label: string;
+    status: 'OK' | 'NOK' | 'NA';
+    keterangan: string;
+    file: File | null;
+    preview: string | null;
+};
+
+const props = defineProps<{
+    open: boolean;
+    schedule: InfraScheduleProp | null;
+}>();
+
+const emit = defineEmits<{
+    (e: 'close'): void;
+}>();
+
+const activeTab = ref<'cable' | 'nodes' | 'summary' | 'word'>('cable');
+const submitting = ref(false);
+const generatingWord = ref(false);
+const errorMessage = ref('');
+
+const cableChecks = ref<CheckRow[]>([]);
+const nodeChecks = ref<CheckRow[]>([]);
+
+const notesForm = reactive({
+    cableNote: '',
+    nodeNote: '',
+    resultSummary: '',
+});
+
+const technicianSignature = ref<string | null>(null);
+const technicianSignerName = ref('');
+const supervisorSignature = ref<string | null>(null);
+const supervisorSignerName = ref('');
+
+function revokeChecks(list: CheckRow[]) {
+    for (const item of list) {
+        if (item.preview) URL.revokeObjectURL(item.preview);
+    }
+}
+
+function resetState() {
+    revokeChecks(cableChecks.value);
+    revokeChecks(nodeChecks.value);
+
+    cableChecks.value = [
+        { code: '1.1', label: 'Kondisi Jalur Kabel FO (Udara / Darat)', status: 'OK', keterangan: '', file: null, preview: null },
+        { code: '1.2', label: 'Kondisi Tiang, Clamp & Aksesoris', status: 'OK', keterangan: '', file: null, preview: null },
+        { code: '1.3', label: 'Kondisi Slack / Coil Kabel FO', status: 'OK', keterangan: '', file: null, preview: null },
+        { code: '1.4', label: 'Kondisi Penyeberangan / Area Rawan', status: 'OK', keterangan: '', file: null, preview: null },
+    ];
+
+    nodeChecks.value = [
+        { code: '2.1', label: 'Kondisi Box ODC & Pelabelan', status: 'OK', keterangan: '', file: null, preview: null },
+        { code: '2.2', label: 'Kondisi Joint Box (JB) / Closure', status: 'OK', keterangan: '', file: null, preview: null },
+        { code: '2.3', label: 'Kondisi Box ODP & Splitter', status: 'OK', keterangan: '', file: null, preview: null },
+        { code: '2.4', label: 'Pengukuran Redaman / Core (dBm)', status: 'OK', keterangan: '', file: null, preview: null },
+    ];
+
+    notesForm.cableNote = '';
+    notesForm.nodeNote = '';
+    notesForm.resultSummary = props.schedule?.result_summary || '';
+    technicianSignature.value = null;
+    technicianSignerName.value = officersText.value !== '-' ? officersText.value : '';
+    supervisorSignature.value = null;
+    supervisorSignerName.value = '';
+    activeTab.value = 'cable';
+    errorMessage.value = '';
+}
+
+const officersText = computed(() => {
+    const names: string[] = [];
+    if (props.schedule?.assigned_technician?.name) {
+        names.push(props.schedule.assigned_technician.name);
+    }
+    for (const m of props.schedule?.team_technicians ?? []) {
+        if (m.name && !names.includes(m.name)) {
+            names.push(m.name);
+        }
+    }
+    return names.join(', ') || '-';
+});
+
+const todayFormatted = computed(() =>
+    new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }).format(new Date()),
+);
+
+watch(
+    () => [props.open, props.schedule?.id],
+    ([isOpen]) => {
+        if (isOpen) resetState();
+    },
+    { immediate: true },
+);
+
+// Conota Camera Integration
+const showCamera = ref(false);
+const cameraTarget = ref<CheckRow | null>(null);
+
+function openCamera(row: CheckRow) {
+    cameraTarget.value = row;
+    showCamera.value = true;
+}
+
+function onCameraCaptured(file: File) {
+    if (cameraTarget.value) {
+        if (cameraTarget.value.preview) URL.revokeObjectURL(cameraTarget.value.preview);
+        cameraTarget.value.file = file;
+        cameraTarget.value.preview = URL.createObjectURL(file);
+    }
+    showCamera.value = false;
+    cameraTarget.value = null;
+}
+
+function onFilePicked(row: CheckRow, event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (row.preview) URL.revokeObjectURL(row.preview);
+    row.file = file;
+    row.preview = URL.createObjectURL(file);
+    input.value = '';
+}
+
+function removePhoto(row: CheckRow) {
+    if (row.preview) URL.revokeObjectURL(row.preview);
+    row.file = null;
+    row.preview = null;
+}
+
+const totalPhotos = computed(() =>
+    [...cableChecks.value, ...nodeChecks.value].filter((r) => r.file !== null).length,
+);
+
+const wordSections = computed<DocSectionInput[]>(() => [
+    {
+        title: '1. PENGECEKAN JALUR & KABEL FIBER OPTIK',
+        description: '*Pengecekan kondisi fisik kabel FO, tiang, clamp, slack, dan area rawan pada segmen infrastruktur.',
+        items: cableChecks.value.map(
+            (r): DocPhotoEntry => ({
+                caption: `${r.code} ${r.label}`,
+                detail: `Status: ${r.status}${r.keterangan ? ` · ${r.keterangan}` : ''}`,
+                file: r.file,
+                previewUrl: r.preview,
+            }),
+        ),
+        note: notesForm.cableNote,
+    },
+    {
+        title: '2. PENGECEKAN ODC, JOINT BOX (JB), ODP & REDAMAN',
+        description: '*Pengecekan kebersihan & keamanan box ODC, JB/Closure, ODP, serta pengukuran redaman core.',
+        items: nodeChecks.value.map(
+            (r): DocPhotoEntry => ({
+                caption: `${r.code} ${r.label}`,
+                detail: `Status: ${r.status}${r.keterangan ? ` · ${r.keterangan}` : ''}`,
+                file: r.file,
+                previewUrl: r.preview,
+            }),
+        ),
+        note: notesForm.nodeNote,
+    },
+]);
+
+async function downloadWord() {
+    if (!props.schedule || generatingWord.value) return;
+    generatingWord.value = true;
+    errorMessage.value = '';
+    try {
+        const blob = await generatePreventiveWordBlob(
+            {
+                referenceCode: props.schedule.reference_code,
+                siteName: `${props.schedule.segmen_id} — ${props.schedule.nama_segmen}`,
+                siteAddress: `${props.schedule.area_kota || '-'} (${props.schedule.klasifikasi} · ${props.schedule.letak_kabel} · ${props.schedule.jumlah_core} Core)`,
+                startedAt: props.schedule.started_at || todayFormatted.value,
+                finishedAt: todayFormatted.value,
+                officers: officersText.value,
+                summary: notesForm.resultSummary,
+                technicianSignatureDataUrl: technicianSignature.value,
+                technicianSignerName: technicianSignerName.value || officersText.value,
+                customerSignatureDataUrl: supervisorSignature.value,
+                customerSignerName: supervisorSignerName.value,
+            },
+            wordSections.value,
+        );
+        const safeSeg = props.schedule.segmen_id.replace(/[^a-zA-Z0-9_-]+/g, '_');
+        triggerDownloadBlob(blob, `Berita_Acara_Preventive_Infra_${safeSeg}_${props.schedule.reference_code}.docx`);
+    } catch {
+        errorMessage.value = 'Gagal membuat dokumen Word (.docx). Silakan coba lagi.';
+    } finally {
+        generatingWord.value = false;
+    }
+}
+
+function submitReport() {
+    if (!props.schedule) return;
+    errorMessage.value = '';
+
+    if (!notesForm.resultSummary.trim()) {
+        errorMessage.value = 'Ringkasan hasil Preventive Infra wajib diisi (Tab 3).';
+        activeTab.value = 'summary';
+        return;
+    }
+
+    const payload = {
+        cable_checks: cableChecks.value.map((r) => ({ code: r.code, label: r.label, status: r.status, keterangan: r.keterangan })),
+        node_checks: nodeChecks.value.map((r) => ({ code: r.code, label: r.label, status: r.status, keterangan: r.keterangan })),
+        cable_note: notesForm.cableNote,
+        node_note: notesForm.nodeNote,
+        photo_count_in_word: totalPhotos.value,
+        signatures: {
+            technician_name: technicianSignerName.value || officersText.value,
+            technician_signed: Boolean(technicianSignature.value),
+            customer_name: supervisorSignerName.value,
+            customer_signed: Boolean(supervisorSignature.value),
+        },
+    };
+
+    submitting.value = true;
+    router.post(
+        `/work-orders/infra-preventive/${props.schedule.id}/complete`,
+        {
+            result_summary: notesForm.resultSummary.trim(),
+            checklist_data: JSON.stringify(payload),
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                submitting.value = false;
+                emit('close');
+            },
+            onError: (errors) => {
+                submitting.value = false;
+                errorMessage.value = Object.values(errors)[0] || 'Gagal menyimpan laporan Preventive Infra.';
+            },
+        },
+    );
+}
+</script>
+
+<template>
+    <div
+        v-if="open && schedule"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-xs"
+    >
+        <div class="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+            <!-- Header -->
+            <div class="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5">
+                <div class="min-w-0">
+                    <h2 class="truncate text-sm font-bold text-foreground sm:text-base">
+                        Laporan Preventive Infra — {{ schedule.segmen_id }} ({{ schedule.nama_segmen }})
+                    </h2>
+                    <p class="truncate text-[11px] text-muted-foreground">
+                        {{ schedule.reference_code }} · {{ schedule.klasifikasi }} · {{ schedule.letak_kabel }} · Visit #{{ schedule.visit_sequence }}/{{ schedule.monthly_quota }} ({{ schedule.target_month }})
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+                    @click="emit('close')"
+                >
+                    <X class="size-5" />
+                </button>
+            </div>
+
+            <!-- Tabs -->
+            <div class="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/25 px-4 py-2.5 text-xs">
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'cable' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
+                    @click="activeTab = 'cable'"
+                >
+                    <Cable class="size-3.5" />
+                    <span>1. Jalur &amp; Kabel FO</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'nodes' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
+                    @click="activeTab = 'nodes'"
+                >
+                    <Network class="size-3.5" />
+                    <span>2. ODC, JB &amp; ODP</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'summary' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
+                    @click="activeTab = 'summary'"
+                >
+                    <PenTool class="size-3.5" />
+                    <span>3. Hasil &amp; TTD</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'word' ? 'bg-sky-600 text-white' : 'border border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'"
+                    @click="activeTab = 'word'"
+                >
+                    <FileText class="size-3.5" />
+                    <span>4. Dokumen Word ({{ totalPhotos }} Foto)</span>
+                </button>
+            </div>
+
+            <div
+                v-if="errorMessage"
+                class="border-b border-rose-500/30 bg-rose-500/10 px-5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+            >
+                {{ errorMessage }}
+            </div>
+
+            <!-- Content -->
+            <div class="flex-1 overflow-y-auto p-4 sm:p-5 text-xs space-y-4">
+                <template v-if="activeTab === 'cable' || activeTab === 'nodes'">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div
+                            v-for="row in activeTab === 'cable' ? cableChecks : nodeChecks"
+                            :key="row.code"
+                            class="rounded-xl border border-border bg-background p-3 space-y-2"
+                        >
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="font-bold text-foreground">{{ row.code }} {{ row.label }}</span>
+                                <div class="flex gap-1">
+                                    <button
+                                        v-for="st in (['OK', 'NOK', 'NA'] as const)"
+                                        :key="st"
+                                        type="button"
+                                        class="rounded px-2 py-0.5 text-[10px] font-bold"
+                                        :class="
+                                            row.status === st
+                                                ? st === 'OK'
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : st === 'NOK'
+                                                      ? 'bg-rose-600 text-white'
+                                                      : 'bg-slate-600 text-white'
+                                                : 'border border-border bg-muted/40 text-muted-foreground'
+                                        "
+                                        @click="row.status = st"
+                                    >
+                                        {{ st }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <input
+                                v-model="row.keterangan"
+                                type="text"
+                                placeholder="Keterangan / temuan / nilai redaman..."
+                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            />
+
+                            <div v-if="row.preview" class="relative overflow-hidden rounded-lg border border-border bg-muted/30">
+                                <img :src="row.preview" :alt="row.label" class="h-36 w-full object-contain bg-black/5" />
+                                <button
+                                    type="button"
+                                    class="absolute top-2 right-2 rounded-lg bg-rose-600 p-1.5 text-white shadow hover:bg-rose-700"
+                                    @click="removePhoto(row)"
+                                >
+                                    <Trash2 class="size-3.5" />
+                                </button>
+                            </div>
+
+                            <div class="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#e04600]"
+                                    @click="openCamera(row)"
+                                >
+                                    <Camera class="size-3.5" />
+                                    Kamera Conota
+                                </button>
+                                <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-muted">
+                                    <Upload class="size-3.5" />
+                                    Galeri / File
+                                    <input type="file" accept="image/*" class="hidden" @change="onFilePicked(row, $event)" />
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="font-semibold text-foreground">
+                            {{ activeTab === 'cable' ? '*Catatan Jalur & Kabel FO:' : '*Catatan ODC, JB & ODP:' }}
+                        </label>
+                        <textarea
+                            v-if="activeTab === 'cable'"
+                            v-model="notesForm.cableNote"
+                            rows="2"
+                            placeholder="Catatan kondisi jalur kabel, tiang, slack..."
+                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        ></textarea>
+                        <textarea
+                            v-else
+                            v-model="notesForm.nodeNote"
+                            rows="2"
+                            placeholder="Catatan kondisi ODC, JB, ODP, redaman..."
+                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        ></textarea>
+                    </div>
+                </template>
+
+                <template v-else-if="activeTab === 'summary'">
+                    <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-4 space-y-2">
+                        <label class="font-bold text-foreground">Ringkasan Hasil Preventive Infra *</label>
+                        <textarea
+                            v-model="notesForm.resultSummary"
+                            rows="3"
+                            required
+                            placeholder="Tuliskan ringkasan kondisi segmen FO, temuan lapangan, dan perbaikan yang dilakukan..."
+                            class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        ></textarea>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <SignaturePad
+                            v-model="technicianSignature"
+                            v-model:signer-name="technicianSignerName"
+                            title="Tim Teknis BLiP"
+                            subtitle="Petugas yang memproses Preventive Infra"
+                            :signer-placeholder="officersText || 'Nama Tim Teknis'"
+                        />
+                        <SignaturePad
+                            v-model="supervisorSignature"
+                            v-model:signer-name="supervisorSignerName"
+                            title="Pelanggan / PIC / Pengawas"
+                            subtitle="Perwakilan lokasi / SPV pengawas"
+                            signer-placeholder="Nama PIC / Pengawas"
+                        />
+                    </div>
+                </template>
+
+                <template v-else-if="activeTab === 'word'">
+                    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+                        <div>
+                            <div class="font-bold text-foreground">
+                                Preview Berita Acara Preventive Infra (.docx)
+                            </div>
+                            <p class="text-[11px] text-muted-foreground">
+                                Total <strong>{{ totalPhotos }} foto</strong> &amp; tanda tangan siap diunduh ke Word (.docx) tanpa disimpan ke database.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50"
+                            :disabled="generatingWord"
+                            @click="downloadWord"
+                        >
+                            <Download class="size-4" />
+                            <span>{{ generatingWord ? 'Membuat Word...' : 'Download Word (.docx)' }}</span>
+                        </button>
+                    </div>
+
+                    <div class="rounded-xl border border-border bg-white p-5 text-slate-900 space-y-4">
+                        <div class="text-center border-b pb-3">
+                            <div class="text-sm font-black">BERITA ACARA PREVENTIVE INFRASTRUKTUR FO</div>
+                            <div class="text-xs font-semibold text-slate-600">{{ schedule.segmen_id }} — {{ schedule.nama_segmen }}</div>
+                        </div>
+
+                        <div v-for="sec in wordSections" :key="sec.title" class="space-y-2">
+                            <div class="font-bold text-xs">{{ sec.title }}</div>
+                            <div class="grid grid-cols-2 gap-2">
+                                <div v-for="item in sec.items" :key="item.caption" class="rounded border border-slate-300 overflow-hidden">
+                                    <div class="flex h-28 items-center justify-center bg-slate-50 p-1">
+                                        <img v-if="item.previewUrl" :src="item.previewUrl" :alt="item.caption" class="max-h-full max-w-full object-contain" />
+                                        <span v-else class="text-[10px] italic text-slate-400">(Belum ada foto)</span>
+                                    </div>
+                                    <div class="border-t bg-slate-100 px-2 py-1 text-center text-[10px]">
+                                        <div class="font-bold">{{ item.caption }}</div>
+                                        <div class="text-slate-600">{{ item.detail }}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="border-t pt-3">
+                            <div class="font-bold text-xs mb-2">PENGESAHAN / TANDA TANGAN</div>
+                            <div class="grid grid-cols-2 gap-3 text-center">
+                                <div class="rounded border border-slate-300 p-2">
+                                    <div class="font-bold">Tim Teknis BLiP</div>
+                                    <div class="my-2 flex h-16 items-center justify-center">
+                                        <img v-if="technicianSignature" :src="technicianSignature" alt="TTD Tim Teknis" class="max-h-full object-contain" />
+                                        <span v-else class="text-[10px] italic text-slate-400">(Belum TTD)</span>
+                                    </div>
+                                    <div class="font-bold">( {{ technicianSignerName || officersText || '..............' }} )</div>
+                                </div>
+                                <div class="rounded border border-slate-300 p-2">
+                                    <div class="font-bold">Pelanggan / PIC / Pengawas</div>
+                                    <div class="my-2 flex h-16 items-center justify-center">
+                                        <img v-if="supervisorSignature" :src="supervisorSignature" alt="TTD PIC" class="max-h-full object-contain" />
+                                        <span v-else class="text-[10px] italic text-slate-400">(Belum TTD)</span>
+                                    </div>
+                                    <div class="font-bold">( {{ supervisorSignerName || '..............' }} )</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+
+            <!-- Footer -->
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3 text-xs">
+                <span class="text-[11px] text-muted-foreground">
+                    Total Foto: <strong class="text-foreground">{{ totalPhotos }}</strong> · Segmen: <strong class="text-foreground">{{ schedule.segmen_id }}</strong>
+                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" class="rounded-xl border border-border bg-background px-3.5 py-2 font-semibold text-muted-foreground hover:bg-muted" @click="emit('close')">
+                        Batal
+                    </button>
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-sky-600 bg-sky-600/10 px-3.5 py-2 font-bold text-sky-700 hover:bg-sky-600 hover:text-white dark:text-sky-300"
+                        :disabled="generatingWord"
+                        @click="downloadWord"
+                    >
+                        <Download class="size-3.5" />
+                        Download Word
+                    </button>
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                        :disabled="submitting"
+                        @click="submitReport"
+                    >
+                        <CheckCircle2 class="size-3.5" />
+                        {{ submitting ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <ConotaCameraModal
+        :open="showCamera"
+        :site-name="schedule ? `${schedule.segmen_id} - ${schedule.nama_segmen}` : ''"
+        :site-address="schedule?.area_kota || ''"
+        :item-label="cameraTarget?.label || 'Preventive Infra'"
+        :officers="officersText"
+        :reference-code="schedule?.reference_code || ''"
+        @close="showCamera = false"
+        @captured="onCameraCaptured"
+    />
+</template>
