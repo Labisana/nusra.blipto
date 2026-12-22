@@ -119,24 +119,10 @@ const mainNavItems = computed<NavItem[]>(() => {
         });
     }
 
-    const workOrderSubItems: NavItem[] = [
-        {
-            title: 'Instalasi Baru',
-            href: '/work-orders?type=instalasi',
-            icon: Wrench,
-        },
-        {
-            title: 'Dismantle',
-            href: '/work-orders?type=dismantle',
-            icon: Unplug,
-        },
-    ];
-
     items.push({
         title: 'Work Order',
         href: '/work-orders',
         icon: ClipboardList,
-        items: workOrderSubItems,
     });
 
     items.push({
