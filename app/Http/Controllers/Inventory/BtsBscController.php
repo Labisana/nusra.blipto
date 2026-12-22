@@ -44,7 +44,7 @@ class BtsBscController extends Controller
 
         $btsModels = BtsBsc::query()
             ->search($search)
-            ->orderBy('nama')
+            ->orderBy('id')
             ->get();
 
         $allMonthSchedules = $canViewPreventive
