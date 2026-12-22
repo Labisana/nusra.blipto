@@ -157,15 +157,22 @@ const scheduleForm = useForm({
 const showCompleteModal = ref(false);
 const activeCompleteSchedule = ref<PreventiveScheduleRow | null>(null);
 
+const numberedBtsList = computed(() =>
+    props.btsList.map((row, idx) => ({
+        ...row,
+        display_id: idx + 1,
+    })),
+);
+
 const filtered = computed(() => {
     const term = search.value.trim().toLowerCase();
 
     if (!term) {
-        return props.btsList;
+        return numberedBtsList.value;
     }
 
-    return props.btsList.filter((row) =>
-        [row.nama, row.alamat, row.status, String(row.id)].some((value) =>
+    return numberedBtsList.value.filter((row) =>
+        [row.nama, row.alamat, row.status, String(row.display_id), String(row.id)].some((value) =>
             value.toLowerCase().includes(term),
         ),
     );
@@ -483,7 +490,7 @@ function formatMonthLabel(ym: string): string {
                             <td
                                 class="px-4 py-3 font-mono font-medium whitespace-nowrap text-muted-foreground"
                             >
-                                {{ r.id }}
+                                {{ r.display_id }}
                             </td>
                             <td
                                 class="min-w-[170px] px-4 py-3 font-bold text-foreground"
