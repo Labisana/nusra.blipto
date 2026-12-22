@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
+    Building2,
     Calendar,
     CalendarCheck2,
+    CalendarPlus,
     CheckCircle2,
     Clock,
     Filter,
     MapPin,
+    Phone,
     Play,
     RadioTower,
     RotateCcw,
     Search,
     User,
     Users,
+    X,
 } from '@lucide/vue';
 import { ref } from 'vue';
 import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
@@ -56,6 +60,48 @@ type ScheduleRow = {
     can_execute: boolean;
 };
 
+type CustomerVisitRow = {
+    id: number;
+    reference_code: string;
+    customer_id: number;
+    customer_name: string;
+    customer_cid: string | null;
+    customer_type: string;
+    customer_alamat: string;
+    customer_kontak: string | null;
+    customer_lastmile: string | null;
+    customer_bts: string | null;
+    visit_cycle: '1_BULAN' | '3_BULAN';
+    cycle_label: string;
+    quarter_slot: number;
+    period_month: string;
+    target_week: number;
+    is_carry_over: boolean;
+    scheduled_date: string | null;
+    assigned_technician_id: number | null;
+    assigned_technician: { id: number; name: string; email: string } | null;
+    team_technician_ids: number[];
+    team_technicians: { id: number; name: string; email: string }[];
+    status: string;
+    status_label: string;
+    badge_class: string;
+    started_at: string | null;
+    completed_at: string | null;
+    notes: string | null;
+    result_summary: string | null;
+    assigner_name: string | null;
+    completer_name: string | null;
+    can_execute: boolean;
+};
+
+type WorkingWeek = {
+    week: number;
+    label: string;
+    start_date: string;
+    end_date: string;
+    range_label: string;
+};
+
 const props = defineProps<{
     schedules: ScheduleRow[];
     summary: {
@@ -65,12 +111,33 @@ const props = defineProps<{
         in_progress: number;
         completed: number;
     };
+    customerVisits: CustomerVisitRow[];
+    customerVisitSummary: {
+        month: string;
+        quarter_slot: number;
+        quarter_months_label: string;
+        total_1_bulan: number;
+        total_3_bulan_all: number;
+        total_3_bulan_this_month: number;
+        total: number;
+        pending_schedule: number;
+        scheduled: number;
+        in_progress: number;
+        completed: number;
+        monthly_count: number;
+        quarterly_count: number;
+    };
+    workingWeeks: WorkingWeek[];
+    currentWeek: number;
     btsOptions: { id: number; nama: string }[];
     technicians: { id: number; name: string }[];
     isTeknisi: boolean;
     filters: {
+        tab: 'bts' | 'customers';
         month: string;
         status: string;
+        visit_cycle: string;
+        week: number | null;
         bts_bsc_id: number | null;
         technician_id: number | null;
         q: string;
@@ -79,22 +146,50 @@ const props = defineProps<{
 
 const { isSpv, isManager } = useRole();
 
+const activeTab = ref<'bts' | 'customers'>(props.filters.tab || 'bts');
 const month = ref(props.filters.month);
 const status = ref(props.filters.status || 'semua');
+const visitCycle = ref(props.filters.visit_cycle || 'semua');
+const targetWeek = ref(props.filters.week ? String(props.filters.week) : '');
 const btsId = ref(props.filters.bts_bsc_id ? String(props.filters.bts_bsc_id) : '');
 const techId = ref(props.filters.technician_id ? String(props.filters.technician_id) : '');
 const search = ref(props.filters.q || '');
 
+// BTS Preventive Complete Modal
 const showCompleteModal = ref(false);
 const activeSchedule = ref<ScheduleRow | null>(null);
+
+// Customer Visit Schedule Modal (SPV / Manager)
+const showCustomerScheduleModal = ref(false);
+const activeCustomerVisit = ref<CustomerVisitRow | null>(null);
+const scheduleVisitForm = useForm({
+    scheduled_date: '',
+    assigned_technician_id: '' as string | number,
+    team_technician_ids: [] as number[],
+    notes: '',
+});
+
+// Customer Visit Complete Modal
+const showCustomerCompleteModal = ref(false);
+const completeVisitForm = useForm({
+    result_summary: '',
+});
+
+function switchTab(nextTab: 'bts' | 'customers') {
+    activeTab.value = nextTab;
+    applyFilters();
+}
 
 function applyFilters() {
     router.get(
         '/work-orders/reguler-activity',
         {
+            tab: activeTab.value,
             month: month.value,
             status: status.value,
-            bts_bsc_id: btsId.value || undefined,
+            visit_cycle: activeTab.value === 'customers' ? visitCycle.value : undefined,
+            week: activeTab.value === 'customers' && targetWeek.value ? targetWeek.value : undefined,
+            bts_bsc_id: activeTab.value === 'bts' && btsId.value ? btsId.value : undefined,
             technician_id: techId.value || undefined,
             q: search.value || undefined,
         },
@@ -108,6 +203,8 @@ function applyFilters() {
 
 function resetFilters() {
     status.value = 'semua';
+    visitCycle.value = 'semua';
+    targetWeek.value = '';
     btsId.value = '';
     techId.value = '';
     search.value = '';
@@ -115,11 +212,7 @@ function resetFilters() {
 }
 
 function startActivity(s: ScheduleRow) {
-    router.post(
-        `/bts-bsc/preventive/${s.id}/start`,
-        {},
-        { preserveScroll: true },
-    );
+    router.post(`/bts-bsc/preventive/${s.id}/start`, {}, { preserveScroll: true });
 }
 
 function openCompleteModal(s: ScheduleRow) {
@@ -130,6 +223,61 @@ function openCompleteModal(s: ScheduleRow) {
 function closeCompleteModal() {
     showCompleteModal.value = false;
     activeSchedule.value = null;
+}
+
+// Customer Visit Actions
+function openCustomerScheduleModal(cv: CustomerVisitRow) {
+    activeCustomerVisit.value = cv;
+    const defaultWeekObj = props.workingWeeks.find((w) => w.week === cv.target_week);
+    scheduleVisitForm.scheduled_date = cv.scheduled_date || defaultWeekObj?.start_date || new Date().toISOString().slice(0, 10);
+    scheduleVisitForm.assigned_technician_id = cv.assigned_technician_id ? String(cv.assigned_technician_id) : '';
+    scheduleVisitForm.team_technician_ids = [...(cv.team_technician_ids || [])];
+    scheduleVisitForm.notes = cv.notes || '';
+    scheduleVisitForm.clearErrors();
+    showCustomerScheduleModal.value = true;
+}
+
+function toggleTeamMember(id: number) {
+    const idx = scheduleVisitForm.team_technician_ids.indexOf(id);
+    if (idx >= 0) {
+        scheduleVisitForm.team_technician_ids.splice(idx, 1);
+    } else {
+        scheduleVisitForm.team_technician_ids.push(id);
+    }
+}
+
+function submitCustomerSchedule() {
+    if (!activeCustomerVisit.value) return;
+    scheduleVisitForm.post(`/work-orders/customer-visits/${activeCustomerVisit.value.id}/schedule`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showCustomerScheduleModal.value = false;
+            activeCustomerVisit.value = null;
+        },
+    });
+}
+
+function startCustomerVisit(cv: CustomerVisitRow) {
+    router.post(`/work-orders/customer-visits/${cv.id}/start`, {}, { preserveScroll: true });
+}
+
+function openCustomerCompleteModal(cv: CustomerVisitRow) {
+    activeCustomerVisit.value = cv;
+    completeVisitForm.result_summary = cv.result_summary || '';
+    completeVisitForm.clearErrors();
+    showCustomerCompleteModal.value = true;
+}
+
+function submitCustomerComplete() {
+    if (!activeCustomerVisit.value) return;
+    completeVisitForm.post(`/work-orders/customer-visits/${activeCustomerVisit.value.id}/complete`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showCustomerCompleteModal.value = false;
+            activeCustomerVisit.value = null;
+            completeVisitForm.reset();
+        },
+    });
 }
 
 function formatMonthLabel(ym: string): string {
@@ -164,13 +312,13 @@ function formatMonthLabel(ym: string): string {
                 <p class="mt-1 text-xs text-muted-foreground">
                     {{
                         isTeknisi
-                            ? 'Daftar jadwal preventive / visit rutin yang diberikan oleh SPV untuk Anda kerjakan.'
-                            : 'Daftar seluruh jadwal preventive / visit rutin yang telah ditetapkan oleh SPV / Manager ke tim teknisi.'
+                            ? 'Daftar jadwal preventive BTS/BSC dan regular visit pelanggan yang diberikan oleh SPV untuk Anda kerjakan.'
+                            : 'Kelola jadwal preventive BTS/BSC serta regular visit pelanggan (/1 Bulan & /3 Bulan) pada bulan berjalan.'
                     }}
                 </p>
             </div>
 
-            <div v-if="isSpv || isManager" class="flex flex-wrap items-center gap-2">
+            <div v-if="(isSpv || isManager) && activeTab === 'bts'" class="flex flex-wrap items-center gap-2">
                 <Link
                     href="/bts-bsc"
                     class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-[#fb4f00]/25 transition-all hover:brightness-105 active:scale-95"
@@ -181,241 +329,750 @@ function formatMonthLabel(ym: string): string {
             </div>
         </div>
 
-        <!-- KPI Cards -->
-        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
-                <span class="text-xs font-medium text-muted-foreground">Total Jadwal SPV</span>
-                <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.total }}</p>
-            </div>
-            <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
-                <span class="text-xs font-medium text-sky-600 dark:text-sky-400">Terjadwal</span>
-                <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.scheduled }}</p>
-            </div>
-            <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
-                <span class="text-xs font-medium text-amber-600 dark:text-amber-400">Sedang Dikerjakan</span>
-                <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.in_progress }}</p>
-            </div>
-            <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
-                <span class="text-xs font-medium text-emerald-600 dark:text-emerald-400">Selesai</span>
-                <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.completed }}</p>
-            </div>
-        </div>
-
-        <!-- Filter Bar -->
-        <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
-            <form class="flex flex-wrap items-center gap-2.5" @submit.prevent="applyFilters">
-                <div class="relative min-w-[200px] flex-1">
-                    <Search class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground" />
-                    <input
-                        v-model="search"
-                        type="text"
-                        placeholder="Cari site BTS/BSC, teknisi, catatan..."
-                        class="w-full rounded-xl border border-border bg-background py-1.5 pr-3 pl-8.5 text-xs outline-hidden focus:border-[#fb4f00]"
-                    />
-                </div>
-
-                <input
-                    v-model="month"
-                    type="month"
-                    class="rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold outline-hidden focus:border-[#fb4f00]"
-                    @change="applyFilters"
-                />
-
-                <select
-                    v-model="btsId"
-                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
-                    @change="applyFilters"
-                >
-                    <option value="">Semua BTS/BSC</option>
-                    <option v-for="b in btsOptions" :key="b.id" :value="String(b.id)">
-                        {{ b.nama }}
-                    </option>
-                </select>
-
-                <select
-                    v-if="!isTeknisi && technicians.length > 0"
-                    v-model="techId"
-                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
-                    @change="applyFilters"
-                >
-                    <option value="">Semua Teknisi</option>
-                    <option v-for="t in technicians" :key="t.id" :value="String(t.id)">
-                        {{ t.name }}
-                    </option>
-                </select>
-
-                <select
-                    v-model="status"
-                    class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
-                    @change="applyFilters"
-                >
-                    <option value="semua">Semua Status</option>
-                    <option value="SCHEDULED">Terjadwal</option>
-                    <option value="IN_PROGRESS">Sedang Dikerjakan</option>
-                    <option value="COMPLETED">Selesai</option>
-                </select>
-
-                <button
-                    type="submit"
-                    class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#e04600]"
-                >
-                    <Filter class="size-3.5" />
-                    Terapkan
-                </button>
-                <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-                    @click="resetFilters"
-                >
-                    <RotateCcw class="size-3.5" />
-                    Reset
-                </button>
-            </form>
-        </div>
-
-        <!-- Daftar Jadwal Reguler Activity -->
-        <div class="grid gap-3">
-            <div
-                v-for="s in schedules"
-                :key="s.id"
-                class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all hover:border-[#fb4f00]/30"
-                :class="s.is_carry_over ? 'border-amber-500/40 bg-amber-500/[0.02]' : ''"
+        <!-- Primary Navigation Tabs: Preventive BTS/BSC vs Regular Visit Pelanggan -->
+        <div class="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+            <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all"
+                :class="
+                    activeTab === 'bts'
+                        ? 'bg-[#fb4f00] text-white shadow-xs'
+                        : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+                "
+                @click="switchTab('bts')"
             >
-                <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div class="min-w-0 flex-1 space-y-1.5">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <span class="font-mono text-xs font-bold text-[#fb4f00]">
-                                {{ s.reference_code }}
-                            </span>
-                            <span
-                                class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold"
-                                :class="s.badge_class"
-                            >
-                                {{ s.status_label }}
-                            </span>
-                            <span class="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                                Visit #{{ s.visit_sequence }} / {{ s.bts_quota }} · Minggu {{ s.target_week }}
-                            </span>
-                            <span
-                                v-if="s.is_carry_over"
-                                class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
-                            >
-                                Lanjutan Minggu {{ s.target_week }}
-                            </span>
-                        </div>
+                <RadioTower class="size-4" />
+                <span>Preventive BTS / BSC</span>
+                <span
+                    class="rounded-full px-2 py-0.5 text-[10px]"
+                    :class="activeTab === 'bts' ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
+                >
+                    {{ summary.total }}
+                </span>
+            </button>
 
-                        <h2 class="text-sm font-bold text-foreground">
-                            {{ s.bts_nama }}
-                        </h2>
+            <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all"
+                :class="
+                    activeTab === 'customers'
+                        ? 'bg-[#fb4f00] text-white shadow-xs'
+                        : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+                "
+                @click="switchTab('customers')"
+            >
+                <Building2 class="size-4" />
+                <span>Regular Visit Pelanggan</span>
+                <span
+                    class="rounded-full px-2 py-0.5 text-[10px]"
+                    :class="activeTab === 'customers' ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
+                >
+                    {{ customerVisitSummary.total }}
+                </span>
+            </button>
+        </div>
 
-                        <p class="flex items-start gap-1.5 text-xs text-muted-foreground">
-                            <MapPin class="mt-0.5 size-3.5 shrink-0" />
-                            <span>{{ s.bts_alamat }}</span>
-                        </p>
+        <!-- ================================================================ -->
+        <!-- TAB 1: PREVENTIVE BTS / BSC                                      -->
+        <!-- ================================================================ -->
+        <template v-if="activeTab === 'bts'">
+            <!-- KPI Cards -->
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-muted-foreground">Total Jadwal SPV</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.total }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-sky-600 dark:text-sky-400">Terjadwal</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.scheduled }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-amber-600 dark:text-amber-400">Sedang Dikerjakan</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.in_progress }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-emerald-600 dark:text-emerald-400">Selesai</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ summary.completed }}</p>
+                </div>
+            </div>
 
-                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs text-muted-foreground">
-                            <span class="inline-flex items-center gap-1 font-semibold text-foreground">
-                                <Calendar class="size-3.5 text-[#fb4f00]" />
-                                Jadwal: {{ s.scheduled_date }}
-                            </span>
-                            <span v-if="s.assigned_technician" class="inline-flex items-center gap-1">
-                                <User class="size-3.5 text-[#fb4f00]" />
-                                Lead: <strong class="text-foreground">{{ s.assigned_technician.name }}</strong>
-                            </span>
-                            <span v-if="s.team_technicians.length > 0" class="inline-flex items-center gap-1">
-                                <Users class="size-3.5 text-sky-500" />
-                                Tim: {{ s.team_technicians.map((m) => m.name).join(', ') }}
-                            </span>
-                            <span class="inline-flex items-center gap-1 text-[11px]">
-                                <Clock class="size-3" />
-                                Dijadwalkan oleh: {{ s.assigner_name }}
-                            </span>
-                        </div>
-
-                        <div
-                            v-if="s.notes"
-                            class="mt-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-xs text-foreground"
-                        >
-                            <span class="font-semibold text-muted-foreground">Instruksi SPV:</span>
-                            {{ s.notes }}
-                        </div>
-
-                        <div
-                            v-if="s.result_summary"
-                            class="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200"
-                        >
-                            <span class="font-bold">Hasil Kegiatan ({{ s.completed_at }}):</span>
-                            {{ s.result_summary }}
-                            <div
-                                v-if="s.attachments && s.attachments.length > 0"
-                                class="mt-2 flex flex-wrap gap-2"
-                            >
-                                <a
-                                    v-for="(img, idx) in s.attachments"
-                                    :key="idx"
-                                    :href="img"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    class="overflow-hidden rounded-lg border border-emerald-500/30 bg-background"
-                                >
-                                    <img :src="img" alt="Dokumentasi preventive" class="size-16 object-cover" />
-                                </a>
-                            </div>
-                        </div>
+            <!-- Filter Bar -->
+            <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                <form class="flex flex-wrap items-center gap-2.5" @submit.prevent="applyFilters">
+                    <div class="relative min-w-[200px] flex-1">
+                        <Search class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground" />
+                        <input
+                            v-model="search"
+                            type="text"
+                            placeholder="Cari site BTS/BSC, teknisi, catatan..."
+                            class="w-full rounded-xl border border-border bg-background py-1.5 pr-3 pl-8.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        />
                     </div>
 
-                    <!-- Actions -->
-                    <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
-                        <button
-                            v-if="s.status === 'SCHEDULED' && s.can_execute"
-                            type="button"
-                            class="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500 hover:text-white dark:text-amber-300"
-                            @click="startActivity(s)"
-                        >
-                            <Play class="size-3.5" />
-                            Mulai Kegiatan
-                        </button>
+                    <input
+                        v-model="month"
+                        type="month"
+                        class="rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    />
 
-                        <button
-                            v-if="s.status === 'IN_PROGRESS' && s.can_execute"
-                            type="button"
-                            class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-700"
-                            @click="openCompleteModal(s)"
-                        >
-                            <CheckCircle2 class="size-3.5" />
-                            Selesai &amp; Isi Hasil
-                        </button>
+                    <select
+                        v-model="btsId"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="">Semua BTS/BSC</option>
+                        <option v-for="b in btsOptions" :key="b.id" :value="String(b.id)">
+                            {{ b.nama }}
+                        </option>
+                    </select>
 
-                        <span
-                            v-if="s.status === 'COMPLETED'"
-                            class="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400"
-                        >
-                            <CheckCircle2 class="size-4" />
-                            Tercatat di Rekap Kegiatan
+                    <select
+                        v-if="!isTeknisi && technicians.length > 0"
+                        v-model="techId"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="">Semua Teknisi</option>
+                        <option v-for="t in technicians" :key="t.id" :value="String(t.id)">
+                            {{ t.name }}
+                        </option>
+                    </select>
+
+                    <select
+                        v-model="status"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="semua">Semua Status</option>
+                        <option value="SCHEDULED">Terjadwal</option>
+                        <option value="IN_PROGRESS">Sedang Dikerjakan</option>
+                        <option value="COMPLETED">Selesai</option>
+                    </select>
+
+                    <button
+                        type="submit"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#e04600]"
+                    >
+                        <Filter class="size-3.5" />
+                        Terapkan
+                    </button>
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                        @click="resetFilters"
+                    >
+                        <RotateCcw class="size-3.5" />
+                        Reset
+                    </button>
+                </form>
+            </div>
+
+            <!-- Daftar Jadwal Preventive BTS/BSC -->
+            <div class="grid gap-3">
+                <div
+                    v-for="s in schedules"
+                    :key="s.id"
+                    class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all hover:border-[#fb4f00]/30"
+                    :class="s.is_carry_over ? 'border-amber-500/40 bg-amber-500/[0.02]' : ''"
+                >
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div class="min-w-0 flex-1 space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono text-xs font-bold text-[#fb4f00]">
+                                    {{ s.reference_code }}
+                                </span>
+                                <span
+                                    class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    :class="s.badge_class"
+                                >
+                                    {{ s.status_label }}
+                                </span>
+                                <span class="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                    Visit #{{ s.visit_sequence }} / {{ s.bts_quota }} · Minggu {{ s.target_week }}
+                                </span>
+                                <span
+                                    v-if="s.is_carry_over"
+                                    class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+                                >
+                                    Lanjutan Minggu {{ s.target_week }}
+                                </span>
+                            </div>
+
+                            <h2 class="text-sm font-bold text-foreground">
+                                {{ s.bts_nama }}
+                            </h2>
+
+                            <p class="flex items-start gap-1.5 text-xs text-muted-foreground">
+                                <MapPin class="mt-0.5 size-3.5 shrink-0" />
+                                <span>{{ s.bts_alamat }}</span>
+                            </p>
+
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs text-muted-foreground">
+                                <span class="inline-flex items-center gap-1 font-semibold text-foreground">
+                                    <Calendar class="size-3.5 text-[#fb4f00]" />
+                                    Jadwal: {{ s.scheduled_date }}
+                                </span>
+                                <span v-if="s.assigned_technician" class="inline-flex items-center gap-1">
+                                    <User class="size-3.5 text-[#fb4f00]" />
+                                    Lead: <strong class="text-foreground">{{ s.assigned_technician.name }}</strong>
+                                </span>
+                                <span v-if="s.team_technicians.length > 0" class="inline-flex items-center gap-1">
+                                    <Users class="size-3.5 text-sky-500" />
+                                    Tim: {{ s.team_technicians.map((m) => m.name).join(', ') }}
+                                </span>
+                                <span class="inline-flex items-center gap-1 text-[11px]">
+                                    <Clock class="size-3" />
+                                    Dijadwalkan oleh: {{ s.assigner_name }}
+                                </span>
+                            </div>
+
+                            <div
+                                v-if="s.notes"
+                                class="mt-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-xs text-foreground"
+                            >
+                                <span class="font-semibold text-muted-foreground">Instruksi SPV:</span>
+                                {{ s.notes }}
+                            </div>
+
+                            <div
+                                v-if="s.result_summary"
+                                class="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200"
+                            >
+                                <span class="font-bold">Hasil Kegiatan ({{ s.completed_at }}):</span>
+                                {{ s.result_summary }}
+                                <div
+                                    v-if="s.attachments && s.attachments.length > 0"
+                                    class="mt-2 flex flex-wrap gap-2"
+                                >
+                                    <a
+                                        v-for="(img, idx) in s.attachments"
+                                        :key="idx"
+                                        :href="img"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="overflow-hidden rounded-lg border border-emerald-500/30 bg-background"
+                                    >
+                                        <img :src="img" alt="Dokumentasi preventive" class="size-16 object-cover" />
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                            <button
+                                v-if="s.status === 'SCHEDULED' && s.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500 hover:text-white dark:text-amber-300"
+                                @click="startActivity(s)"
+                            >
+                                <Play class="size-3.5" />
+                                Mulai Kegiatan
+                            </button>
+
+                            <button
+                                v-if="s.status === 'IN_PROGRESS' && s.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-700"
+                                @click="openCompleteModal(s)"
+                            >
+                                <CheckCircle2 class="size-3.5" />
+                                Selesai &amp; Isi Hasil
+                            </button>
+
+                            <span
+                                v-if="s.status === 'COMPLETED'"
+                                class="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400"
+                            >
+                                <CheckCircle2 class="size-4" />
+                                Tercatat di Rekap Kegiatan
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    v-if="schedules.length === 0"
+                    class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
+                >
+                    <CalendarCheck2 class="mx-auto mb-2 size-8 text-muted-foreground/40" />
+                    <p class="font-semibold text-foreground">
+                        Belum ada jadwal Preventive BTS/BSC yang diberikan oleh SPV untuk periode ini.
+                    </p>
+                    <p class="mt-1">
+                        Jadwal akan muncul otomatis di sini setelah SPV / Manager menentukan tanggal dan tim teknisi pada menu Data BTS/BSC.
+                    </p>
+                </div>
+            </div>
+        </template>
+
+        <!-- ================================================================ -->
+        <!-- TAB 2: REGULAR VISIT PELANGGAN (/1 BULAN & /3 BULAN)             -->
+        <!-- ================================================================ -->
+        <template v-else>
+            <!-- Info Pembagian Siklus Visit Pelanggan -->
+            <div class="rounded-2xl border border-sky-500/30 bg-sky-500/[0.06] p-4 text-xs">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="space-y-1">
+                        <div class="font-bold text-foreground">
+                            Alokasi Regular Visit Pelanggan — {{ formatMonthLabel(customerVisitSummary.month) }}
+                        </div>
+                        <p class="text-muted-foreground">
+                            <strong class="text-emerald-700 dark:text-emerald-300">/1 Bulan: {{ customerVisitSummary.total_1_bulan }} pelanggan</strong>
+                            (seluruhnya tampil setiap bulan)
+                            &nbsp;·&nbsp;
+                            <strong class="text-violet-700 dark:text-violet-300">/3 Bulan: {{ customerVisitSummary.total_3_bulan_this_month }} pelanggan bulan ini</strong>
+                            dari akumulasi <strong>{{ customerVisitSummary.total_3_bulan_all }}</strong> pelanggan aktif dibagi 3 bulan
+                            (<strong>Kloter {{ customerVisitSummary.quarter_slot }}</strong>: {{ customerVisitSummary.quarter_months_label }}).
+                        </p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                        <span class="rounded-full bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                            /1 Bln: {{ customerVisitSummary.monthly_count }}
+                        </span>
+                        <span class="rounded-full bg-violet-500/15 px-2.5 py-1 text-[11px] font-bold text-violet-700 dark:text-violet-300">
+                            /3 Bln: {{ customerVisitSummary.quarterly_count }}
                         </span>
                     </div>
                 </div>
             </div>
 
-            <div
-                v-if="schedules.length === 0"
-                class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
-            >
-                <CalendarCheck2 class="mx-auto mb-2 size-8 text-muted-foreground/40" />
-                <p class="font-semibold text-foreground">
-                    Belum ada jadwal Reguler Activity yang diberikan oleh SPV untuk periode ini.
-                </p>
-                <p class="mt-1">
-                    Jadwal akan muncul otomatis di sini setelah SPV / Manager menentukan tanggal dan tim teknisi pada menu Data BTS/BSC.
-                </p>
+            <!-- KPI Cards Visit Pelanggan -->
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-muted-foreground">Total Visit Bulan Ini</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ customerVisitSummary.total }}</p>
+                </div>
+                <div v-if="!isTeknisi" class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-slate-600 dark:text-slate-300">Menunggu Jadwal SPV</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ customerVisitSummary.pending_schedule }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-sky-600 dark:text-sky-400">Terjadwal</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ customerVisitSummary.scheduled }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-amber-600 dark:text-amber-400">Sedang Dikerjakan</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ customerVisitSummary.in_progress }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <span class="text-xs font-medium text-emerald-600 dark:text-emerald-400">Selesai</span>
+                    <p class="mt-1.5 text-2xl font-bold text-foreground">{{ customerVisitSummary.completed }}</p>
+                </div>
             </div>
-        </div>
+
+            <!-- Filter Bar Visit Pelanggan -->
+            <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                <form class="flex flex-wrap items-center gap-2.5" @submit.prevent="applyFilters">
+                    <div class="relative min-w-[200px] flex-1">
+                        <Search class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground" />
+                        <input
+                            v-model="search"
+                            type="text"
+                            placeholder="Cari nama pelanggan, CID, alamat, teknisi..."
+                            class="w-full rounded-xl border border-border bg-background py-1.5 pr-3 pl-8.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        />
+                    </div>
+
+                    <input
+                        v-model="month"
+                        type="month"
+                        class="rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    />
+
+                    <select
+                        v-model="visitCycle"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="semua">Semua Siklus Visit</option>
+                        <option value="1_BULAN">/1 Bulan (Rutin Bulanan)</option>
+                        <option value="3_BULAN">/3 Bulan (Kloter Bulan Ini)</option>
+                    </select>
+
+                    <select
+                        v-model="targetWeek"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="">Semua Minggu (M1–M4)</option>
+                        <option v-for="w in workingWeeks" :key="w.week" :value="String(w.week)">
+                            {{ w.label }} ({{ w.range_label }})
+                        </option>
+                    </select>
+
+                    <select
+                        v-if="!isTeknisi && technicians.length > 0"
+                        v-model="techId"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="">Semua Teknisi</option>
+                        <option v-for="t in technicians" :key="t.id" :value="String(t.id)">
+                            {{ t.name }}
+                        </option>
+                    </select>
+
+                    <select
+                        v-model="status"
+                        class="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                        @change="applyFilters"
+                    >
+                        <option value="semua">Semua Status</option>
+                        <option v-if="!isTeknisi" value="PENDING_SCHEDULE">Menunggu Jadwal SPV</option>
+                        <option value="SCHEDULED">Terjadwal</option>
+                        <option value="IN_PROGRESS">Sedang Dikerjakan</option>
+                        <option value="COMPLETED">Selesai</option>
+                    </select>
+
+                    <button
+                        type="submit"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#e04600]"
+                    >
+                        <Filter class="size-3.5" />
+                        Terapkan
+                    </button>
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+                        @click="resetFilters"
+                    >
+                        <RotateCcw class="size-3.5" />
+                        Reset
+                    </button>
+                </form>
+            </div>
+
+            <!-- Daftar Jadwal Regular Visit Pelanggan -->
+            <div class="grid gap-3">
+                <div
+                    v-for="cv in customerVisits"
+                    :key="cv.id"
+                    class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all hover:border-[#fb4f00]/30"
+                    :class="cv.is_carry_over ? 'border-amber-500/40 bg-amber-500/[0.02]' : ''"
+                >
+                    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div class="min-w-0 flex-1 space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-mono text-xs font-bold text-[#fb4f00]">
+                                    {{ cv.reference_code }}
+                                </span>
+                                <span
+                                    class="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    :class="cv.badge_class"
+                                >
+                                    {{ cv.status_label }}
+                                </span>
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[10px] font-bold"
+                                    :class="
+                                        cv.visit_cycle === '1_BULAN'
+                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                            : 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                                    "
+                                >
+                                    {{ cv.cycle_label }}
+                                </span>
+                                <span class="rounded-full border border-border bg-muted/40 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                                    Target Minggu {{ cv.target_week }}
+                                </span>
+                                <span
+                                    v-if="cv.customer_type"
+                                    class="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground"
+                                >
+                                    {{ cv.customer_type }}
+                                </span>
+                            </div>
+
+                            <div class="flex flex-wrap items-baseline gap-2">
+                                <h2 class="text-sm font-bold text-foreground">
+                                    {{ cv.customer_name }}
+                                </h2>
+                                <span v-if="cv.customer_cid" class="font-mono text-[11px] text-muted-foreground">
+                                    CID: {{ cv.customer_cid }}
+                                </span>
+                            </div>
+
+                            <p class="flex items-start gap-1.5 text-xs text-muted-foreground">
+                                <MapPin class="mt-0.5 size-3.5 shrink-0" />
+                                <span>{{ cv.customer_alamat }}</span>
+                            </p>
+
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-xs text-muted-foreground">
+                                <span v-if="cv.customer_kontak" class="inline-flex items-center gap-1">
+                                    <Phone class="size-3.5 text-emerald-600" />
+                                    {{ cv.customer_kontak }}
+                                </span>
+                                <span v-if="cv.customer_bts" class="inline-flex items-center gap-1">
+                                    <RadioTower class="size-3.5 text-[#fb4f00]" />
+                                    BTS: {{ cv.customer_bts }}
+                                </span>
+                                <span v-if="cv.scheduled_date" class="inline-flex items-center gap-1 font-semibold text-foreground">
+                                    <Calendar class="size-3.5 text-[#fb4f00]" />
+                                    Jadwal: {{ cv.scheduled_date }}
+                                </span>
+                                <span v-if="cv.assigned_technician" class="inline-flex items-center gap-1">
+                                    <User class="size-3.5 text-[#fb4f00]" />
+                                    Lead: <strong class="text-foreground">{{ cv.assigned_technician.name }}</strong>
+                                </span>
+                                <span v-if="cv.team_technicians.length > 0" class="inline-flex items-center gap-1">
+                                    <Users class="size-3.5 text-sky-500" />
+                                    Tim: {{ cv.team_technicians.map((m) => m.name).join(', ') }}
+                                </span>
+                            </div>
+
+                            <div
+                                v-if="cv.notes"
+                                class="mt-2 rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-xs text-foreground"
+                            >
+                                <span class="font-semibold text-muted-foreground">Instruksi SPV:</span>
+                                {{ cv.notes }}
+                            </div>
+
+                            <div
+                                v-if="cv.result_summary"
+                                class="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200"
+                            >
+                                <span class="font-bold">Hasil Visit ({{ cv.completed_at }}):</span>
+                                {{ cv.result_summary }}
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
+                            <button
+                                v-if="(isSpv || isManager) && (cv.status === 'PENDING_SCHEDULE' || cv.status === 'SCHEDULED')"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-3.5 py-2 text-xs font-semibold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
+                                @click="openCustomerScheduleModal(cv)"
+                            >
+                                <CalendarPlus class="size-3.5" />
+                                {{ cv.status === 'PENDING_SCHEDULE' ? 'Jadwalkan SPV' : 'Ubah Jadwal' }}
+                            </button>
+
+                            <button
+                                v-if="cv.status === 'SCHEDULED' && cv.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-500 hover:text-white dark:text-amber-300"
+                                @click="startCustomerVisit(cv)"
+                            >
+                                <Play class="size-3.5" />
+                                Mulai Visit
+                            </button>
+
+                            <button
+                                v-if="cv.status === 'IN_PROGRESS' && cv.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-emerald-700"
+                                @click="openCustomerCompleteModal(cv)"
+                            >
+                                <CheckCircle2 class="size-3.5" />
+                                Selesai &amp; Isi Hasil
+                            </button>
+
+                            <span
+                                v-if="cv.status === 'COMPLETED'"
+                                class="inline-flex items-center gap-1 rounded-xl bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400"
+                            >
+                                <CheckCircle2 class="size-4" />
+                                Visit Selesai
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    v-if="customerVisits.length === 0"
+                    class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
+                >
+                    <Building2 class="mx-auto mb-2 size-8 text-muted-foreground/40" />
+                    <p class="font-semibold text-foreground">
+                        Tidak ada jadwal Regular Visit Pelanggan untuk filter saat ini.
+                    </p>
+                    <p class="mt-1">
+                        {{
+                            isTeknisi
+                                ? 'Jadwal visit pelanggan akan muncul di sini setelah SPV / Manager menugaskan Anda.'
+                                : 'Coba ubah filter siklus, minggu, status, atau bulan.'
+                        }}
+                    </p>
+                </div>
+            </div>
+        </template>
     </div>
 
-    <!-- Modal Checklist & Photo Dokumentasi Reguler Activity -->
+    <!-- Modal Checklist & Photo Dokumentasi Preventive BTS/BSC -->
     <PreventiveReportModal
         :open="showCompleteModal"
         :schedule="activeSchedule"
         @close="closeCompleteModal"
     />
+
+    <!-- Modal Penjadwalan Regular Visit Pelanggan (SPV / Manager) -->
+    <div
+        v-if="showCustomerScheduleModal && activeCustomerVisit"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+    >
+        <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-xl">
+            <div class="flex items-center justify-between border-b border-border px-5 py-4">
+                <div>
+                    <h3 class="text-sm font-bold text-foreground">
+                        Atur Jadwal Regular Visit — {{ activeCustomerVisit.customer_name }}
+                    </h3>
+                    <p class="text-[11px] text-muted-foreground">
+                        {{ activeCustomerVisit.reference_code }} · {{ activeCustomerVisit.cycle_label }} · Target Minggu {{ activeCustomerVisit.target_week }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+                    @click="showCustomerScheduleModal = false"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+
+            <form class="space-y-4 p-5 text-xs" @submit.prevent="submitCustomerSchedule">
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label class="font-semibold text-foreground">Tanggal Kunjungan *</label>
+                        <input
+                            v-model="scheduleVisitForm.scheduled_date"
+                            type="date"
+                            required
+                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        />
+                        <p v-if="scheduleVisitForm.errors.scheduled_date" class="mt-1 text-[11px] text-rose-600">
+                            {{ scheduleVisitForm.errors.scheduled_date }}
+                        </p>
+                    </div>
+
+                    <div>
+                        <label class="font-semibold text-foreground">Teknisi Utama (Lead) *</label>
+                        <select
+                            v-model="scheduleVisitForm.assigned_technician_id"
+                            required
+                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                        >
+                            <option value="">-- Pilih Teknisi --</option>
+                            <option v-for="t in technicians" :key="t.id" :value="String(t.id)">
+                                {{ t.name }}
+                            </option>
+                        </select>
+                        <p v-if="scheduleVisitForm.errors.assigned_technician_id" class="mt-1 text-[11px] text-rose-600">
+                            {{ scheduleVisitForm.errors.assigned_technician_id }}
+                        </p>
+                    </div>
+                </div>
+
+                <div v-if="technicians.length > 1">
+                    <label class="font-semibold text-foreground">Anggota Tim Pendamping (Opsional)</label>
+                    <div class="mt-1.5 flex flex-wrap gap-1.5">
+                        <button
+                            v-for="t in technicians.filter((u) => String(u.id) !== String(scheduleVisitForm.assigned_technician_id))"
+                            :key="t.id"
+                            type="button"
+                            class="rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                            :class="
+                                scheduleVisitForm.team_technician_ids.includes(t.id)
+                                    ? 'border-[#fb4f00] bg-[#fb4f00]/15 text-[#fb4f00]'
+                                    : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                            "
+                            @click="toggleTeamMember(t.id)"
+                        >
+                            {{ t.name }}
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="font-semibold text-foreground">Instruksi / Catatan SPV</label>
+                    <textarea
+                        v-model="scheduleVisitForm.notes"
+                        rows="2"
+                        placeholder="Mis: Cek kualitas redaman, perangkat ONT/router, kebersihan rack..."
+                        class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                    ></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2 border-t border-border pt-3">
+                    <button
+                        type="button"
+                        class="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"
+                        @click="showCustomerScheduleModal = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#e54800] disabled:opacity-50"
+                        :disabled="scheduleVisitForm.processing"
+                    >
+                        {{ scheduleVisitForm.processing ? 'Menyimpan...' : 'Simpan Jadwal' }}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Laporan Hasil Regular Visit Pelanggan -->
+    <div
+        v-if="showCustomerCompleteModal && activeCustomerVisit"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+    >
+        <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-xl">
+            <div class="flex items-center justify-between border-b border-border px-5 py-4">
+                <div>
+                    <h3 class="text-sm font-bold text-foreground">
+                        Hasil Regular Visit — {{ activeCustomerVisit.customer_name }}
+                    </h3>
+                    <p class="text-[11px] text-muted-foreground">
+                        {{ activeCustomerVisit.reference_code }} · {{ activeCustomerVisit.cycle_label }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted"
+                    @click="showCustomerCompleteModal = false"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+
+            <form class="space-y-4 p-5 text-xs" @submit.prevent="submitCustomerComplete">
+                <div>
+                    <label class="font-semibold text-foreground">Ringkasan Hasil Kunjungan &amp; Kondisi Layanan *</label>
+                    <textarea
+                        v-model="completeVisitForm.result_summary"
+                        rows="4"
+                        required
+                        placeholder="Tuliskan hasil pengecekan link, redaman/sinyal, kondisi perangkat pelanggan, dan catatan tindak lanjut..."
+                        class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                    ></textarea>
+                    <p v-if="completeVisitForm.errors.result_summary" class="mt-1 text-[11px] text-rose-600">
+                        {{ completeVisitForm.errors.result_summary }}
+                    </p>
+                </div>
+
+                <div class="flex justify-end gap-2 border-t border-border pt-3">
+                    <button
+                        type="button"
+                        class="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"
+                        @click="showCustomerCompleteModal = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
+                        :disabled="completeVisitForm.processing"
+                    >
+                        {{ completeVisitForm.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
 </template>

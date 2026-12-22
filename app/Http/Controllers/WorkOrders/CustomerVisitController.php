@@ -1,0 +1,135 @@
+<?php
+
+namespace App\Http\Controllers\WorkOrders;
+
+use App\Http\Controllers\Controller;
+use App\Models\CustomerVisitSchedule;
+use App\Support\ActivityLogger;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+
+class CustomerVisitController extends Controller
+{
+    public function schedule(Request $request, CustomerVisitSchedule $schedule): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user && ($user->isSpv() || $user->isManager()), 403, 'Hanya SPV atau Manager yang dapat mengatur jadwal visit pelanggan.');
+
+        $validated = $request->validate([
+            'scheduled_date' => ['required', 'date'],
+            'assigned_technician_id' => ['required', 'integer', 'exists:users,id'],
+            'team_technician_ids' => ['nullable', 'array'],
+            'team_technician_ids.*' => ['integer', 'exists:users,id'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $teamIds = collect($validated['team_technician_ids'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn ($id) => $id !== (int) $validated['assigned_technician_id'])
+            ->unique()
+            ->values()
+            ->all();
+
+        $nextStatus = $schedule->status === CustomerVisitSchedule::STATUS_PENDING_SCHEDULE
+            ? CustomerVisitSchedule::STATUS_SCHEDULED
+            : $schedule->status;
+
+        $schedule->update([
+            'scheduled_date' => $validated['scheduled_date'],
+            'assigned_technician_id' => (int) $validated['assigned_technician_id'],
+            'team_technician_ids' => $teamIds,
+            'notes' => $validated['notes'] ?? null,
+            'assigned_by' => $user->id,
+            'status' => $nextStatus,
+        ]);
+
+        ActivityLogger::log(
+            'customer_visit_scheduled',
+            'regular_activity',
+            sprintf(
+                'Menjadwalkan regular visit %s (%s) pada %s',
+                $schedule->customer?->nama_pelanggan ?? 'Pelanggan',
+                $schedule->cycleLabel(),
+                $validated['scheduled_date'],
+            ),
+            $schedule,
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => 'Jadwal regular visit pelanggan berhasil disimpan.',
+        ]);
+    }
+
+    public function start(Request $request, CustomerVisitSchedule $schedule): RedirectResponse
+    {
+        $user = $request->user();
+        $isAssigned = (int) $schedule->assigned_technician_id === $user->id
+            || in_array($user->id, array_map('intval', $schedule->team_technician_ids ?? []), true);
+
+        abort_unless($isAssigned || $user->isSpv() || $user->isManager(), 403, 'Anda tidak memiliki akses memulai visit ini.');
+
+        if ($schedule->status !== CustomerVisitSchedule::STATUS_SCHEDULED) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => 'Jadwal visit harus berstatus Terjadwal terlebih dahulu.',
+            ]);
+        }
+
+        $schedule->update([
+            'status' => CustomerVisitSchedule::STATUS_IN_PROGRESS,
+            'started_at' => now(),
+        ]);
+
+        ActivityLogger::log(
+            'customer_visit_started',
+            'regular_activity',
+            sprintf('Memulai regular visit pelanggan %s (%s)', $schedule->customer?->nama_pelanggan ?? '-', $schedule->reference_code),
+            $schedule,
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => 'Regular visit pelanggan dimulai. Silakan isi hasil kunjungan setelah selesai.',
+        ]);
+    }
+
+    public function complete(Request $request, CustomerVisitSchedule $schedule): RedirectResponse
+    {
+        $user = $request->user();
+        $isAssigned = (int) $schedule->assigned_technician_id === $user->id
+            || in_array($user->id, array_map('intval', $schedule->team_technician_ids ?? []), true);
+
+        abort_unless($isAssigned || $user->isSpv() || $user->isManager(), 403, 'Anda tidak memiliki akses menyelesaikan visit ini.');
+
+        if ($schedule->status !== CustomerVisitSchedule::STATUS_IN_PROGRESS) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => 'Klik tombol Mulai Visit terlebih dahulu sebelum mengisi hasil.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'result_summary' => ['required', 'string', 'max:2000'],
+        ]);
+
+        $schedule->update([
+            'status' => CustomerVisitSchedule::STATUS_COMPLETED,
+            'result_summary' => trim($validated['result_summary']),
+            'completed_at' => now(),
+            'completed_by' => $user->id,
+        ]);
+
+        ActivityLogger::log(
+            'customer_visit_completed',
+            'regular_activity',
+            sprintf('Menyelesaikan regular visit pelanggan %s (%s)', $schedule->customer?->nama_pelanggan ?? '-', $schedule->reference_code),
+            $schedule,
+        );
+
+        return back()->with('toast', [
+            'type' => 'success',
+            'message' => 'Hasil regular visit pelanggan berhasil disimpan.',
+        ]);
+    }
+}
