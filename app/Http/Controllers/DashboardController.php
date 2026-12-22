@@ -408,28 +408,43 @@ class DashboardController extends Controller
         })->values()->all();
 
         // Jadwal & Tugas Saya (semua jenis jadwal & kegiatan aktif yang diberikan SPV kepada user yang login)
+        $myWorkOrders = $user
+            ? $scheduledWorkOrders->filter(fn (WorkOrder $wo) => $isAssignedToUser($wo, $user->id))
+            : collect();
+        $myPreventiveBts = $user
+            ? $activePreventives->filter(fn (BtsPreventiveSchedule $prv) => $isAssignedToUser($prv, $user->id))
+            : collect();
+        $myCustomerVisits = $user
+            ? $activeCustomerVisits->filter(fn (CustomerVisitSchedule $cv) => $isAssignedToUser($cv, $user->id))
+            : collect();
+        $myPreventiveInfra = $user
+            ? $activeInfraPreventives->filter(fn (InfraPreventiveSchedule $inf) => $isAssignedToUser($inf, $user->id))
+            : collect();
+
         $mySchedules = $user
             ? $sortSchedules(
-                $scheduledWorkOrders
-                    ->filter(fn (WorkOrder $wo) => $isAssignedToUser($wo, $user->id))
+                $myWorkOrders
                     ->map($mapWorkOrderSchedule)
-                    ->concat(
-                        $activePreventives
-                            ->filter(fn (BtsPreventiveSchedule $prv) => $isAssignedToUser($prv, $user->id))
-                            ->map($mapPreventiveSchedule)
-                    )
-                    ->concat(
-                        $activeCustomerVisits
-                            ->filter(fn (CustomerVisitSchedule $cv) => $isAssignedToUser($cv, $user->id))
-                            ->map($mapCustomerVisitSchedule)
-                    )
-                    ->concat(
-                        $activeInfraPreventives
-                            ->filter(fn (InfraPreventiveSchedule $inf) => $isAssignedToUser($inf, $user->id))
-                            ->map($mapInfraPreventiveSchedule)
-                    )
+                    ->concat($myPreventiveBts->map($mapPreventiveSchedule))
+                    ->concat($myCustomerVisits->map($mapCustomerVisitSchedule))
+                    ->concat($myPreventiveInfra->map($mapInfraPreventiveSchedule))
             )->all()
             : [];
+
+        $myMetrics = [
+            'work_orders' => $myWorkOrders->count(),
+            'work_orders_in_progress' => $myWorkOrders->filter(fn (WorkOrder $wo) => $wo->status === WorkOrderStatus::InProgress)->count(),
+            'work_orders_scheduled' => $myWorkOrders->filter(fn (WorkOrder $wo) => $wo->status !== WorkOrderStatus::InProgress)->count(),
+            'preventive_infra' => $myPreventiveInfra->count(),
+            'preventive_infra_in_progress' => $myPreventiveInfra->where('status', InfraPreventiveSchedule::STATUS_IN_PROGRESS)->count(),
+            'preventive_infra_scheduled' => $myPreventiveInfra->where('status', InfraPreventiveSchedule::STATUS_SCHEDULED)->count(),
+            'preventive_bts' => $myPreventiveBts->count(),
+            'preventive_bts_in_progress' => $myPreventiveBts->where('status', BtsPreventiveSchedule::STATUS_IN_PROGRESS)->count(),
+            'preventive_bts_scheduled' => $myPreventiveBts->where('status', BtsPreventiveSchedule::STATUS_SCHEDULED)->count(),
+            'regular_visit' => $myCustomerVisits->count(),
+            'regular_visit_in_progress' => $myCustomerVisits->where('status', CustomerVisitSchedule::STATUS_IN_PROGRESS)->count(),
+            'regular_visit_scheduled' => $myCustomerVisits->where('status', CustomerVisitSchedule::STATUS_SCHEDULED)->count(),
+        ];
 
         $woStats['my_tasks_count'] = $user && $user->isTeknisi() ? count($mySchedules) : 0;
 
@@ -492,6 +507,7 @@ class DashboardController extends Controller
             'lowStock' => $lowStock,
             'technicianSchedules' => $technicianSchedules,
             'mySchedules' => $mySchedules,
+            'myMetrics' => $myMetrics,
         ]);
     }
 }

@@ -108,6 +108,20 @@ const props = defineProps<{
         schedules: Array<any>;
     }>;
     mySchedules?: Array<any>;
+    myMetrics?: {
+        work_orders: number;
+        work_orders_in_progress: number;
+        work_orders_scheduled: number;
+        preventive_infra: number;
+        preventive_infra_in_progress: number;
+        preventive_infra_scheduled: number;
+        preventive_bts: number;
+        preventive_bts_in_progress: number;
+        preventive_bts_scheduled: number;
+        regular_visit: number;
+        regular_visit_in_progress: number;
+        regular_visit_scheduled: number;
+    };
 }>();
 
 const { roleLabel, role, canViewReports, canManage, canApprove, isTeknisi } = useRole();
@@ -182,69 +196,126 @@ const displayedSchedules = computed(() => {
     return list;
 });
 
-// Primary 6 KPI Cards
-const mainMetrics = computed(() => [
-    {
-        label: 'Operasi Lapangan Berjalan',
-        value: (props.woStats?.active_operations ?? props.stats.active_operations ?? 0).toLocaleString('id-ID'),
-        detail: `${(props.woStats?.in_progress ?? 0) + (props.woStats?.preventive_in_progress ?? 0)} dikerjakan • ${props.woStats?.active_preventives ?? 0} reguler`,
-        icon: Wrench,
-        href: '/work-orders',
-        badge: 'Operasional',
-        tone: 'text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-400',
-        gradient: 'from-indigo-500/15 to-transparent',
-    },
-    {
-        label: 'Pelanggan Aktif',
-        value: (props.customerOverview?.active ?? props.stats.active_customers ?? 0).toLocaleString('id-ID'),
-        detail: `${props.customerOverview?.fo_count ?? 0} FO • ${props.customerOverview?.wireless_count ?? 0} Wireless`,
-        icon: Users,
-        href: '/pelanggan',
-        badge: 'Pelanggan',
-        tone: 'text-purple-600 bg-purple-500/10 border-purple-500/20 dark:text-purple-400',
-        gradient: 'from-purple-500/15 to-transparent',
-    },
-    {
-        label: 'Perangkat di Pelanggan',
-        value: (props.deviceOverview?.total_devices ?? props.stats.total_devices ?? 0).toLocaleString('id-ID'),
-        detail: `${props.deviceOverview?.active_devices ?? 0} Aktif • ${props.deviceOverview?.passive_devices ?? 0} Pasif`,
-        icon: HardDrive,
-        href: canManage.value ? '/rekap-perangkat' : '/pelanggan',
-        badge: 'Perangkat',
-        tone: 'text-teal-600 bg-teal-500/10 border-teal-500/20 dark:text-teal-400',
-        gradient: 'from-teal-500/15 to-transparent',
-    },
-    {
-        label: 'Total Stok Tersedia',
-        value: props.stats.total_remaining.toLocaleString('id-ID'),
-        detail: `${props.lowStock.length} barang menipis`,
-        icon: Boxes,
-        href: '/stok',
-        badge: 'Gudang',
-        tone: 'text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-400',
-        gradient: 'from-sky-500/15 to-transparent',
-    },
-    {
-        label: 'Barang Masuk (Bulan Ini)',
-        value: props.stats.incoming_this_month.toLocaleString('id-ID'),
-        detail: 'Total transaksi inflow',
-        icon: ArrowDownToLine,
-        href: '/barang-masuk',
-        badge: 'Inflow',
-        tone: 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-400',
-        gradient: 'from-emerald-500/15 to-transparent',
-    },
-    {
-        label: 'Barang Keluar (Bulan Ini)',
-        value: props.stats.outgoing_this_month.toLocaleString('id-ID'),
-        detail: 'Total transaksi outflow',
-        icon: ArrowUpFromLine,
-        href: '/barang-keluar',
-        badge: 'Outflow',
-        tone: 'text-[#fb4f00] bg-[#fb4f00]/10 border-[#fb4f00]/20',
-        gradient: 'from-[#fb4f00]/15 to-transparent',
-    },
-]);
+// Primary KPI Cards (5 cards for Teknisi, 6 cards for SPV/Manager/Admin)
+const mainMetrics = computed(() => {
+    if (isTeknisi.value) {
+        return [
+            {
+                label: 'Pelanggan Aktif',
+                value: (props.customerOverview?.active ?? props.stats.active_customers ?? 0).toLocaleString('id-ID'),
+                detail: `${props.customerOverview?.fo_count ?? 0} FO • ${props.customerOverview?.wireless_count ?? 0} Wireless`,
+                icon: Users,
+                href: '/pelanggan',
+                badge: 'Pelanggan',
+                tone: 'text-purple-600 bg-purple-500/10 border-purple-500/20 dark:text-purple-400',
+                gradient: 'from-purple-500/15 to-transparent',
+            },
+            {
+                label: 'Work Order Saya',
+                value: (props.myMetrics?.work_orders ?? 0).toLocaleString('id-ID'),
+                detail: `${props.myMetrics?.work_orders_in_progress ?? 0} dikerjakan • ${props.myMetrics?.work_orders_scheduled ?? 0} terjadwal`,
+                icon: Wrench,
+                href: '/work-orders?my_tasks=true',
+                badge: 'Work Order',
+                tone: 'text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-400',
+                gradient: 'from-indigo-500/15 to-transparent',
+            },
+            {
+                label: 'Preventive Infra',
+                value: (props.myMetrics?.preventive_infra ?? 0).toLocaleString('id-ID'),
+                detail: `${props.myMetrics?.preventive_infra_in_progress ?? 0} dikerjakan • ${props.myMetrics?.preventive_infra_scheduled ?? 0} terjadwal`,
+                icon: Cable,
+                href: '/work-orders/reguler-activity?tab=infra',
+                badge: 'Infra FO',
+                tone: 'text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-400',
+                gradient: 'from-sky-500/15 to-transparent',
+            },
+            {
+                label: 'Preventive BTS/BSC',
+                value: (props.myMetrics?.preventive_bts ?? 0).toLocaleString('id-ID'),
+                detail: `${props.myMetrics?.preventive_bts_in_progress ?? 0} dikerjakan • ${props.myMetrics?.preventive_bts_scheduled ?? 0} terjadwal`,
+                icon: RadioTower,
+                href: '/work-orders/reguler-activity?tab=bts',
+                badge: 'BTS/BSC',
+                tone: 'text-[#fb4f00] bg-[#fb4f00]/10 border-[#fb4f00]/20',
+                gradient: 'from-[#fb4f00]/15 to-transparent',
+            },
+            {
+                label: 'Reguler Visit',
+                value: (props.myMetrics?.regular_visit ?? 0).toLocaleString('id-ID'),
+                detail: `${props.myMetrics?.regular_visit_in_progress ?? 0} dikerjakan • ${props.myMetrics?.regular_visit_scheduled ?? 0} terjadwal`,
+                icon: CalendarClock,
+                href: '/work-orders/reguler-activity?tab=customers',
+                badge: 'Visit',
+                tone: 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-400',
+                gradient: 'from-emerald-500/15 to-transparent',
+            },
+        ];
+    }
+
+    return [
+        {
+            label: 'Operasi Lapangan Berjalan',
+            value: (props.woStats?.active_operations ?? props.stats.active_operations ?? 0).toLocaleString('id-ID'),
+            detail: `${(props.woStats?.in_progress ?? 0) + (props.woStats?.preventive_in_progress ?? 0)} dikerjakan • ${props.woStats?.active_preventives ?? 0} reguler`,
+            icon: Wrench,
+            href: '/work-orders',
+            badge: 'Operasional',
+            tone: 'text-indigo-600 bg-indigo-500/10 border-indigo-500/20 dark:text-indigo-400',
+            gradient: 'from-indigo-500/15 to-transparent',
+        },
+        {
+            label: 'Pelanggan Aktif',
+            value: (props.customerOverview?.active ?? props.stats.active_customers ?? 0).toLocaleString('id-ID'),
+            detail: `${props.customerOverview?.fo_count ?? 0} FO • ${props.customerOverview?.wireless_count ?? 0} Wireless`,
+            icon: Users,
+            href: '/pelanggan',
+            badge: 'Pelanggan',
+            tone: 'text-purple-600 bg-purple-500/10 border-purple-500/20 dark:text-purple-400',
+            gradient: 'from-purple-500/15 to-transparent',
+        },
+        {
+            label: 'Perangkat di Pelanggan',
+            value: (props.deviceOverview?.total_devices ?? props.stats.total_devices ?? 0).toLocaleString('id-ID'),
+            detail: `${props.deviceOverview?.active_devices ?? 0} Aktif • ${props.deviceOverview?.passive_devices ?? 0} Pasif`,
+            icon: HardDrive,
+            href: canManage.value ? '/rekap-perangkat' : '/pelanggan',
+            badge: 'Perangkat',
+            tone: 'text-teal-600 bg-teal-500/10 border-teal-500/20 dark:text-teal-400',
+            gradient: 'from-teal-500/15 to-transparent',
+        },
+        {
+            label: 'Total Stok Tersedia',
+            value: props.stats.total_remaining.toLocaleString('id-ID'),
+            detail: `${props.lowStock.length} barang menipis`,
+            icon: Boxes,
+            href: '/stok',
+            badge: 'Gudang',
+            tone: 'text-sky-600 bg-sky-500/10 border-sky-500/20 dark:text-sky-400',
+            gradient: 'from-sky-500/15 to-transparent',
+        },
+        {
+            label: 'Barang Masuk (Bulan Ini)',
+            value: props.stats.incoming_this_month.toLocaleString('id-ID'),
+            detail: 'Total transaksi inflow',
+            icon: ArrowDownToLine,
+            href: '/barang-masuk',
+            badge: 'Inflow',
+            tone: 'text-emerald-600 bg-emerald-500/10 border-emerald-500/20 dark:text-emerald-400',
+            gradient: 'from-emerald-500/15 to-transparent',
+        },
+        {
+            label: 'Barang Keluar (Bulan Ini)',
+            value: props.stats.outgoing_this_month.toLocaleString('id-ID'),
+            detail: 'Total transaksi outflow',
+            icon: ArrowUpFromLine,
+            href: '/barang-keluar',
+            badge: 'Outflow',
+            tone: 'text-[#fb4f00] bg-[#fb4f00]/10 border-[#fb4f00]/20',
+            gradient: 'from-[#fb4f00]/15 to-transparent',
+        },
+    ];
+});
 
 function formatDateTime(val: string | null | undefined): string {
     if (!val) return '-';
@@ -479,8 +550,8 @@ function woStatusBadge(status: string) {
             </div>
         </div>
 
-        <!-- Primary 6 Metric Cards -->
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <!-- Primary Metric Cards -->
+        <div :class="['grid gap-4 sm:grid-cols-2 lg:grid-cols-3', isTeknisi ? 'xl:grid-cols-5' : 'xl:grid-cols-6']">
             <Link
                 v-for="m in mainMetrics"
                 :key="m.label"
