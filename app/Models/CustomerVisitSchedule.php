@@ -53,6 +53,7 @@ class CustomerVisitSchedule extends Model
         'completed_at',
         'notes',
         'result_summary',
+        'checklist_data',
         'assigned_by',
         'completed_by',
     ];
@@ -69,6 +70,7 @@ class CustomerVisitSchedule extends Model
             'team_technician_ids' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'checklist_data' => 'array',
         ];
     }
 

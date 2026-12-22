@@ -111,11 +111,21 @@ class CustomerVisitController extends Controller
 
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'max:2000'],
+            'checklist_data' => ['nullable', 'string'],
         ]);
+
+        $checklistData = null;
+        if (! empty($validated['checklist_data'])) {
+            $decoded = json_decode($validated['checklist_data'], true);
+            if (is_array($decoded)) {
+                $checklistData = $decoded;
+            }
+        }
 
         $schedule->update([
             'status' => CustomerVisitSchedule::STATUS_COMPLETED,
             'result_summary' => trim($validated['result_summary']),
+            'checklist_data' => $checklistData,
             'completed_at' => now(),
             'completed_by' => $user->id,
         ]);

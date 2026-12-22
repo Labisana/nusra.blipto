@@ -19,6 +19,7 @@ import {
     X,
 } from '@lucide/vue';
 import { ref } from 'vue';
+import CustomerVisitReportModal from '@/components/CustomerVisitReportModal.vue';
 import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
 import { useRole } from '@/composables/useRole';
 
@@ -71,6 +72,7 @@ type CustomerVisitRow = {
     customer_alamat: string;
     customer_kontak: string | null;
     customer_lastmile: string | null;
+    customer_service?: string | null;
     customer_bts: string | null;
     visit_cycle: '1_BULAN' | '3_BULAN';
     cycle_label: string;
@@ -202,11 +204,8 @@ const scheduleVisitForm = useForm({
     notes: '',
 });
 
-// Customer Visit Complete Modal
+// Customer Visit Complete Modal (6-step Berita Acara + Conota + Word)
 const showCustomerCompleteModal = ref(false);
-const completeVisitForm = useForm({
-    result_summary: '',
-});
 
 function switchTab(nextTab: 'bts' | 'customers') {
     activeTab.value = nextTab;
@@ -332,21 +331,12 @@ function startCustomerVisit(cv: CustomerVisitRow) {
 
 function openCustomerCompleteModal(cv: CustomerVisitRow) {
     activeCustomerVisit.value = cv;
-    completeVisitForm.result_summary = cv.result_summary || '';
-    completeVisitForm.clearErrors();
     showCustomerCompleteModal.value = true;
 }
 
-function submitCustomerComplete() {
-    if (!activeCustomerVisit.value) return;
-    completeVisitForm.post(`/work-orders/customer-visits/${activeCustomerVisit.value.id}/complete`, {
-        preserveScroll: true,
-        onSuccess: () => {
-            showCustomerCompleteModal.value = false;
-            activeCustomerVisit.value = null;
-            completeVisitForm.reset();
-        },
-    });
+function closeCustomerCompleteModal() {
+    showCustomerCompleteModal.value = false;
+    activeCustomerVisit.value = null;
 }
 
 function formatMonthLabel(ym: string): string {
@@ -1289,62 +1279,10 @@ function formatMonthLabel(ym: string): string {
         </div>
     </div>
 
-    <!-- Modal Laporan Hasil Regular Visit Pelanggan -->
-    <div
-        v-if="showCustomerCompleteModal && activeCustomerVisit"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-    >
-        <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-xl">
-            <div class="flex items-center justify-between border-b border-border px-5 py-4">
-                <div>
-                    <h3 class="text-sm font-bold text-foreground">
-                        Hasil Regular Visit — {{ activeCustomerVisit.customer_name }}
-                    </h3>
-                    <p class="text-[11px] text-muted-foreground">
-                        {{ activeCustomerVisit.reference_code }} · {{ activeCustomerVisit.cycle_label }}
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted"
-                    @click="showCustomerCompleteModal = false"
-                >
-                    <X class="size-4" />
-                </button>
-            </div>
-
-            <form class="space-y-4 p-5 text-xs" @submit.prevent="submitCustomerComplete">
-                <div>
-                    <label class="font-semibold text-foreground">Ringkasan Hasil Kunjungan &amp; Kondisi Layanan *</label>
-                    <textarea
-                        v-model="completeVisitForm.result_summary"
-                        rows="4"
-                        required
-                        placeholder="Tuliskan hasil pengecekan link, redaman/sinyal, kondisi perangkat pelanggan, dan catatan tindak lanjut..."
-                        class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
-                    ></textarea>
-                    <p v-if="completeVisitForm.errors.result_summary" class="mt-1 text-[11px] text-rose-600">
-                        {{ completeVisitForm.errors.result_summary }}
-                    </p>
-                </div>
-
-                <div class="flex justify-end gap-2 border-t border-border pt-3">
-                    <button
-                        type="button"
-                        class="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"
-                        @click="showCustomerCompleteModal = false"
-                    >
-                        Batal
-                    </button>
-                    <button
-                        type="submit"
-                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-50"
-                        :disabled="completeVisitForm.processing"
-                    >
-                        {{ completeVisitForm.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
+    <!-- Modal Berita Acara 6-Langkah & Dokumentasi Word Regular Visit Pelanggan -->
+    <CustomerVisitReportModal
+        :open="showCustomerCompleteModal"
+        :schedule="activeCustomerVisit"
+        @close="closeCustomerCompleteModal"
+    />
 </template>

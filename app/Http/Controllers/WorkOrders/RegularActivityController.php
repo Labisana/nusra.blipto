@@ -183,7 +183,7 @@ class RegularActivityController extends Controller
         // 2. Jadwal Regular Visit Pelanggan (/1 Bulan & /3 Bulan)
         $visitBaseQuery = CustomerVisitSchedule::query()
             ->with([
-                'customer:id,nama_pelanggan,cid,tipe_pelanggan,alamat,kontak,visit,bts_bsc_id,lastmile',
+                'customer:id,nama_pelanggan,cid,tipe_pelanggan,alamat,kontak,visit,bts_bsc_id,lastmile,service',
                 'customer.btsBsc:id,nama',
                 'assignedTechnician:id,name,email,role',
                 'assigner:id,name',
@@ -269,6 +269,7 @@ class RegularActivityController extends Controller
                     'customer_alamat' => $cv->customer?->alamat ?? '-',
                     'customer_kontak' => $cv->customer?->kontak,
                     'customer_lastmile' => $cv->customer?->lastmile,
+                    'customer_service' => $cv->customer?->service,
                     'customer_bts' => $cv->customer?->btsBsc?->nama,
                     'visit_cycle' => $cv->visit_cycle,
                     'cycle_label' => $cv->cycleLabel(),
