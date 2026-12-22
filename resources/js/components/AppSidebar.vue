@@ -130,11 +130,6 @@ const mainNavItems = computed<NavItem[]>(() => {
             href: '/work-orders?type=dismantle',
             icon: Unplug,
         },
-        {
-            title: 'Reguler Activity',
-            href: '/work-orders/reguler-activity',
-            icon: CalendarCheck2,
-        },
     ];
 
     items.push({
@@ -142,6 +137,12 @@ const mainNavItems = computed<NavItem[]>(() => {
         href: '/work-orders',
         icon: ClipboardList,
         items: workOrderSubItems,
+    });
+
+    items.push({
+        title: 'Reguler Activity',
+        href: '/work-orders/reguler-activity',
+        icon: CalendarCheck2,
     });
 
     if (isSpv.value || canApprove.value) {

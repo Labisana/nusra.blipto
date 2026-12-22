@@ -29,7 +29,6 @@ defineOptions({
     layout: {
         breadcrumbs: [
             { title: 'Dashboard', href: '/dashboard' },
-            { title: 'Work Order', href: '/work-orders' },
             { title: 'Reguler Activity', href: '/work-orders/reguler-activity' },
         ],
     },
