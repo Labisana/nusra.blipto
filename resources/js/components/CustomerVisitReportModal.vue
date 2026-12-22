@@ -17,6 +17,7 @@ import {
 } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
 import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
+import SignaturePad from '@/components/SignaturePad.vue';
 import {
     downloadCustomerVisitWordDoc,
     type CustomerVisitDocMeta,
@@ -80,6 +81,12 @@ const metaForm = reactive({
     notesLastmile: '',
     notesManage: '',
 });
+
+// Bubuhan Tanda Tangan Tim Teknis & Pelanggan (hanya masuk ke dokumen Word .docx)
+const technicianSignature = ref<string | null>(null);
+const technicianSignerName = ref('');
+const customerSignature = ref<string | null>(null);
+const customerSignerName = ref('');
 
 const internetSlots = ref<PhotoSlot[]>([]);
 const cpeSlots = ref<PhotoSlot[]>([]);
@@ -173,6 +180,11 @@ function resetModalState() {
     metaForm.notesCpe = '';
     metaForm.notesLastmile = '';
     metaForm.notesManage = '';
+
+    technicianSignature.value = null;
+    technicianSignerName.value = officersDisplay.value !== '-' ? officersDisplay.value : '';
+    customerSignature.value = null;
+    customerSignerName.value = '';
 
     activeTab.value = 'internet';
     errorMessage.value = '';
@@ -287,6 +299,10 @@ const docMeta = computed<CustomerVisitDocMeta>(() => ({
     lastmileType: metaForm.lastmileType,
     officers: officersDisplay.value,
     summary: metaForm.resultSummary,
+    technicianSignatureDataUrl: technicianSignature.value,
+    technicianSignerName: technicianSignerName.value || officersDisplay.value,
+    customerSignatureDataUrl: customerSignature.value,
+    customerSignerName: customerSignerName.value || metaForm.picName,
 }));
 
 const docSections = computed<VisitDocSection[]>(() => {
@@ -370,6 +386,12 @@ function submitReport() {
             manage_service: metaForm.notesManage,
         },
         photo_count_in_word: totalPhotosCount.value,
+        signatures: {
+            technician_name: technicianSignerName.value || officersDisplay.value,
+            technician_signed: Boolean(technicianSignature.value),
+            customer_name: customerSignerName.value || metaForm.picName,
+            customer_signed: Boolean(customerSignature.value),
+        },
     };
 
     submitting.value = true;
@@ -877,8 +899,34 @@ function submitReport() {
                             class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
                         ></textarea>
                         <p class="text-[11px] text-muted-foreground">
-                            Semua foto dokumentasi dimasukkan langsung ke file Word (.docx) pada Tab 6 dan tidak membebani database.
+                            Semua foto dokumentasi dan tanda tangan dimasukkan langsung ke file Word (.docx) pada Tab 6 dan tidak membebani database.
                         </p>
+                    </div>
+
+                    <!-- Bubuhan Tanda Tangan Tim Teknis & Pelanggan -->
+                    <div class="space-y-2 border-t border-border pt-4">
+                        <div>
+                            <h3 class="font-bold text-foreground">Bubuhan Tanda Tangan Berita Acara</h3>
+                            <p class="text-[11px] text-muted-foreground">
+                                Bubuhkan tanda tangan Tim Teknis yang memproses dan Pelanggan / PIC Site di bawah ini.
+                            </p>
+                        </div>
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <SignaturePad
+                                v-model="technicianSignature"
+                                v-model:signer-name="technicianSignerName"
+                                title="Tim Teknis BLiP"
+                                subtitle="Petugas yang memproses reguler visit"
+                                :signer-placeholder="officersDisplay || 'Nama Tim Teknis'"
+                            />
+                            <SignaturePad
+                                v-model="customerSignature"
+                                v-model:signer-name="customerSignerName"
+                                title="Pelanggan / PIC Site"
+                                subtitle="Perwakilan / PIC pelanggan"
+                                :signer-placeholder="metaForm.picName || schedule.customer_name || 'Nama Pelanggan / PIC'"
+                            />
+                        </div>
                     </div>
                 </template>
 
@@ -979,6 +1027,47 @@ function submitReport() {
                             <div class="text-[11px]">
                                 <strong>*Catatan :</strong> {{ sec.note || '-' }}
                             </div>
+                        </div>
+
+                        <!-- Preview Pengesahan / Tanda Tangan -->
+                        <div class="border-t pt-4 space-y-2">
+                            <div class="font-bold text-xs uppercase tracking-wide">PENGESAHAN / TANDA TANGAN</div>
+                            <table class="w-full border-collapse border border-slate-300 text-xs">
+                                <tbody>
+                                    <tr>
+                                        <td class="w-1/2 border border-slate-300 p-3 text-center">
+                                            <div class="font-bold">Tim Teknis BLiP</div>
+                                            <div class="my-2 flex h-20 items-center justify-center">
+                                                <img
+                                                    v-if="technicianSignature"
+                                                    :src="technicianSignature"
+                                                    alt="TTD Tim Teknis"
+                                                    class="max-h-full max-w-full object-contain"
+                                                />
+                                                <span v-else class="text-[10px] italic text-slate-400">(Belum ditandatangani)</span>
+                                            </div>
+                                            <div class="font-bold">
+                                                ( {{ technicianSignerName || officersDisplay || '..............................' }} )
+                                            </div>
+                                        </td>
+                                        <td class="w-1/2 border border-slate-300 p-3 text-center">
+                                            <div class="font-bold">Pelanggan / PIC Site</div>
+                                            <div class="my-2 flex h-20 items-center justify-center">
+                                                <img
+                                                    v-if="customerSignature"
+                                                    :src="customerSignature"
+                                                    alt="TTD Pelanggan"
+                                                    class="max-h-full max-w-full object-contain"
+                                                />
+                                                <span v-else class="text-[10px] italic text-slate-400">(Belum ditandatangani)</span>
+                                            </div>
+                                            <div class="font-bold">
+                                                ( {{ customerSignerName || metaForm.picName || '..............................' }} )
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </template>

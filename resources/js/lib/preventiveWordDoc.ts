@@ -36,7 +36,26 @@ export type PreventiveDocMeta = {
     finishedAt: string;
     officers: string;
     summary: string;
+    technicianSignatureDataUrl?: string | null;
+    technicianSignerName?: string;
+    customerSignatureDataUrl?: string | null;
+    customerSignerName?: string;
 };
+
+function dataUrlToUint8Array(dataUrl: string | null | undefined): Uint8Array | null {
+    if (!dataUrl || !dataUrl.includes(',')) return null;
+    try {
+        const base64 = dataUrl.split(',')[1];
+        const bin = atob(base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes;
+    } catch {
+        return null;
+    }
+}
 
 /**
  * Mengonversi File gambar (JPG/PNG/WEBP) ke JPEG Uint8Array berukuran proporsional
@@ -399,6 +418,91 @@ export async function generatePreventiveWordBlob(
             }),
         );
     }
+
+    // Blok Tanda Tangan Tim Teknis BLiP & Pelanggan / PIC Site
+    const techSigBytes = dataUrlToUint8Array(meta.technicianSignatureDataUrl);
+    const custSigBytes = dataUrlToUint8Array(meta.customerSignatureDataUrl);
+
+    const makeSigCell = (roleTitle: string, bytes: Uint8Array | null, signerName: string): TableCell =>
+        new TableCell({
+            width: { size: 50, type: WidthType.PERCENTAGE },
+            borders: cellBorder,
+            margins: { top: 100, bottom: 100, left: 100, right: 100 },
+            children: [
+                new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { after: 80 },
+                    children: [new TextRun({ text: roleTitle, bold: true, size: 20 })],
+                }),
+                bytes
+                    ? new Paragraph({
+                          alignment: AlignmentType.CENTER,
+                          spacing: { before: 40, after: 60 },
+                          children: [
+                              new ImageRun({
+                                  type: 'png',
+                                  data: bytes,
+                                  transformation: { width: 170, height: 65 },
+                              }),
+                          ],
+                      })
+                    : new Paragraph({
+                          alignment: AlignmentType.CENTER,
+                          spacing: { before: 320, after: 320 },
+                          children: [
+                              new TextRun({
+                                  text: '(Belum ditandatangani)',
+                                  italics: true,
+                                  size: 16,
+                                  color: '999999',
+                              }),
+                          ],
+                      }),
+                new Paragraph({
+                    alignment: AlignmentType.CENTER,
+                    spacing: { before: 40 },
+                    children: [
+                        new TextRun({
+                            text: `( ${signerName?.trim() || '..............................'} )`,
+                            bold: true,
+                            size: 19,
+                        }),
+                    ],
+                }),
+            ],
+        });
+
+    docChildren.push(
+        new Paragraph({
+            spacing: { before: 240, after: 100 },
+            children: [
+                new TextRun({
+                    text: 'PENGESAHAN / TANDA TANGAN',
+                    bold: true,
+                    size: 21,
+                }),
+            ],
+        }),
+        new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: [
+                new TableRow({
+                    children: [
+                        makeSigCell(
+                            'Tim Teknis BLiP',
+                            techSigBytes,
+                            meta.technicianSignerName || meta.officers || '',
+                        ),
+                        makeSigCell(
+                            'Pelanggan / PIC Site',
+                            custSigBytes,
+                            meta.customerSignerName || '',
+                        ),
+                    ],
+                }),
+            ],
+        }),
+    );
 
     const doc = new Document({
         sections: [

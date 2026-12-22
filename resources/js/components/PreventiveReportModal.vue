@@ -15,6 +15,7 @@ import {
 } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
 import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
+import SignaturePad from '@/components/SignaturePad.vue';
 import {
     type DocPhotoEntry,
     type DocSectionInput,
@@ -194,6 +195,12 @@ const activeTab = ref<'tower' | 'civil' | 'electrical' | 'ups' | 'summary' | 'wo
 const checklist = reactive(createInitialChecklist());
 const isGeneratingWord = ref(false);
 const hasDownloadedWord = ref(false);
+
+// Bubuhan Tanda Tangan Tim Teknis & Pelanggan / PIC Site (hanya masuk ke dokumen Word .docx)
+const technicianSignature = ref<string | null>(null);
+const technicianSignerName = ref('');
+const customerSignature = ref<string | null>(null);
+const customerSignerName = ref('');
 
 // State Kamera Real & Sinkron Conota
 const cameraOpen = ref(false);
@@ -470,6 +477,10 @@ async function downloadWordDocument() {
                 finishedAt: todayFormatted.value,
                 officers: officersText.value,
                 summary: form.result_summary,
+                technicianSignatureDataUrl: technicianSignature.value,
+                technicianSignerName: technicianSignerName.value || officersText.value,
+                customerSignatureDataUrl: customerSignature.value,
+                customerSignerName: customerSignerName.value,
             },
             wordSections.value,
         );
@@ -511,6 +522,12 @@ function submit() {
         ups_batteries: checklist.ups_batteries,
         ups_output: checklist.ups_output,
         ups_note: checklist.ups_note,
+        signatures: {
+            technician_name: technicianSignerName.value || officersText.value,
+            technician_signed: Boolean(technicianSignature.value),
+            customer_name: customerSignerName.value,
+            customer_signed: Boolean(customerSignature.value),
+        },
     };
 
     form.checklist_data = JSON.stringify(payloadChecklist);
@@ -1367,6 +1384,34 @@ const tabs = [
                                     </div>
                                 </div>
                             </div>
+
+                            <!-- Bubuhan Tanda Tangan Tim Teknis & Pelanggan / PIC Site -->
+                            <div class="space-y-2 border-t border-border/70 pt-4">
+                                <div>
+                                    <h4 class="text-xs font-bold text-foreground">
+                                        Bubuhan Tanda Tangan Berita Acara
+                                    </h4>
+                                    <p class="text-[11px] text-muted-foreground">
+                                        Tanda tangan Tim Teknis yang bertugas dan Pelanggan / PIC Site akan otomatis masuk ke dokumen Word (.docx).
+                                    </p>
+                                </div>
+                                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <SignaturePad
+                                        v-model="technicianSignature"
+                                        v-model:signer-name="technicianSignerName"
+                                        title="Tim Teknis BLiP"
+                                        subtitle="Petugas yang memproses preventive"
+                                        :signer-placeholder="officersText || 'Nama Tim Teknis'"
+                                    />
+                                    <SignaturePad
+                                        v-model="customerSignature"
+                                        v-model:signer-name="customerSignerName"
+                                        title="Pelanggan / PIC Site"
+                                        subtitle="Pengelola lokasi / perwakilan pelanggan"
+                                        signer-placeholder="Nama Pelanggan / PIC Site"
+                                    />
+                                </div>
+                            </div>
                         </div>
 
                         <!-- TAB 6: PREVIEW & DOWNLOAD DOKUMEN WORD (.DOCX) -->
@@ -1507,6 +1552,49 @@ const tabs = [
                                     <p class="text-[11px] italic text-slate-700">
                                         *Catatan : {{ sec.note?.trim() || '-' }}
                                     </p>
+                                </div>
+
+                                <!-- Preview Pengesahan / Tanda Tangan -->
+                                <div class="border-t border-slate-300 pt-4 space-y-2">
+                                    <div class="text-xs font-extrabold uppercase tracking-wide text-slate-800">
+                                        PENGESAHAN / TANDA TANGAN
+                                    </div>
+                                    <table class="w-full border-collapse border border-slate-300 text-xs">
+                                        <tbody>
+                                            <tr>
+                                                <td class="w-1/2 border border-slate-300 p-3 text-center">
+                                                    <div class="font-bold text-slate-800">Tim Teknis BLiP</div>
+                                                    <div class="my-2 flex h-20 items-center justify-center">
+                                                        <img
+                                                            v-if="technicianSignature"
+                                                            :src="technicianSignature"
+                                                            alt="TTD Tim Teknis"
+                                                            class="max-h-full max-w-full object-contain"
+                                                        />
+                                                        <span v-else class="text-[10px] italic text-slate-400">(Belum ditandatangani)</span>
+                                                    </div>
+                                                    <div class="font-bold text-slate-800">
+                                                        ( {{ technicianSignerName || officersText || '..............................' }} )
+                                                    </div>
+                                                </td>
+                                                <td class="w-1/2 border border-slate-300 p-3 text-center">
+                                                    <div class="font-bold text-slate-800">Pelanggan / PIC Site</div>
+                                                    <div class="my-2 flex h-20 items-center justify-center">
+                                                        <img
+                                                            v-if="customerSignature"
+                                                            :src="customerSignature"
+                                                            alt="TTD Pelanggan"
+                                                            class="max-h-full max-w-full object-contain"
+                                                        />
+                                                        <span v-else class="text-[10px] italic text-slate-400">(Belum ditandatangani)</span>
+                                                    </div>
+                                                    <div class="font-bold text-slate-800">
+                                                        ( {{ customerSignerName || '..............................' }} )
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
                                 </div>
                             </div>
                         </div>
