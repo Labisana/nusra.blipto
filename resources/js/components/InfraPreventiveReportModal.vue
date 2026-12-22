@@ -8,6 +8,7 @@ import {
     FileText,
     Network,
     PenTool,
+    Plus,
     Trash2,
     Upload,
     X,
@@ -42,8 +43,12 @@ export type InfraScheduleProp = {
 };
 
 type CheckRow = {
+    uid: string;
     code: string;
+    baseCode: string;
     label: string;
+    editable?: boolean;
+    removable?: boolean;
     status: 'OK' | 'NOK' | 'NA';
     keterangan: string;
     file: File | null;
@@ -89,17 +94,17 @@ function resetState() {
     revokeChecks(nodeChecks.value);
 
     cableChecks.value = [
-        { code: '1.1', label: 'Kondisi Jalur Kabel FO (Udara / Darat)', status: 'OK', keterangan: '', file: null, preview: null },
-        { code: '1.2', label: 'Kondisi Tiang, Clamp & Aksesoris', status: 'OK', keterangan: '', file: null, preview: null },
-        { code: '1.3', label: 'Kondisi Slack / Coil Kabel FO', status: 'OK', keterangan: '', file: null, preview: null },
-        { code: '1.4', label: 'Kondisi Penyeberangan / Area Rawan', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '1.1', code: '1.1', baseCode: '1.1', label: 'Kondisi Jalur Kabel FO (Udara / Darat)', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '1.2', code: '1.2', baseCode: '1.2', label: 'Kondisi Tiang, Clamp & Aksesoris', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '1.3', code: '1.3', baseCode: '1.3', label: 'Kondisi Slack / Coil Kabel FO', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '1.4', code: '1.4', baseCode: '1.4', label: 'Kondisi Penyeberangan / Area Rawan', status: 'OK', keterangan: '', file: null, preview: null },
     ];
 
     nodeChecks.value = [
-        { code: '2.1', label: 'Kondisi Box ODC & Pelabelan', status: 'OK', keterangan: '', file: null, preview: null },
-        { code: '2.2', label: 'Kondisi Joint Box (JB) / Closure', status: 'OK', keterangan: '', file: null, preview: null },
-        { code: '2.3', label: 'Kondisi Box ODP & Splitter', status: 'OK', keterangan: '', file: null, preview: null },
-        { code: '2.4', label: 'Pengukuran Redaman / Core (dBm)', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '2.1', code: '2.1', baseCode: '2.1', label: 'Kondisi Box ODC & Pelabelan', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '2.2', code: '2.2', baseCode: '2.2', label: 'Kondisi Joint Box (JB) / Closure', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '2.3', code: '2.3', baseCode: '2.3', label: 'Kondisi Box ODP & Splitter', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '2.4', code: '2.4', baseCode: '2.4', label: 'Pengukuran Redaman / Core (dBm)', status: 'OK', keterangan: '', file: null, preview: null },
     ];
 
     notesForm.cableNote = '';
@@ -171,6 +176,61 @@ function removePhoto(row: CheckRow) {
     if (row.preview) URL.revokeObjectURL(row.preview);
     row.file = null;
     row.preview = null;
+}
+
+function duplicateCheckItem(section: 'cable' | 'nodes', row: CheckRow) {
+    const list = section === 'cable' ? cableChecks.value : nodeChecks.value;
+    const sameBase = list.filter((r) => r.baseCode === row.baseCode);
+    const nextNum = sameBase.length + 1;
+    const baseLabel = row.label.replace(/\s+#\d+$/, '');
+
+    // Sisipkan tepat setelah item terakhir dengan baseCode yang sama agar terkelompok rapi
+    let insertIdx = list.length;
+    for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].baseCode === row.baseCode) {
+            insertIdx = i + 1;
+            break;
+        }
+    }
+
+    list.splice(insertIdx, 0, {
+        uid: `${row.baseCode}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        code: `${row.baseCode}.${nextNum}`,
+        baseCode: row.baseCode,
+        label: `${baseLabel} #${nextNum}`,
+        editable: true,
+        removable: true,
+        status: 'OK',
+        keterangan: '',
+        file: null,
+        preview: null,
+    });
+}
+
+function addCustomCheckItem(section: 'cable' | 'nodes') {
+    const list = section === 'cable' ? cableChecks.value : nodeChecks.value;
+    const prefix = section === 'cable' ? '1' : '2';
+    const nextIdx = list.length + 1;
+    list.push({
+        uid: `custom_${prefix}_${Date.now()}`,
+        code: `${prefix}.${nextIdx}`,
+        baseCode: `${prefix}.${nextIdx}`,
+        label: section === 'cable' ? `Titik Jalur / Tiang / Slack #${nextIdx}` : `Titik ODC / JB / ODP #${nextIdx}`,
+        editable: true,
+        removable: true,
+        status: 'OK',
+        keterangan: '',
+        file: null,
+        preview: null,
+    });
+}
+
+function removeCheckItem(section: 'cable' | 'nodes', uid: string) {
+    const list = section === 'cable' ? cableChecks.value : nodeChecks.value;
+    const idx = list.findIndex((r) => r.uid === uid);
+    if (idx === -1) return;
+    if (list[idx].preview) URL.revokeObjectURL(list[idx].preview!);
+    list.splice(idx, 1);
 }
 
 const totalPhotos = computed(() =>
@@ -357,15 +417,39 @@ function submitReport() {
             <!-- Content -->
             <div class="flex-1 overflow-y-auto p-4 sm:p-5 text-xs space-y-4">
                 <template v-if="activeTab === 'cable' || activeTab === 'nodes'">
+                    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2">
+                        <span class="text-[11px] text-muted-foreground">
+                            Jika terdapat lebih dari 1 titik (mis. beberapa Tiang, Slack, ODC, JB, atau ODP), klik tombol <strong class="text-foreground">+ Tambah</strong> pada item terkait atau tambah item baru.
+                        </span>
+                        <button
+                            type="button"
+                            class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#fb4f00]/10 px-2.5 py-1 text-[11px] font-bold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white transition-colors"
+                            @click="addCustomCheckItem(activeTab)"
+                        >
+                            <Plus class="size-3.5" />
+                            <span>Tambah Item Baru</span>
+                        </button>
+                    </div>
+
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div
                             v-for="row in activeTab === 'cable' ? cableChecks : nodeChecks"
-                            :key="row.code"
+                            :key="row.uid"
                             class="rounded-xl border border-border bg-background p-3 space-y-2"
                         >
-                            <div class="flex items-center justify-between gap-2">
-                                <span class="font-bold text-foreground">{{ row.code }} {{ row.label }}</span>
-                                <div class="flex gap-1">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <div v-if="row.editable" class="flex items-center gap-1.5">
+                                        <span class="shrink-0 font-mono text-[11px] font-bold text-[#fb4f00]">{{ row.code }}</span>
+                                        <input
+                                            v-model="row.label"
+                                            type="text"
+                                            class="w-full rounded border border-border bg-muted/30 px-2 py-0.5 text-xs font-bold focus:border-[#fb4f00] focus:outline-none"
+                                        />
+                                    </div>
+                                    <span v-else class="font-bold text-foreground">{{ row.code }} {{ row.label }}</span>
+                                </div>
+                                <div class="flex shrink-0 items-center gap-1">
                                     <button
                                         v-for="st in (['OK', 'NOK', 'NA'] as const)"
                                         :key="st"
@@ -383,6 +467,15 @@ function submitReport() {
                                         @click="row.status = st"
                                     >
                                         {{ st }}
+                                    </button>
+                                    <button
+                                        v-if="row.removable"
+                                        type="button"
+                                        class="ml-0.5 rounded p-1 text-rose-500 hover:bg-rose-500/10"
+                                        title="Hapus item tambahan ini"
+                                        @click="removeCheckItem(activeTab, row.uid)"
+                                    >
+                                        <X class="size-3.5" />
                                     </button>
                                 </div>
                             </div>
@@ -405,20 +498,31 @@ function submitReport() {
                                 </button>
                             </div>
 
-                            <div class="flex flex-wrap gap-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#e04600]"
+                                        @click="openCamera(row)"
+                                    >
+                                        <Camera class="size-3.5" />
+                                        Kamera Conota
+                                    </button>
+                                    <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-muted">
+                                        <Upload class="size-3.5" />
+                                        Galeri / File
+                                        <input type="file" accept="image/*" class="hidden" @change="onFilePicked(row, $event)" />
+                                    </label>
+                                </div>
                                 <button
                                     type="button"
-                                    class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#e04600]"
-                                    @click="openCamera(row)"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#fb4f00]/50 px-2 py-1 text-[10px] font-bold text-[#fb4f00] hover:bg-[#fb4f00]/10"
+                                    title="Tambah titik lain untuk jenis pengecekan ini"
+                                    @click="duplicateCheckItem(activeTab, row)"
                                 >
-                                    <Camera class="size-3.5" />
-                                    Kamera Conota
+                                    <Plus class="size-3" />
+                                    <span>Tambah</span>
                                 </button>
-                                <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] font-semibold hover:bg-muted">
-                                    <Upload class="size-3.5" />
-                                    Galeri / File
-                                    <input type="file" accept="image/*" class="hidden" @change="onFilePicked(row, $event)" />
-                                </label>
                             </div>
                         </div>
                     </div>
