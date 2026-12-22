@@ -40,7 +40,6 @@ class RegularActivityController extends Controller
 
         $status = (string) $request->input('status', 'semua');
         $visitCycle = (string) $request->input('visit_cycle', 'semua');
-        $targetWeek = $request->integer('week');
         $btsId = $request->integer('bts_bsc_id');
         $technicianId = $request->integer('technician_id');
         $search = $request->string('q')->toString();
@@ -48,10 +47,22 @@ class RegularActivityController extends Controller
         $workingWeeks = $preventiveService->getWorkingWeeks($month);
         $currentWeek = $preventiveService->resolveCurrentWeek($month, $workingWeeks);
 
-        // Pastikan seluruh jadwal regular visit pelanggan untuk bulan berjalan terbentuk otomatis
+        // Default ke minggu berjalan agar rekomendasi jadwal minggu ini langsung tampil; 'all' untuk semua minggu
+        $weekParam = $request->input('week');
+        if ($weekParam === 'all') {
+            $selectedWeek = null;
+        } elseif (is_numeric($weekParam) && (int) $weekParam >= 1 && (int) $weekParam <= 4) {
+            $selectedWeek = (int) $weekParam;
+        } else {
+            $selectedWeek = $currentWeek;
+        }
+
+        // Pastikan seluruh rekomendasi jadwal preventive BTS/BSC & regular visit pelanggan untuk bulan ini tersedia
+        $preventiveService->ensureMonthlySchedules($month);
         $visitAllocation = $customerVisitService->ensureMonthlySchedules($month);
 
-        // Ambil hanya jadwal yang SUDAH diberikan/ditentukan oleh SPV/Manager
+        // 1. Preventive BTS / BSC
+        // SPV / Manager melihat seluruh rekomendasi minggu berjalan (termasuk PENDING_SCHEDULE), Teknisi hanya yang ditugaskan
         $baseQuery = BtsPreventiveSchedule::query()
             ->with([
                 'btsBsc:id,nama,alamat,monthly_visit_quota',
@@ -60,13 +71,49 @@ class RegularActivityController extends Controller
                 'completer:id,name',
             ])
             ->forPeriod($month)
-            ->where('status', '!=', BtsPreventiveSchedule::STATUS_PENDING_SCHEDULE)
-            ->whereNotNull('scheduled_date')
-            ->when($isTeknisi, fn ($q) => $q->forTechnician($user->id));
+            ->when($isTeknisi, function ($q) use ($user) {
+                $q->where('status', '!=', BtsPreventiveSchedule::STATUS_PENDING_SCHEDULE)
+                    ->whereNotNull('scheduled_date')
+                    ->forTechnician($user->id);
+            });
 
-        $allAssigned = (clone $baseQuery)->get();
+        $allMonthBts = (clone $baseQuery)->get();
+
+        $btsWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allMonthBts, $currentWeek) {
+            $weekNum = (int) $w['week'];
+            $inWeek = $allMonthBts->filter(fn (BtsPreventiveSchedule $s) => (int) $s->target_week === $weekNum);
+            $carryOver = $allMonthBts->filter(
+                fn (BtsPreventiveSchedule $s) => (int) $s->target_week < $weekNum && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED
+            );
+
+            return [
+                'week' => $weekNum,
+                'label' => $w['label'],
+                'range_label' => $w['range_label'],
+                'start_date' => $w['start_date'],
+                'end_date' => $w['end_date'],
+                'is_current' => $weekNum === $currentWeek,
+                'total' => $inWeek->count(),
+                'carry_over' => $carryOver->count(),
+                'recommended_total' => $inWeek->count() + $carryOver->count(),
+                'pending' => $inWeek->where('status', BtsPreventiveSchedule::STATUS_PENDING_SCHEDULE)->count()
+                    + $carryOver->where('status', BtsPreventiveSchedule::STATUS_PENDING_SCHEDULE)->count(),
+                'scheduled' => $inWeek->where('status', BtsPreventiveSchedule::STATUS_SCHEDULED)->count(),
+                'in_progress' => $inWeek->where('status', BtsPreventiveSchedule::STATUS_IN_PROGRESS)->count(),
+                'completed' => $inWeek->where('status', BtsPreventiveSchedule::STATUS_COMPLETED)->count(),
+            ];
+        })->values();
 
         $filteredSchedules = $baseQuery
+            ->when($selectedWeek !== null, function ($q) use ($selectedWeek) {
+                $q->where(function ($sub) use ($selectedWeek) {
+                    $sub->where('target_week', $selectedWeek)
+                        ->orWhere(function ($carry) use ($selectedWeek) {
+                            $carry->where('target_week', '<', $selectedWeek)
+                                ->where('status', '!=', BtsPreventiveSchedule::STATUS_COMPLETED);
+                        });
+                });
+            })
             ->when($status !== 'semua' && filled($status), fn ($q) => $q->where('status', $status))
             ->when($btsId > 0, fn ($q) => $q->where('bts_bsc_id', $btsId))
             ->when(! $isTeknisi && $technicianId > 0, fn ($q) => $q->forTechnician($technicianId))
@@ -78,11 +125,13 @@ class RegularActivityController extends Controller
                         ->orWhereHas('assignedTechnician', fn ($t) => $t->where('name', 'like', "%{$search}%"));
                 });
             })
-            ->orderByRaw("CASE status WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'COMPLETED' THEN 3 ELSE 4 END")
+            ->orderByRaw("CASE status WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'PENDING_SCHEDULE' THEN 3 WHEN 'COMPLETED' THEN 4 ELSE 5 END")
+            ->orderBy('target_week')
             ->orderBy('scheduled_date')
             ->orderBy('visit_sequence')
             ->get()
-            ->map(function (BtsPreventiveSchedule $s) use ($user, $currentWeek) {
+            ->map(function (BtsPreventiveSchedule $s) use ($user, $selectedWeek, $currentWeek) {
+                $refWeek = $selectedWeek ?? $currentWeek;
                 $isAssignedToMe = $s->assigned_technician_id === $user->id
                     || in_array($user->id, $s->team_technician_ids ?? [], true);
 
@@ -96,7 +145,7 @@ class RegularActivityController extends Controller
                     'period_month' => $s->period_month,
                     'visit_sequence' => $s->visit_sequence,
                     'target_week' => (int) $s->target_week,
-                    'is_carry_over' => $s->target_week < $currentWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED,
+                    'is_carry_over' => $s->target_week < $refWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED,
                     'scheduled_date' => $s->scheduled_date?->format('Y-m-d'),
                     'assigned_technician_id' => $s->assigned_technician_id,
                     'assigned_technician' => $s->assignedTechnician ? [
@@ -104,6 +153,7 @@ class RegularActivityController extends Controller
                         'name' => $s->assignedTechnician->name,
                         'email' => $s->assignedTechnician->email,
                     ] : null,
+                    'team_technician_ids' => array_map('intval', $s->team_technician_ids ?? []),
                     'team_technicians' => $s->team_technicians,
                     'status' => $s->status,
                     'status_label' => $s->statusLabel(),
@@ -114,7 +164,7 @@ class RegularActivityController extends Controller
                     'result_summary' => $s->result_summary,
                     'checklist_data' => $s->checklist_data,
                     'attachments' => $s->attachments ?? [],
-                    'assigner_name' => $s->assigner?->name ?? 'SPV',
+                    'assigner_name' => $s->assigner?->name,
                     'completer_name' => $s->completer?->name,
                     'can_execute' => $isAssignedToMe || $user->isSpv() || $user->isManager(),
                 ];
@@ -123,13 +173,14 @@ class RegularActivityController extends Controller
 
         $summary = [
             'month' => $month,
-            'total' => $allAssigned->count(),
-            'scheduled' => $allAssigned->where('status', BtsPreventiveSchedule::STATUS_SCHEDULED)->count(),
-            'in_progress' => $allAssigned->where('status', BtsPreventiveSchedule::STATUS_IN_PROGRESS)->count(),
-            'completed' => $allAssigned->where('status', BtsPreventiveSchedule::STATUS_COMPLETED)->count(),
+            'total' => $allMonthBts->count(),
+            'pending_schedule' => $allMonthBts->where('status', BtsPreventiveSchedule::STATUS_PENDING_SCHEDULE)->count(),
+            'scheduled' => $allMonthBts->where('status', BtsPreventiveSchedule::STATUS_SCHEDULED)->count(),
+            'in_progress' => $allMonthBts->where('status', BtsPreventiveSchedule::STATUS_IN_PROGRESS)->count(),
+            'completed' => $allMonthBts->where('status', BtsPreventiveSchedule::STATUS_COMPLETED)->count(),
         ];
 
-        // Jadwal Regular Visit Pelanggan (/1 Bulan & /3 Bulan)
+        // 2. Jadwal Regular Visit Pelanggan (/1 Bulan & /3 Bulan)
         $visitBaseQuery = CustomerVisitSchedule::query()
             ->with([
                 'customer:id,nama_pelanggan,cid,tipe_pelanggan,alamat,kontak,visit,bts_bsc_id,lastmile',
@@ -146,10 +197,45 @@ class RegularActivityController extends Controller
 
         $allCustomerVisits = (clone $visitBaseQuery)->get();
 
+        $customerWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allCustomerVisits, $currentWeek) {
+            $weekNum = (int) $w['week'];
+            $inWeek = $allCustomerVisits->filter(fn (CustomerVisitSchedule $cv) => (int) $cv->target_week === $weekNum);
+            $carryOver = $allCustomerVisits->filter(
+                fn (CustomerVisitSchedule $cv) => (int) $cv->target_week < $weekNum && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED
+            );
+
+            return [
+                'week' => $weekNum,
+                'label' => $w['label'],
+                'range_label' => $w['range_label'],
+                'start_date' => $w['start_date'],
+                'end_date' => $w['end_date'],
+                'is_current' => $weekNum === $currentWeek,
+                'total' => $inWeek->count(),
+                'carry_over' => $carryOver->count(),
+                'recommended_total' => $inWeek->count() + $carryOver->count(),
+                'monthly_count' => $inWeek->where('visit_cycle', CustomerVisitSchedule::CYCLE_MONTHLY)->count(),
+                'quarterly_count' => $inWeek->where('visit_cycle', CustomerVisitSchedule::CYCLE_QUARTERLY)->count(),
+                'pending' => $inWeek->where('status', CustomerVisitSchedule::STATUS_PENDING_SCHEDULE)->count()
+                    + $carryOver->where('status', CustomerVisitSchedule::STATUS_PENDING_SCHEDULE)->count(),
+                'scheduled' => $inWeek->where('status', CustomerVisitSchedule::STATUS_SCHEDULED)->count(),
+                'in_progress' => $inWeek->where('status', CustomerVisitSchedule::STATUS_IN_PROGRESS)->count(),
+                'completed' => $inWeek->where('status', CustomerVisitSchedule::STATUS_COMPLETED)->count(),
+            ];
+        })->values();
+
         $filteredCustomerVisits = $visitBaseQuery
+            ->when($selectedWeek !== null, function ($q) use ($selectedWeek) {
+                $q->where(function ($sub) use ($selectedWeek) {
+                    $sub->where('target_week', $selectedWeek)
+                        ->orWhere(function ($carry) use ($selectedWeek) {
+                            $carry->where('target_week', '<', $selectedWeek)
+                                ->where('status', '!=', CustomerVisitSchedule::STATUS_COMPLETED);
+                        });
+                });
+            })
             ->when($status !== 'semua' && filled($status), fn ($q) => $q->where('status', $status))
             ->when(in_array($visitCycle, [CustomerVisitSchedule::CYCLE_MONTHLY, CustomerVisitSchedule::CYCLE_QUARTERLY], true), fn ($q) => $q->where('visit_cycle', $visitCycle))
-            ->when($targetWeek >= 1 && $targetWeek <= 4, fn ($q) => $q->where('target_week', $targetWeek))
             ->when(! $isTeknisi && $technicianId > 0, fn ($q) => $q->forTechnician($technicianId))
             ->when(filled($search), function ($q) use ($search) {
                 $q->where(function ($sub) use ($search) {
@@ -168,7 +254,8 @@ class RegularActivityController extends Controller
             ->orderBy('scheduled_date')
             ->orderBy('id')
             ->get()
-            ->map(function (CustomerVisitSchedule $cv) use ($user, $currentWeek) {
+            ->map(function (CustomerVisitSchedule $cv) use ($user, $selectedWeek, $currentWeek) {
+                $refWeek = $selectedWeek ?? $currentWeek;
                 $isAssignedToMe = (int) $cv->assigned_technician_id === $user->id
                     || in_array($user->id, array_map('intval', $cv->team_technician_ids ?? []), true);
 
@@ -188,7 +275,7 @@ class RegularActivityController extends Controller
                     'quarter_slot' => $cv->quarter_slot,
                     'period_month' => $cv->period_month,
                     'target_week' => (int) $cv->target_week,
-                    'is_carry_over' => $cv->target_week < $currentWeek && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED,
+                    'is_carry_over' => $cv->target_week < $refWeek && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED,
                     'scheduled_date' => $cv->scheduled_date?->format('Y-m-d'),
                     'assigned_technician_id' => $cv->assigned_technician_id,
                     'assigned_technician' => $cv->assignedTechnician ? [
@@ -242,10 +329,13 @@ class RegularActivityController extends Controller
         return Inertia::render('work-orders/RegularActivity', [
             'schedules' => $filteredSchedules,
             'summary' => $summary,
+            'btsWeeklySummary' => $btsWeeklySummary,
             'customerVisits' => $filteredCustomerVisits,
             'customerVisitSummary' => $customerVisitSummary,
-            'workingWeeks' => $workingWeeks,
+            'customerWeeklySummary' => $customerWeeklySummary,
+            'workingWeeks' => array_values($workingWeeks),
             'currentWeek' => $currentWeek,
+            'selectedWeek' => $selectedWeek,
             'btsOptions' => $btsOptions,
             'technicians' => $technicians,
             'isTeknisi' => $isTeknisi,
@@ -254,7 +344,7 @@ class RegularActivityController extends Controller
                 'month' => $month,
                 'status' => $status,
                 'visit_cycle' => $visitCycle,
-                'week' => $targetWeek ?: null,
+                'week' => $selectedWeek === null ? 'all' : (string) $selectedWeek,
                 'bts_bsc_id' => $btsId ?: null,
                 'technician_id' => $technicianId ?: null,
                 'q' => $search,
