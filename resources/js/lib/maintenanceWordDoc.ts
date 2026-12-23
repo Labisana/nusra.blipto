@@ -16,11 +16,16 @@ import {
     WidthType,
 } from 'docx';
 
-export type DeviceReplacementRow = {
+export type ExistingDeviceRow = {
     perangkat: string;
     snLama: string;
-    snBaru: string;
     statusLama: string;
+};
+
+export type NewWarehouseDeviceRow = {
+    perangkat: string;
+    snBaruQty: string;
+    keterangan: string;
 };
 
 export type MaintenancePhotoSlot = {
@@ -45,7 +50,8 @@ export type MaintenanceDocPayload = {
     subKlasifikasi: string;
     keluhanPelanggan: string;
     kondisiAwal: string;
-    penggantianPerangkat: DeviceReplacementRow[];
+    perangkatEksisting: ExistingDeviceRow[];
+    perangkatBaru: NewWarehouseDeviceRow[];
     tindakanDilakukan: string;
     akarMasalahRfo: string;
     pencegahanBerikutnya: string;
@@ -330,14 +336,14 @@ async function buildPhotoPageTable(title: string, slots: MaintenancePhotoSlot[])
 }
 
 export async function generateMaintenanceWordBlob(payload: MaintenanceDocPayload): Promise<Blob> {
-    const replacements = payload.penggantianPerangkat.length > 0
-        ? payload.penggantianPerangkat
-        : [{ perangkat: '', snLama: '', snBaru: '', statusLama: '' }];
+    const paddedExisting: ExistingDeviceRow[] = [...payload.perangkatEksisting];
+    while (paddedExisting.length < 2) {
+        paddedExisting.push({ perangkat: '', snLama: '', statusLama: '' });
+    }
 
-    // Pad to minimum 3 rows like template
-    const paddedReplacements = [...replacements];
-    while (paddedReplacements.length < 3) {
-        paddedReplacements.push({ perangkat: '', snLama: '', snBaru: '', statusLama: '' });
+    const paddedNew: NewWarehouseDeviceRow[] = [...payload.perangkatBaru];
+    while (paddedNew.length < 2) {
+        paddedNew.push({ perangkat: '', snBaruQty: '', keterangan: '' });
     }
 
     const sectionATable = new Table({
@@ -367,14 +373,14 @@ export async function generateMaintenanceWordBlob(payload: MaintenanceDocPayload
         ],
     });
 
-    const sectionCTable = new Table({
+    const sectionC1Table = new Table({
         width: { size: 100, type: WidthType.PERCENTAGE },
         rows: [
-            sectionHeaderRow('C. PENGGANTIAN PERANGKAT', 5),
+            sectionHeaderRow('C.1 PERANGKAT EKSISTING YANG DIGANTI', 4),
             new TableRow({
-                children: ['No', 'Perangkat', 'SN / MAC lama', 'SN / MAC baru', 'Status perangkat lama'].map((h, i) =>
+                children: ['No', 'Perangkat Eksisting', 'SN / MAC Lama', 'Status Perangkat Lama'].map((h, i) =>
                     new TableCell({
-                        width: { size: i === 0 ? 7 : i === 1 ? 23 : 23, type: WidthType.PERCENTAGE },
+                        width: { size: i === 0 ? 7 : i === 1 ? 33 : 30, type: WidthType.PERCENTAGE },
                         borders: cellBorders,
                         shading: { type: ShadingType.CLEAR, color: 'auto', fill: ORANGE },
                         margins: { top: 60, bottom: 60, left: 80, right: 80 },
@@ -389,9 +395,52 @@ export async function generateMaintenanceWordBlob(payload: MaintenanceDocPayload
                     }),
                 ),
             }),
-            ...paddedReplacements.map((r, idx) =>
+            ...paddedExisting.map((r, idx) =>
                 new TableRow({
-                    children: [String(idx + 1), r.perangkat, r.snLama, r.snBaru, r.statusLama].map((val, i) =>
+                    children: [String(idx + 1), r.perangkat, r.snLama, r.statusLama].map((val, i) =>
+                        new TableCell({
+                            borders: cellBorders,
+                            margins: { top: 65, bottom: 65, left: 80, right: 80 },
+                            children: [
+                                new Paragraph({
+                                    alignment: i === 0 ? AlignmentType.CENTER : AlignmentType.LEFT,
+                                    children: [
+                                        new TextRun({ text: val || '', size: 18, font: 'Calibri', color: '111827' }),
+                                    ],
+                                }),
+                            ],
+                        }),
+                    ),
+                }),
+            ),
+        ],
+    });
+
+    const sectionC2Table = new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        rows: [
+            sectionHeaderRow('C.2 PERANGKAT / MATERIAL BARU (GUDANG)', 4),
+            new TableRow({
+                children: ['No', 'Perangkat / Material Baru', 'SN / MAC Baru / Qty', 'Keterangan'].map((h, i) =>
+                    new TableCell({
+                        width: { size: i === 0 ? 7 : i === 1 ? 35 : 29, type: WidthType.PERCENTAGE },
+                        borders: cellBorders,
+                        shading: { type: ShadingType.CLEAR, color: 'auto', fill: ORANGE },
+                        margins: { top: 60, bottom: 60, left: 80, right: 80 },
+                        children: [
+                            new Paragraph({
+                                alignment: i === 0 ? AlignmentType.CENTER : AlignmentType.LEFT,
+                                children: [
+                                    new TextRun({ text: h, bold: true, color: 'FFFFFF', size: 18, font: 'Calibri' }),
+                                ],
+                            }),
+                        ],
+                    }),
+                ),
+            }),
+            ...paddedNew.map((r, idx) =>
+                new TableRow({
+                    children: [String(idx + 1), r.perangkat, r.snBaruQty, r.keterangan].map((val, i) =>
                         new TableCell({
                             borders: cellBorders,
                             margins: { top: 65, bottom: 65, left: 80, right: 80 },
@@ -577,7 +626,9 @@ export async function generateMaintenanceWordBlob(payload: MaintenanceDocPayload
                     new Paragraph({ spacing: { before: 100 }, children: [] }),
                     textBoxTable('Kondisi awal perangkat & kabel (bila ada)', payload.kondisiAwal),
                     new Paragraph({ spacing: { before: 140 }, children: [] }),
-                    sectionCTable,
+                    sectionC1Table,
+                    new Paragraph({ spacing: { before: 100 }, children: [] }),
+                    sectionC2Table,
 
                     // Page 2: D + Signatures
                     new Paragraph({ children: [new PageBreak()] }),

@@ -21,8 +21,9 @@ import { computed, reactive, ref, watch } from 'vue';
 import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
 import SignaturePad from '@/components/SignaturePad.vue';
 import {
-    type DeviceReplacementRow,
+    type ExistingDeviceRow,
     type MaintenancePhotoSlot,
+    type NewWarehouseDeviceRow,
     generateMaintenanceWordBlob,
 } from '@/lib/maintenanceWordDoc';
 import { triggerDownloadBlob } from '@/lib/preventiveWordDoc';
@@ -39,6 +40,7 @@ export type CustomerSyncOption = {
     produk: string | null;
     bandwidth_main: string | null;
     service: string | null;
+    existing_devices?: Array<{ name: string; sn_mac: string }>;
 };
 
 export type WarehouseItemOption = {
@@ -73,10 +75,17 @@ export type MaintenanceTicketModalProp = {
     local_result_summary: string | null;
 };
 
-type ReplacementRowState = DeviceReplacementRow & {
+type ExistingDeviceRowState = ExistingDeviceRow & {
+    preset_key: string;
+};
+
+type NewDeviceRowState = {
     item_id: number | '' | 'manual';
+    perangkat: string;
+    snBaru: string;
     qty: number;
     unit: string;
+    keterangan: string;
 };
 
 type PhotoSlotState = MaintenancePhotoSlot & {
@@ -143,8 +152,19 @@ const form = reactive({
     alasanPending: '',
 });
 
-const replacements = ref<ReplacementRowState[]>([]);
+const existingDevices = ref<ExistingDeviceRowState[]>([]);
+const newWarehouseDevices = ref<NewDeviceRowState[]>([]);
 const photoSlots = ref<PhotoSlotState[]>([]);
+
+const activeCustomerExistingDevices = computed(() => {
+    if (selectedCustomerId.value) {
+        const found = (props.customerOptions || []).find((c) => String(c.id) === selectedCustomerId.value);
+        if (found?.existing_devices?.length) {
+            return found.existing_devices;
+        }
+    }
+    return props.ticket?.matched_customer?.existing_devices ?? [];
+});
 
 const teknisiSignature = ref<string | null>(null);
 const teknisiSignerName = ref('');
@@ -241,8 +261,11 @@ function resetState() {
     form.status = 'Done';
     form.alasanPending = '';
 
-    replacements.value = [
-        { item_id: '', perangkat: '', qty: 1, unit: 'pcs', snLama: '', snBaru: '', statusLama: '' },
+    existingDevices.value = [
+        { preset_key: '', perangkat: '', snLama: '', statusLama: '' },
+    ];
+    newWarehouseDevices.value = [
+        { item_id: '', perangkat: '', snBaru: '', qty: 1, unit: 'pcs', keterangan: '' },
     ];
 
     photoSlots.value = [
@@ -293,16 +316,44 @@ function detectGps() {
     );
 }
 
-function addReplacementRow() {
-    replacements.value.push({ item_id: '', perangkat: '', qty: 1, unit: 'pcs', snLama: '', snBaru: '', statusLama: '' });
+function addExistingDeviceRow() {
+    existingDevices.value.push({ preset_key: '', perangkat: '', snLama: '', statusLama: '' });
 }
 
-function removeReplacementRow(idx: number) {
-    if (replacements.value.length <= 1) {
-        replacements.value[0] = { item_id: '', perangkat: '', qty: 1, unit: 'pcs', snLama: '', snBaru: '', statusLama: '' };
+function removeExistingDeviceRow(idx: number) {
+    if (existingDevices.value.length <= 1) {
+        existingDevices.value[0] = { preset_key: '', perangkat: '', snLama: '', statusLama: '' };
         return;
     }
-    replacements.value.splice(idx, 1);
+    existingDevices.value.splice(idx, 1);
+}
+
+function onSelectExistingPreset(row: ExistingDeviceRowState) {
+    if (!row.preset_key || row.preset_key === 'manual') {
+        if (row.preset_key === '') {
+            row.perangkat = '';
+            row.snLama = '';
+        }
+        return;
+    }
+    const idx = Number(row.preset_key);
+    const preset = activeCustomerExistingDevices.value[idx];
+    if (preset) {
+        row.perangkat = preset.name;
+        row.snLama = preset.sn_mac;
+    }
+}
+
+function addNewDeviceRow() {
+    newWarehouseDevices.value.push({ item_id: '', perangkat: '', snBaru: '', qty: 1, unit: 'pcs', keterangan: '' });
+}
+
+function removeNewDeviceRow(idx: number) {
+    if (newWarehouseDevices.value.length <= 1) {
+        newWarehouseDevices.value[0] = { item_id: '', perangkat: '', snBaru: '', qty: 1, unit: 'pcs', keterangan: '' };
+        return;
+    }
+    newWarehouseDevices.value.splice(idx, 1);
 }
 
 function findWarehouseItem(itemId: number | '' | 'manual'): WarehouseItemOption | null {
@@ -310,7 +361,7 @@ function findWarehouseItem(itemId: number | '' | 'manual'): WarehouseItemOption 
     return (props.warehouseItems || []).find((i) => i.id === Number(itemId)) || null;
 }
 
-function onSelectWarehouseItem(row: ReplacementRowState) {
+function onSelectWarehouseItem(row: NewDeviceRowState) {
     const found = findWarehouseItem(row.item_id);
     if (found) {
         row.perangkat = found.name;
@@ -324,16 +375,15 @@ function onSelectWarehouseItem(row: ReplacementRowState) {
     }
 }
 
-function formatReplacementForExport(r: ReplacementRowState): DeviceReplacementRow {
+function formatNewDeviceForExport(r: NewDeviceRowState): NewWarehouseDeviceRow {
     const found = findWarehouseItem(r.item_id);
-    const label = found && found.type === 'non_serial' && r.qty > 0
-        ? `${r.perangkat} (${r.qty} ${r.unit})`
-        : r.perangkat;
+    const snBaruQty = found && found.type === 'non_serial'
+        ? `${r.qty} ${r.unit}`
+        : r.snBaru || (r.qty > 1 ? `${r.qty} ${r.unit}` : '');
     return {
-        perangkat: label,
-        snLama: r.snLama,
-        snBaru: r.snBaru,
-        statusLama: r.statusLama,
+        perangkat: r.perangkat,
+        snBaruQty,
+        keterangan: r.keterangan,
     };
 }
 
@@ -387,9 +437,16 @@ async function downloadWordDocument() {
     try {
         const blob = await generateMaintenanceWordBlob({
             ...form,
-            penggantianPerangkat: replacements.value
-                .filter((r) => r.perangkat.trim() || r.snLama.trim() || r.snBaru.trim() || r.statusLama.trim())
-                .map(formatReplacementForExport),
+            perangkatEksisting: existingDevices.value
+                .filter((r) => r.perangkat.trim() || r.snLama.trim() || r.statusLama.trim())
+                .map((r) => ({
+                    perangkat: r.perangkat,
+                    snLama: r.snLama,
+                    statusLama: r.statusLama,
+                })),
+            perangkatBaru: newWarehouseDevices.value
+                .filter((r) => r.perangkat.trim() || r.snBaru.trim() || r.keterangan.trim())
+                .map(formatNewDeviceForExport),
             teknisiSignerName: teknisiSignerName.value || form.teknisiPicTim,
             teknisiSignatureDataUrl: teknisiSignature.value,
             pelangganSignerName: pelangganSignerName.value,
@@ -468,16 +525,22 @@ function submitReport() {
             keluhan_pelanggan: form.keluhanPelanggan,
             kondisi_awal: form.kondisiAwal,
         },
-        penggantian_perangkat: replacements.value
-            .filter((r) => r.perangkat.trim() || r.snLama.trim() || r.snBaru.trim() || r.statusLama.trim())
+        perangkat_eksisting: existingDevices.value
+            .filter((r) => r.perangkat.trim() || r.snLama.trim() || r.statusLama.trim())
+            .map((r) => ({
+                perangkat: r.perangkat,
+                sn_lama: r.snLama,
+                status_lama: r.statusLama,
+            })),
+        perangkat_baru_gudang: newWarehouseDevices.value
+            .filter((r) => r.perangkat.trim() || r.snBaru.trim() || r.keterangan.trim())
             .map((r) => ({
                 item_id: typeof r.item_id === 'number' ? r.item_id : null,
                 perangkat: r.perangkat,
                 qty: r.qty,
                 unit: r.unit,
-                sn_lama: r.snLama,
                 sn_baru: r.snBaru,
-                status_lama: r.statusLama,
+                keterangan: r.keterangan,
             })),
         tindakan_rfo: {
             tindakan_dilakukan: form.tindakanDilakukan,
@@ -813,13 +876,14 @@ function submitReport() {
                         </div>
                     </div>
 
-                    <div class="space-y-3">
+                    <!-- C.1 TABEL PERANGKAT EKSISTING YANG AKAN DIGANTI -->
+                    <div class="space-y-2.5">
                         <div class="flex items-center justify-between rounded-xl bg-[#fb4f00] px-3.5 py-2 text-xs font-extrabold tracking-wide text-white">
-                            <span>C. PENGGANTIAN PERANGKAT</span>
+                            <span>C.1 PERANGKAT EKSISTING YANG AKAN DIGANTI</span>
                             <button
                                 type="button"
                                 class="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/30"
-                                @click="addReplacementRow"
+                                @click="addExistingDeviceRow"
                             >
                                 <Plus class="size-3.5" />
                                 <span>Tambah Baris</span>
@@ -830,20 +894,103 @@ function submitReport() {
                                 <thead class="bg-muted/60 text-[11px] font-bold text-muted-foreground">
                                     <tr>
                                         <th class="w-10 px-2.5 py-2 text-center">No</th>
-                                        <th class="min-w-[200px] px-2.5 py-2">Perangkat / Material (Gudang)</th>
-                                        <th class="min-w-[130px] px-2.5 py-2">SN / MAC lama</th>
-                                        <th class="min-w-[160px] px-2.5 py-2">SN / MAC baru / Qty</th>
-                                        <th class="min-w-[140px] px-2.5 py-2">Status perangkat lama</th>
+                                        <th class="min-w-[200px] px-2.5 py-2">Perangkat Eksisting</th>
+                                        <th class="min-w-[150px] px-2.5 py-2">SN / MAC Lama</th>
+                                        <th class="min-w-[170px] px-2.5 py-2">Status Perangkat Lama</th>
                                         <th class="w-10 px-2 py-2"></th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-border/60">
-                                    <tr v-for="(row, idx) in replacements" :key="idx">
+                                    <tr v-for="(row, idx) in existingDevices" :key="'ex-' + idx">
                                         <td class="px-2.5 py-2 text-center font-mono text-muted-foreground">{{ idx + 1 }}</td>
-                                        <td class="space-y-1.5 px-2 py-1.5">
+                                        <td class="space-y-1.5 px-2 py-1.5 align-top">
+                                            <select
+                                                v-if="activeCustomerExistingDevices.length > 0"
+                                                v-model="row.preset_key"
+                                                class="w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                @change="onSelectExistingPreset(row)"
+                                            >
+                                                <option value="">-- Pilih Perangkat Terpasang --</option>
+                                                <option
+                                                    v-for="(dev, dIdx) in activeCustomerExistingDevices"
+                                                    :key="dIdx"
+                                                    :value="String(dIdx)"
+                                                >
+                                                    {{ dev.name }}{{ dev.sn_mac ? ` (${dev.sn_mac})` : '' }}
+                                                </option>
+                                                <option value="manual">Lainnya (Ketik Manual)</option>
+                                            </select>
+                                            <input
+                                                v-if="activeCustomerExistingDevices.length === 0 || row.preset_key === 'manual' || row.preset_key === ''"
+                                                v-model="row.perangkat"
+                                                type="text"
+                                                placeholder="ONT / Router / AP / Kabel eksisting..."
+                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                                            />
+                                        </td>
+                                        <td class="px-2 py-1.5 align-top">
+                                            <input
+                                                v-model="row.snLama"
+                                                type="text"
+                                                placeholder="SN / MAC lama"
+                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
+                                            />
+                                        </td>
+                                        <td class="px-2 py-1.5 align-top">
+                                            <input
+                                                v-model="row.statusLama"
+                                                type="text"
+                                                placeholder="Rusak / Dibawa ke gudang / Retur..."
+                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                                            />
+                                        </td>
+                                        <td class="px-2 py-1.5 text-center align-top">
+                                            <button
+                                                type="button"
+                                                class="rounded-lg p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                title="Hapus baris"
+                                                @click="removeExistingDeviceRow(idx)"
+                                            >
+                                                <Trash2 class="size-3.5" />
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- C.2 TABEL PERANGKAT / MATERIAL BARU (SINKRON DATA GUDANG) -->
+                    <div class="space-y-2.5">
+                        <div class="flex items-center justify-between rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-extrabold tracking-wide text-white">
+                            <span>C.2 PERANGKAT / MATERIAL BARU (SINKRON DATA GUDANG)</span>
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/30"
+                                @click="addNewDeviceRow"
+                            >
+                                <Plus class="size-3.5" />
+                                <span>Tambah Baris</span>
+                            </button>
+                        </div>
+                        <div class="overflow-x-auto rounded-xl border border-border">
+                            <table class="w-full text-left text-xs">
+                                <thead class="bg-muted/60 text-[11px] font-bold text-muted-foreground">
+                                    <tr>
+                                        <th class="w-10 px-2.5 py-2 text-center">No</th>
+                                        <th class="min-w-[210px] px-2.5 py-2">Perangkat / Material Baru (Gudang)</th>
+                                        <th class="min-w-[170px] px-2.5 py-2">SN / MAC Baru / Qty</th>
+                                        <th class="min-w-[150px] px-2.5 py-2">Keterangan</th>
+                                        <th class="w-10 px-2 py-2"></th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-border/60">
+                                    <tr v-for="(row, idx) in newWarehouseDevices" :key="'new-' + idx">
+                                        <td class="px-2.5 py-2 text-center font-mono text-muted-foreground">{{ idx + 1 }}</td>
+                                        <td class="space-y-1.5 px-2 py-1.5 align-top">
                                             <select
                                                 v-model="row.item_id"
-                                                class="w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                class="w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs outline-hidden focus:border-sky-600"
                                                 @change="onSelectWarehouseItem(row)"
                                             >
                                                 <option value="">-- Pilih dari Gudang --</option>
@@ -860,23 +1007,15 @@ function submitReport() {
                                                 v-if="row.item_id === 'manual' || (row.item_id === '' && row.perangkat)"
                                                 v-model="row.perangkat"
                                                 type="text"
-                                                placeholder="Nama perangkat / material manual..."
-                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
-                                            />
-                                        </td>
-                                        <td class="px-2 py-1.5 align-top">
-                                            <input
-                                                v-model="row.snLama"
-                                                type="text"
-                                                placeholder="SN / MAC lama"
-                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
+                                                placeholder="Nama perangkat / material baru..."
+                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-sky-600"
                                             />
                                         </td>
                                         <td class="space-y-1.5 px-2 py-1.5 align-top">
                                             <template v-if="findWarehouseItem(row.item_id)?.type === 'serial'">
                                                 <select
                                                     v-model="row.snBaru"
-                                                    class="w-full rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    class="w-full rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs outline-hidden focus:border-sky-600"
                                                 >
                                                     <option value="">-- Pilih SN Gudang --</option>
                                                     <option
@@ -891,7 +1030,7 @@ function submitReport() {
                                                     v-model="row.snBaru"
                                                     type="text"
                                                     placeholder="Atau ketik SN/MAC baru..."
-                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 font-mono text-[11px] outline-hidden focus:border-[#fb4f00]"
+                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 font-mono text-[11px] outline-hidden focus:border-sky-600"
                                                 />
                                             </template>
                                             <template v-else-if="findWarehouseItem(row.item_id)?.type === 'non_serial'">
@@ -900,7 +1039,7 @@ function submitReport() {
                                                         v-model.number="row.qty"
                                                         type="number"
                                                         min="1"
-                                                        class="w-20 rounded-lg border border-border bg-background px-2 py-1.5 text-xs font-semibold outline-hidden focus:border-[#fb4f00]"
+                                                        class="w-20 rounded-lg border border-border bg-background px-2 py-1.5 text-xs font-semibold outline-hidden focus:border-sky-600"
                                                     />
                                                     <span class="text-[11px] font-medium text-muted-foreground">{{ row.unit }}</span>
                                                 </div>
@@ -909,25 +1048,25 @@ function submitReport() {
                                                 <input
                                                     v-model="row.snBaru"
                                                     type="text"
-                                                    placeholder="SN / MAC baru"
-                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
+                                                    placeholder="SN / MAC baru atau Qty"
+                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-hidden focus:border-sky-600"
                                                 />
                                             </template>
                                         </td>
                                         <td class="px-2 py-1.5 align-top">
                                             <input
-                                                v-model="row.statusLama"
+                                                v-model="row.keterangan"
                                                 type="text"
-                                                placeholder="Rusak / Dibawa ke gudang..."
-                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                placeholder="Terpasang / Material tambahan..."
+                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-sky-600"
                                             />
                                         </td>
-                                        <td class="px-2 py-1.5 text-center">
+                                        <td class="px-2 py-1.5 text-center align-top">
                                             <button
                                                 type="button"
                                                 class="rounded-lg p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                                 title="Hapus baris"
-                                                @click="removeReplacementRow(idx)"
+                                                @click="removeNewDeviceRow(idx)"
                                             >
                                                 <Trash2 class="size-3.5" />
                                             </button>

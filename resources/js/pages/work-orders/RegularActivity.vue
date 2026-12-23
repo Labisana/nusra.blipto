@@ -285,6 +285,7 @@ const props = defineProps<{
         produk: string | null;
         bandwidth_main: string | null;
         service: string | null;
+        existing_devices?: Array<{ name: string; sn_mac: string }>;
     }>;
     warehouseItems?: Array<{
         id: number;

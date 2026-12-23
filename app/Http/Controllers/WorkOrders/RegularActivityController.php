@@ -479,8 +479,38 @@ class RegularActivityController extends Controller
             ->keyBy('portego_ticket_id');
 
         $allCustomers = Customer::query()
+            ->with([
+                'devices:id,customer_id,jenis_perangkat,merk,tipe_model,serial_number,mac_address',
+                'serialNumbers:id,customer_id,item_id,serial_number',
+                'serialNumbers.item:id,name',
+            ])
             ->orderBy('nama_pelanggan')
             ->get(['id', 'nama_pelanggan', 'cid', 'sid', 'alamat', 'koordinat', 'pic', 'kontak', 'produk', 'bandwidth_main', 'service']);
+
+        $formatCustomerDevices = static function (Customer $c): array {
+            $list = [];
+            $seen = [];
+            foreach ($c->devices as $d) {
+                $name = trim(implode(' ', array_filter([$d->jenis_perangkat, $d->merk, $d->tipe_model])));
+                $sn = trim((string) ($d->serial_number ?: $d->mac_address ?: ''));
+                $key = strtolower($name.'|'.$sn);
+                if ($name !== '' && ! isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $list[] = ['name' => $name, 'sn_mac' => $sn];
+                }
+            }
+            foreach ($c->serialNumbers as $s) {
+                $name = trim((string) ($s->item?->name ?: 'Perangkat'));
+                $sn = trim((string) $s->serial_number);
+                $key = strtolower($name.'|'.$sn);
+                if ($sn !== '' && ! isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $list[] = ['name' => $name, 'sn_mac' => $sn];
+                }
+            }
+
+            return $list;
+        };
 
         $customersBySid = [];
         $customersByCid = [];
@@ -526,7 +556,7 @@ class RegularActivityController extends Controller
 
         $userEmailLower = strtolower((string) $user->email);
         $allMaintenanceTickets = collect($portegoResult['tickets'] ?? [])
-            ->map(function (array $ticket) use ($localMaintenances, $user, $matchCustomer): array {
+            ->map(function (array $ticket) use ($localMaintenances, $user, $matchCustomer, $formatCustomerDevices): array {
                 /** @var MaintenanceActivity|null $local */
                 $local = $localMaintenances->get($ticket['portego_ticket_id']);
                 $isAssignedLocally = $local && (
@@ -549,6 +579,7 @@ class RegularActivityController extends Controller
                         'produk' => $matchedCust->produk,
                         'bandwidth_main' => $matchedCust->bandwidth_main,
                         'service' => $matchedCust->service,
+                        'existing_devices' => $formatCustomerDevices($matchedCust),
                     ] : null,
                     'local_id' => $local?->id,
                     'local_status' => $local?->status,
@@ -609,6 +640,7 @@ class RegularActivityController extends Controller
             'produk' => $c->produk,
             'bandwidth_main' => $c->bandwidth_main,
             'service' => $c->service,
+            'existing_devices' => $formatCustomerDevices($c),
         ])->values();
 
         $warehouseItems = Item::query()
