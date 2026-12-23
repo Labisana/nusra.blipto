@@ -202,4 +202,25 @@ class BtsPreventiveService
 
         return max(array_keys($weeks));
     }
+
+    /**
+     * Menentukan minggu kerja (1..4) berdasarkan tanggal penempatan (scheduled_date).
+     *
+     * @param  array<int, array{week: int, start_date: string, end_date: string}>  $weeks
+     */
+    public function resolveWeekForDate(?string $date, array $weeks, int $fallback = 1): int
+    {
+        if (blank($date) || empty($weeks)) {
+            return max(1, min(4, $fallback));
+        }
+
+        $dateStr = Carbon::parse($date)->format('Y-m-d');
+        foreach ($weeks as $w) {
+            if ($dateStr <= $w['end_date']) {
+                return (int) $w['week'];
+            }
+        }
+
+        return (int) max(array_keys($weeks));
+    }
 }

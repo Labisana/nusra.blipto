@@ -34,7 +34,12 @@ class CustomerVisitController extends Controller
             ? CustomerVisitSchedule::STATUS_SCHEDULED
             : $schedule->status;
 
+        $preventiveService = app(\App\Services\BtsPreventiveService::class);
+        $workingWeeks = $preventiveService->getWorkingWeeks($schedule->period_month);
+        $placedWeek = $preventiveService->resolveWeekForDate($validated['scheduled_date'], $workingWeeks, (int) $schedule->target_week);
+
         $schedule->update([
+            'target_week' => $placedWeek,
             'scheduled_date' => $validated['scheduled_date'],
             'assigned_technician_id' => (int) $validated['assigned_technician_id'],
             'team_technician_ids' => $teamIds,

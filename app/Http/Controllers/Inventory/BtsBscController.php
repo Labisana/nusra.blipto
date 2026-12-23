@@ -310,7 +310,12 @@ class BtsBscController extends Controller
             fn (int $id) => $id !== (int) $validated['assigned_technician_id'],
         )));
 
+        $preventiveService = app(BtsPreventiveService::class);
+        $workingWeeks = $preventiveService->getWorkingWeeks($schedule->period_month);
+        $placedWeek = $preventiveService->resolveWeekForDate($validated['scheduled_date'], $workingWeeks, (int) $schedule->target_week);
+
         $schedule->update([
+            'target_week' => $placedWeek,
             'scheduled_date' => $validated['scheduled_date'],
             'assigned_technician_id' => (int) $validated['assigned_technician_id'],
             'team_technician_ids' => $teamIds,

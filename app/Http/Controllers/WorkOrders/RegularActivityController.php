@@ -51,6 +51,15 @@ class RegularActivityController extends Controller
         $workingWeeks = $preventiveService->getWorkingWeeks($month);
         $currentWeek = $preventiveService->resolveCurrentWeek($month, $workingWeeks);
 
+        // Minggu penempatan efektif: jika sudah ada scheduled_date, ikuti minggu dari tanggal tersebut
+        $resolvePlacedWeek = static function (?\Carbon\CarbonInterface $scheduledDate, int $targetWeek) use ($preventiveService, $workingWeeks): int {
+            if ($scheduledDate !== null) {
+                return $preventiveService->resolveWeekForDate($scheduledDate->format('Y-m-d'), $workingWeeks, $targetWeek);
+            }
+
+            return max(1, min(4, $targetWeek));
+        };
+
         // Default ke minggu berjalan agar rekomendasi jadwal minggu ini langsung tampil; 'all' untuk semua minggu
         $weekParam = $request->input('week');
         if ($weekParam === 'all') {
@@ -84,11 +93,12 @@ class RegularActivityController extends Controller
 
         $allMonthBts = (clone $baseQuery)->get();
 
-        $btsWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allMonthBts, $currentWeek) {
+        $btsWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allMonthBts, $currentWeek, $resolvePlacedWeek) {
             $weekNum = (int) $w['week'];
-            $inWeek = $allMonthBts->filter(fn (BtsPreventiveSchedule $s) => (int) $s->target_week === $weekNum);
+            $inWeek = $allMonthBts->filter(fn (BtsPreventiveSchedule $s) => $resolvePlacedWeek($s->scheduled_date, (int) $s->target_week) === $weekNum);
             $carryOver = $allMonthBts->filter(
-                fn (BtsPreventiveSchedule $s) => (int) $s->target_week < $weekNum && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED
+                fn (BtsPreventiveSchedule $s) => $resolvePlacedWeek($s->scheduled_date, (int) $s->target_week) < $weekNum
+                    && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED
             );
 
             return [
@@ -110,15 +120,6 @@ class RegularActivityController extends Controller
         })->values();
 
         $filteredSchedules = $baseQuery
-            ->when($selectedWeek !== null, function ($q) use ($selectedWeek) {
-                $q->where(function ($sub) use ($selectedWeek) {
-                    $sub->where('target_week', $selectedWeek)
-                        ->orWhere(function ($carry) use ($selectedWeek) {
-                            $carry->where('target_week', '<', $selectedWeek)
-                                ->where('status', '!=', BtsPreventiveSchedule::STATUS_COMPLETED);
-                        });
-                });
-            })
             ->when($status !== 'semua' && filled($status), fn ($q) => $q->where('status', $status))
             ->when($btsId > 0, fn ($q) => $q->where('bts_bsc_id', $btsId))
             ->when(! $isTeknisi && $technicianId > 0, fn ($q) => $q->forTechnician($technicianId))
@@ -135,8 +136,17 @@ class RegularActivityController extends Controller
             ->orderBy('scheduled_date')
             ->orderBy('visit_sequence')
             ->get()
-            ->map(function (BtsPreventiveSchedule $s) use ($user, $selectedWeek, $currentWeek) {
+            ->when($selectedWeek !== null, function ($collection) use ($selectedWeek, $resolvePlacedWeek) {
+                return $collection->filter(function (BtsPreventiveSchedule $s) use ($selectedWeek, $resolvePlacedWeek): bool {
+                    $placedWeek = $resolvePlacedWeek($s->scheduled_date, (int) $s->target_week);
+
+                    return $placedWeek === $selectedWeek
+                        || ($placedWeek < $selectedWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED);
+                });
+            })
+            ->map(function (BtsPreventiveSchedule $s) use ($user, $selectedWeek, $currentWeek, $resolvePlacedWeek) {
                 $refWeek = $selectedWeek ?? $currentWeek;
+                $placedWeek = $resolvePlacedWeek($s->scheduled_date, (int) $s->target_week);
                 $isAssignedToMe = $s->assigned_technician_id === $user->id
                     || in_array($user->id, $s->team_technician_ids ?? [], true);
 
@@ -149,8 +159,8 @@ class RegularActivityController extends Controller
                     'bts_quota' => (int) ($s->btsBsc?->monthly_visit_quota ?? 0),
                     'period_month' => $s->period_month,
                     'visit_sequence' => $s->visit_sequence,
-                    'target_week' => (int) $s->target_week,
-                    'is_carry_over' => $s->target_week < $refWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED,
+                    'target_week' => $placedWeek,
+                    'is_carry_over' => $placedWeek < $refWeek && $s->status !== BtsPreventiveSchedule::STATUS_COMPLETED,
                     'scheduled_date' => $s->scheduled_date?->format('Y-m-d'),
                     'assigned_technician_id' => $s->assigned_technician_id,
                     'assigned_technician' => $s->assignedTechnician ? [
@@ -171,7 +181,7 @@ class RegularActivityController extends Controller
                     'attachments' => $s->attachments ?? [],
                     'assigner_name' => $s->assigner?->name,
                     'completer_name' => $s->completer?->name,
-                    'can_execute' => $isAssignedToMe || $user->isSpv() || $user->isManager(),
+                    'can_execute' => $isAssignedToMe || $user->canSchedule(),
                 ];
             })
             ->values();
@@ -202,11 +212,12 @@ class RegularActivityController extends Controller
 
         $allCustomerVisits = (clone $visitBaseQuery)->get();
 
-        $customerWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allCustomerVisits, $currentWeek) {
+        $customerWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allCustomerVisits, $currentWeek, $resolvePlacedWeek) {
             $weekNum = (int) $w['week'];
-            $inWeek = $allCustomerVisits->filter(fn (CustomerVisitSchedule $cv) => (int) $cv->target_week === $weekNum);
+            $inWeek = $allCustomerVisits->filter(fn (CustomerVisitSchedule $cv) => $resolvePlacedWeek($cv->scheduled_date, (int) $cv->target_week) === $weekNum);
             $carryOver = $allCustomerVisits->filter(
-                fn (CustomerVisitSchedule $cv) => (int) $cv->target_week < $weekNum && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED
+                fn (CustomerVisitSchedule $cv) => $resolvePlacedWeek($cv->scheduled_date, (int) $cv->target_week) < $weekNum
+                    && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED
             );
 
             return [
@@ -230,15 +241,6 @@ class RegularActivityController extends Controller
         })->values();
 
         $filteredCustomerVisits = $visitBaseQuery
-            ->when($selectedWeek !== null, function ($q) use ($selectedWeek) {
-                $q->where(function ($sub) use ($selectedWeek) {
-                    $sub->where('target_week', $selectedWeek)
-                        ->orWhere(function ($carry) use ($selectedWeek) {
-                            $carry->where('target_week', '<', $selectedWeek)
-                                ->where('status', '!=', CustomerVisitSchedule::STATUS_COMPLETED);
-                        });
-                });
-            })
             ->when($status !== 'semua' && filled($status), fn ($q) => $q->where('status', $status))
             ->when(in_array($visitCycle, [CustomerVisitSchedule::CYCLE_MONTHLY, CustomerVisitSchedule::CYCLE_QUARTERLY], true), fn ($q) => $q->where('visit_cycle', $visitCycle))
             ->when(! $isTeknisi && $technicianId > 0, fn ($q) => $q->forTechnician($technicianId))
@@ -259,8 +261,17 @@ class RegularActivityController extends Controller
             ->orderBy('scheduled_date')
             ->orderBy('id')
             ->get()
-            ->map(function (CustomerVisitSchedule $cv) use ($user, $selectedWeek, $currentWeek) {
+            ->when($selectedWeek !== null, function ($collection) use ($selectedWeek, $resolvePlacedWeek) {
+                return $collection->filter(function (CustomerVisitSchedule $cv) use ($selectedWeek, $resolvePlacedWeek): bool {
+                    $placedWeek = $resolvePlacedWeek($cv->scheduled_date, (int) $cv->target_week);
+
+                    return $placedWeek === $selectedWeek
+                        || ($placedWeek < $selectedWeek && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED);
+                });
+            })
+            ->map(function (CustomerVisitSchedule $cv) use ($user, $selectedWeek, $currentWeek, $resolvePlacedWeek) {
                 $refWeek = $selectedWeek ?? $currentWeek;
+                $placedWeek = $resolvePlacedWeek($cv->scheduled_date, (int) $cv->target_week);
                 $isAssignedToMe = (int) $cv->assigned_technician_id === $user->id
                     || in_array($user->id, array_map('intval', $cv->team_technician_ids ?? []), true);
 
@@ -280,8 +291,8 @@ class RegularActivityController extends Controller
                     'cycle_label' => $cv->cycleLabel(),
                     'quarter_slot' => $cv->quarter_slot,
                     'period_month' => $cv->period_month,
-                    'target_week' => (int) $cv->target_week,
-                    'is_carry_over' => $cv->target_week < $refWeek && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED,
+                    'target_week' => $placedWeek,
+                    'is_carry_over' => $placedWeek < $refWeek && $cv->status !== CustomerVisitSchedule::STATUS_COMPLETED,
                     'scheduled_date' => $cv->scheduled_date?->format('Y-m-d'),
                     'assigned_technician_id' => $cv->assigned_technician_id,
                     'assigned_technician' => $cv->assignedTechnician ? [
@@ -300,7 +311,7 @@ class RegularActivityController extends Controller
                     'result_summary' => $cv->result_summary,
                     'assigner_name' => $cv->assigner?->name,
                     'completer_name' => $cv->completer?->name,
-                    'can_execute' => $isAssignedToMe || $user->isSpv() || $user->isManager(),
+                    'can_execute' => $isAssignedToMe || $user->canSchedule(),
                 ];
             })
             ->values();
@@ -337,11 +348,12 @@ class RegularActivityController extends Controller
 
         $allInfraSchedules = (clone $infraBaseQuery)->get();
 
-        $infraWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allInfraSchedules, $currentWeek) {
+        $infraWeeklySummary = collect($workingWeeks)->map(function (array $w) use ($allInfraSchedules, $currentWeek, $resolvePlacedWeek) {
             $weekNum = (int) $w['week'];
-            $inWeek = $allInfraSchedules->filter(fn (InfraPreventiveSchedule $inf) => (int) $inf->target_week === $weekNum);
+            $inWeek = $allInfraSchedules->filter(fn (InfraPreventiveSchedule $inf) => $resolvePlacedWeek($inf->scheduled_date, (int) $inf->target_week) === $weekNum);
             $carryOver = $allInfraSchedules->filter(
-                fn (InfraPreventiveSchedule $inf) => (int) $inf->target_week < $weekNum && $inf->status !== InfraPreventiveSchedule::STATUS_COMPLETED
+                fn (InfraPreventiveSchedule $inf) => $resolvePlacedWeek($inf->scheduled_date, (int) $inf->target_week) < $weekNum
+                    && $inf->status !== InfraPreventiveSchedule::STATUS_COMPLETED
             );
 
             return [
@@ -363,15 +375,6 @@ class RegularActivityController extends Controller
         })->values();
 
         $filteredInfraSchedules = $infraBaseQuery
-            ->when($selectedWeek !== null, function ($q) use ($selectedWeek) {
-                $q->where(function ($sub) use ($selectedWeek) {
-                    $sub->where('target_week', $selectedWeek)
-                        ->orWhere(function ($carry) use ($selectedWeek) {
-                            $carry->where('target_week', '<', $selectedWeek)
-                                ->where('status', '!=', InfraPreventiveSchedule::STATUS_COMPLETED);
-                        });
-                });
-            })
             ->when($status !== 'semua' && filled($status), fn ($q) => $q->where('status', $status))
             ->when(in_array($klasifikasi, ['Backbone', 'Distribusi'], true), fn ($q) => $q->whereHas('segment', fn ($s) => $s->where('klasifikasi', $klasifikasi)))
             ->when(! $isTeknisi && $technicianId > 0, fn ($q) => $q->forTechnician($technicianId))
@@ -392,8 +395,17 @@ class RegularActivityController extends Controller
             ->orderBy('scheduled_date')
             ->orderBy('visit_sequence')
             ->get()
-            ->map(function (InfraPreventiveSchedule $inf) use ($user, $selectedWeek, $currentWeek) {
+            ->when($selectedWeek !== null, function ($collection) use ($selectedWeek, $resolvePlacedWeek) {
+                return $collection->filter(function (InfraPreventiveSchedule $inf) use ($selectedWeek, $resolvePlacedWeek): bool {
+                    $placedWeek = $resolvePlacedWeek($inf->scheduled_date, (int) $inf->target_week);
+
+                    return $placedWeek === $selectedWeek
+                        || ($placedWeek < $selectedWeek && $inf->status !== InfraPreventiveSchedule::STATUS_COMPLETED);
+                });
+            })
+            ->map(function (InfraPreventiveSchedule $inf) use ($user, $selectedWeek, $currentWeek, $resolvePlacedWeek) {
                 $refWeek = $selectedWeek ?? $currentWeek;
+                $placedWeek = $resolvePlacedWeek($inf->scheduled_date, (int) $inf->target_week);
                 $isAssignedToMe = (int) $inf->assigned_technician_id === $user->id
                     || in_array($user->id, array_map('intval', $inf->team_technician_ids ?? []), true);
 
@@ -417,8 +429,8 @@ class RegularActivityController extends Controller
                     'period_month' => $inf->period_month,
                     'visit_sequence' => $inf->visit_sequence,
                     'monthly_quota' => $inf->monthly_quota,
-                    'target_week' => (int) $inf->target_week,
-                    'is_carry_over' => $inf->target_week < $refWeek && $inf->status !== InfraPreventiveSchedule::STATUS_COMPLETED,
+                    'target_week' => $placedWeek,
+                    'is_carry_over' => $placedWeek < $refWeek && $inf->status !== InfraPreventiveSchedule::STATUS_COMPLETED,
                     'scheduled_date' => $inf->scheduled_date?->format('Y-m-d'),
                     'assigned_technician_id' => $inf->assigned_technician_id,
                     'assigned_technician' => $inf->assignedTechnician ? [
@@ -437,7 +449,7 @@ class RegularActivityController extends Controller
                     'result_summary' => $inf->result_summary,
                     'assigner_name' => $inf->assigner?->name,
                     'completer_name' => $inf->completer?->name,
-                    'can_execute' => $isAssignedToMe || $user->isSpv() || $user->isManager(),
+                    'can_execute' => $isAssignedToMe || $user->canSchedule(),
                 ];
             })
             ->values();
