@@ -474,6 +474,18 @@ function submitMaintenanceComplete() {
     );
 }
 
+function isPortegoTicketClosedOrResolved(t: MaintenanceTicketRow): boolean {
+    const s = (t.status_name || '').trim().toLowerCase();
+    return (
+        s === 'resolved' ||
+        s === 'closed' ||
+        s === 'close' ||
+        s === 'done' ||
+        Boolean(t.resolved_at) ||
+        Boolean(t.closed_at)
+    );
+}
+
 function formatPortegoDate(val: string | null): string {
     if (!val) return '-';
     const d = new Date(val);
@@ -1924,7 +1936,7 @@ function formatMonthLabel(ym: string): string {
                             </a>
 
                             <button
-                                v-if="canSchedule && t.local_status !== 'COMPLETED'"
+                                v-if="canSchedule && t.local_status !== 'COMPLETED' && !isPortegoTicketClosedOrResolved(t)"
                                 type="button"
                                 class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/40 bg-[#fb4f00]/10 px-3 py-1.5 text-xs font-bold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
                                 @click="openMaintenanceScheduleModal(t)"
