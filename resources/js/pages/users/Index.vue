@@ -128,6 +128,8 @@ function roleBadgeClass(role: string): string {
             return 'bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-500/20 font-bold';
         case 'admin':
             return 'bg-[#fb4f00]/15 text-[#fb4f00] dark:text-[#ff6b26] border border-[#fb4f00]/20 font-bold';
+        case 'coordinator_ts':
+            return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 font-bold';
         case 'ts_representative':
             return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/20 font-bold';
         case 'ts_area':

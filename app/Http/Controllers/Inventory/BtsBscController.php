@@ -24,7 +24,7 @@ class BtsBscController extends Controller
     public function index(Request $request, BtsPreventiveService $preventiveService): Response
     {
         $user = $request->user();
-        $canViewPreventive = $user->isSpv() || $user->isManager();
+        $canViewPreventive = $user->canSchedule();
 
         $search = $request->string('q')->toString();
         $month = (string) $request->input('month', now()->format('Y-m'));
@@ -276,9 +276,9 @@ class BtsBscController extends Controller
     {
         $user = $request->user();
         abort_unless(
-            $user->isSpv() || $user->isManager(),
+            $user->canSchedule(),
             403,
-            'Hanya SPV atau Manager yang dapat menentukan jadwal preventive BTS/BSC.',
+            'Hanya SPV, Manager, atau Coordinator Technical Support yang dapat menentukan jadwal preventive BTS/BSC.',
         );
 
         if ($schedule->status === BtsPreventiveSchedule::STATUS_COMPLETED) {
@@ -354,7 +354,7 @@ class BtsBscController extends Controller
             || in_array($user->id, $schedule->team_technician_ids ?? [], true);
 
         abort_unless(
-            $isAssigned || $user->isSpv() || $user->isManager(),
+            $isAssigned || $user->canSchedule(),
             403,
             'Anda tidak terdaftar pada tim preventive ini.',
         );
@@ -400,7 +400,7 @@ class BtsBscController extends Controller
             || in_array($user->id, $schedule->team_technician_ids ?? [], true);
 
         abort_unless(
-            $isAssigned || $user->isSpv() || $user->isManager(),
+            $isAssigned || $user->canSchedule(),
             403,
             'Anda tidak terdaftar pada tim preventive ini.',
         );

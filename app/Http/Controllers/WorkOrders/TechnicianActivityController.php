@@ -17,20 +17,26 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class TechnicianActivityController extends Controller
 {
     /**
-     * Halaman Rekap Kegiatan Teknisi Lapangan (Khusus Supervisor / SPV).
+     * Halaman Rekap Kegiatan Teknisi Lapangan (SPV, Manager, dan Coordinator Technical Support per departemen).
      */
     public function index(Request $request): Response
     {
+        $user = $request->user();
         abort_unless(
-            $request->user()->isSpv() || $request->user()->isManager(),
+            $user->canViewRecap(),
             403,
-            'Halaman Rekap Kegiatan Teknisi khusus untuk Supervisor (SPV) dan Manager.',
+            'Halaman Rekap Kegiatan Teknisi khusus untuk Supervisor (SPV), Manager, dan Coordinator Technical Support.',
         );
+
+        [$deptTechIds, $departmentScope] = $this->resolveDepartmentScope($user);
 
         $period = $request->input('period', 'this_month');
         $dateFrom = $request->input('date_from');
         $dateTo = $request->input('date_to');
         $technicianId = $request->integer('technician_id');
+        if ($deptTechIds !== null && $technicianId && ! in_array($technicianId, $deptTechIds, true)) {
+            $technicianId = 0;
+        }
         $status = $request->input('status', 'semua');
         $search = $request->string('q')->toString();
 
@@ -45,6 +51,7 @@ class TechnicianActivityController extends Controller
                 'latestInstallationReport.submitter:id,name',
                 'latestInstallationReport.verifier:id,name',
             ])
+            ->when($deptTechIds !== null, fn ($q) => $this->applyDepartmentFilter($q, $deptTechIds))
             ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
                 $q->where(function ($sub) use ($startDate, $endDate) {
                     $sub->whereBetween('scheduled_at', [$startDate, $endDate])
@@ -131,6 +138,7 @@ class TechnicianActivityController extends Controller
                     'assignedTechnician:id,name,email',
                     'completer:id,name',
                 ])
+                ->when($deptTechIds !== null, fn ($q) => $this->applyDepartmentFilter($q, $deptTechIds))
                 ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
                     $q->where(function ($sub) use ($startDate, $endDate) {
                         $sub->whereBetween('completed_at', [$startDate, $endDate])
@@ -221,6 +229,7 @@ class TechnicianActivityController extends Controller
         // Performa per teknisi
         $allTechnicians = User::query()
             ->whereIn('role', Role::technicianRoles())
+            ->when($deptTechIds !== null, fn ($q) => $q->whereIn('id', $deptTechIds))
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
 
@@ -265,6 +274,7 @@ class TechnicianActivityController extends Controller
             ],
             'technicians' => $allTechnicians,
             'technicianPerformance' => $technicianPerformance,
+            'departmentScope' => $departmentScope,
             'filters' => [
                 'period' => $period,
                 'date_from' => $startDate?->format('Y-m-d') ?? $dateFrom,
@@ -281,16 +291,22 @@ class TechnicianActivityController extends Controller
      */
     public function export(Request $request): StreamedResponse
     {
+        $user = $request->user();
         abort_unless(
-            $request->user()->isSpv() || $request->user()->isManager(),
+            $user->canViewRecap(),
             403,
-            'Akses khusus Supervisor (SPV) dan Manager.',
+            'Akses khusus Supervisor (SPV), Manager, dan Coordinator Technical Support.',
         );
+
+        [$deptTechIds] = $this->resolveDepartmentScope($user);
 
         $period = $request->input('period', 'this_month');
         $dateFrom = $request->input('date_from');
         $dateTo = $request->input('date_to');
         $technicianId = $request->integer('technician_id');
+        if ($deptTechIds !== null && $technicianId && ! in_array($technicianId, $deptTechIds, true)) {
+            $technicianId = 0;
+        }
         $status = $request->input('status', 'semua');
         $search = $request->string('q')->toString();
 
@@ -303,6 +319,7 @@ class TechnicianActivityController extends Controller
                 'latestInstallationReport.submitter',
                 'latestInstallationReport.verifier',
             ])
+            ->when($deptTechIds !== null, fn ($q) => $this->applyDepartmentFilter($q, $deptTechIds))
             ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
                 $q->where(function ($sub) use ($startDate, $endDate) {
                     $sub->whereBetween('scheduled_at', [$startDate, $endDate])
@@ -329,6 +346,7 @@ class TechnicianActivityController extends Controller
             $preventives = BtsPreventiveSchedule::query()
                 ->completed()
                 ->with(['btsBsc', 'assignedTechnician', 'completer'])
+                ->when($deptTechIds !== null, fn ($q) => $this->applyDepartmentFilter($q, $deptTechIds))
                 ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
                     $q->where(function ($sub) use ($startDate, $endDate) {
                         $sub->whereBetween('completed_at', [$startDate, $endDate])
@@ -491,5 +509,61 @@ class TechnicianActivityController extends Controller
         }
 
         return "{$minutes} menit";
+    }
+
+    /**
+     * Untuk Coordinator Technical Support, batasi rekap hanya ke teknisi pada departemen / sub bagian yang sama.
+     *
+     * @return array{0: array<int, int>|null, 1: string|null}
+     */
+    private function resolveDepartmentScope(User $user): array
+    {
+        if (! $user->isCoordinatorTs()) {
+            return [null, null];
+        }
+
+        $query = User::query()->whereIn('role', Role::technicianRoles());
+        $label = null;
+
+        if (filled($user->sub_division)) {
+            $query->where('sub_division', $user->sub_division);
+            if (filled($user->division)) {
+                $query->where('division', $user->division);
+                $label = "{$user->division} · {$user->sub_division}";
+            } else {
+                $label = $user->sub_division;
+            }
+        } elseif (filled($user->division)) {
+            $query->where('division', $user->division);
+            $label = $user->division;
+        } else {
+            return [[], 'Departemen belum diatur'];
+        }
+
+        $ids = $query->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        return [$ids, $label];
+    }
+
+    /**
+     * Terapkan filter departemen pada query WorkOrder / BtsPreventiveSchedule.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder  $query
+     * @param  array<int, int>  $deptTechIds
+     */
+    private function applyDepartmentFilter($query, array $deptTechIds): void
+    {
+        if ($deptTechIds === []) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->where(function ($sub) use ($deptTechIds): void {
+            $sub->whereIn('assigned_technician_id', $deptTechIds);
+            foreach ($deptTechIds as $tid) {
+                $sub->orWhereJsonContains('team_technician_ids', $tid);
+            }
+        });
     }
 }

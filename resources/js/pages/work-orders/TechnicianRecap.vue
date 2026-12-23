@@ -127,6 +127,7 @@ const props = defineProps<{
     };
     technicians: Technician[];
     technicianPerformance: TechnicianPerformance[];
+    departmentScope?: string | null;
     filters: {
         period: string;
         date_from: string | null;
@@ -249,7 +250,13 @@ const statusOptions = [
                     </span>
                 </div>
                 <p class="text-xs text-muted-foreground sm:text-sm">
-                    Monitoring produktivitas, jadwal tugas, durasi pengerjaan, dan material instalasi seluruh teknisi.
+                    Monitoring produktivitas, jadwal tugas, durasi pengerjaan, dan material instalasi
+                    <template v-if="departmentScope">
+                        departemen <span class="font-semibold text-foreground">{{ departmentScope }}</span>.
+                    </template>
+                    <template v-else>
+                        seluruh teknisi.
+                    </template>
                 </p>
             </div>
 

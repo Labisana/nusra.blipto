@@ -223,7 +223,7 @@ const props = defineProps<{
     };
 }>();
 
-const { isSpv, isManager } = useRole();
+const { isSpv, isManager, canSchedule } = useRole();
 
 const activeTab = ref<'bts' | 'customers' | 'infra'>(props.filters.tab || 'bts');
 const month = ref(props.filters.month);
@@ -491,7 +491,7 @@ function formatMonthLabel(ym: string): string {
                 </p>
             </div>
 
-            <div v-if="(isSpv || isManager) && activeTab === 'bts'" class="flex flex-wrap items-center gap-2">
+            <div v-if="canSchedule && activeTab === 'bts'" class="flex flex-wrap items-center gap-2">
                 <Link
                     href="/bts-bsc"
                     class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-[#fb4f00]/25 transition-all hover:brightness-105 active:scale-95"
@@ -841,7 +841,7 @@ function formatMonthLabel(ym: string): string {
                         <!-- Actions -->
                         <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
                             <button
-                                v-if="(isSpv || isManager) && (s.status === 'PENDING_SCHEDULE' || s.status === 'SCHEDULED')"
+                                v-if="canSchedule && (s.status === 'PENDING_SCHEDULE' || s.status === 'SCHEDULED')"
                                 type="button"
                                 class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-3.5 py-2 text-xs font-semibold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
                                 @click="openBtsScheduleModal(s)"
@@ -1132,7 +1132,7 @@ function formatMonthLabel(ym: string): string {
                         <!-- Actions -->
                         <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
                             <button
-                                v-if="(isSpv || isManager) && (cv.status === 'PENDING_SCHEDULE' || cv.status === 'SCHEDULED')"
+                                v-if="canSchedule && (cv.status === 'PENDING_SCHEDULE' || cv.status === 'SCHEDULED')"
                                 type="button"
                                 class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-3.5 py-2 text-xs font-semibold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
                                 @click="openCustomerScheduleModal(cv)"
@@ -1392,7 +1392,7 @@ function formatMonthLabel(ym: string): string {
                         <!-- Actions -->
                         <div class="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
                             <button
-                                v-if="(isSpv || isManager) && (inf.status === 'PENDING_SCHEDULE' || inf.status === 'SCHEDULED')"
+                                v-if="canSchedule && (inf.status === 'PENDING_SCHEDULE' || inf.status === 'SCHEDULED')"
                                 type="button"
                                 class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/30 bg-[#fb4f00]/10 px-3.5 py-2 text-xs font-semibold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
                                 @click="openInfraScheduleModal(inf)"

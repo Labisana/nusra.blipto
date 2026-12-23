@@ -83,6 +83,11 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->role === Role::Admin;
     }
 
+    public function isCoordinatorTs(): bool
+    {
+        return $this->role->isCoordinatorTs();
+    }
+
     public function isTeknisi(): bool
     {
         return $this->role->isTeknisi();
@@ -119,6 +124,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function canApprove(): bool
     {
         return $this->role->canApprove();
+    }
+
+    public function canSchedule(): bool
+    {
+        return $this->role->canSchedule();
+    }
+
+    public function canViewRecap(): bool
+    {
+        return $this->role->canViewRecap();
     }
 
     public function canViewActivityLogs(): bool

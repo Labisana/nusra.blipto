@@ -7,6 +7,7 @@ enum Role: string
     case Manager = 'manager';
     case Spv = 'spv';
     case Admin = 'admin';
+    case CoordinatorTs = 'coordinator_ts';
     case TsRepresentative = 'ts_representative';
     case TsArea = 'ts_area';
     case Teknisi = 'teknisi';
@@ -17,10 +18,16 @@ enum Role: string
             self::Manager => 'Manager',
             self::Spv => 'SPV',
             self::Admin => 'Admin',
+            self::CoordinatorTs => 'Coordinator Technical Support',
             self::TsRepresentative => 'Technical Support Representative',
             self::TsArea => 'Technical Support Area',
             self::Teknisi => 'Teknisi',
         };
+    }
+
+    public function isCoordinatorTs(): bool
+    {
+        return $this === self::CoordinatorTs;
     }
 
     /**
@@ -68,6 +75,30 @@ enum Role: string
     }
 
     /**
+     * Manager, SPV, dan Coordinator Technical Support dapat mengatur penjadwalan operasional & reguler activity.
+     */
+    public function canSchedule(): bool
+    {
+        return in_array($this, [
+            self::Manager,
+            self::Spv,
+            self::CoordinatorTs,
+        ], true);
+    }
+
+    /**
+     * Manager, SPV, dan Coordinator Technical Support dapat melihat Rekap Kegiatan (Coordinator difilter per departemen).
+     */
+    public function canViewRecap(): bool
+    {
+        return in_array($this, [
+            self::Manager,
+            self::Spv,
+            self::CoordinatorTs,
+        ], true);
+    }
+
+    /**
      * Khusus Manager dan SPV yang dapat melihat Log Aktivitas sistem.
      */
     public function canViewActivityLogs(): bool
@@ -100,6 +131,7 @@ enum Role: string
                 self::Manager,
                 self::Spv,
                 self::Admin,
+                self::CoordinatorTs,
                 self::TsRepresentative,
                 self::TsArea,
                 self::Teknisi,

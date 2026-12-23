@@ -14,7 +14,7 @@ class InfraPreventiveController extends Controller
     public function schedule(Request $request, InfraPreventiveSchedule $schedule): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user && ($user->isSpv() || $user->isManager()), 403, 'Hanya SPV atau Manager yang dapat mengatur jadwal Preventive Infra.');
+        abort_unless($user && $user->canSchedule(), 403, 'Hanya SPV, Manager, atau Coordinator Technical Support yang dapat mengatur jadwal Preventive Infra.');
 
         if ($schedule->status === InfraPreventiveSchedule::STATUS_COMPLETED) {
             return back()->with('toast', [
@@ -84,7 +84,7 @@ class InfraPreventiveController extends Controller
         $isAssigned = (int) $schedule->assigned_technician_id === $user->id
             || in_array($user->id, array_map('intval', $schedule->team_technician_ids ?? []), true);
 
-        abort_unless($isAssigned || $user->isSpv() || $user->isManager(), 403, 'Anda tidak memiliki akses memulai Preventive Infra ini.');
+        abort_unless($isAssigned || $user->canSchedule(), 403, 'Anda tidak memiliki akses memulai Preventive Infra ini.');
 
         if ($schedule->status !== InfraPreventiveSchedule::STATUS_SCHEDULED) {
             return back()->with('toast', [
@@ -117,7 +117,7 @@ class InfraPreventiveController extends Controller
         $isAssigned = (int) $schedule->assigned_technician_id === $user->id
             || in_array($user->id, array_map('intval', $schedule->team_technician_ids ?? []), true);
 
-        abort_unless($isAssigned || $user->isSpv() || $user->isManager(), 403, 'Anda tidak memiliki akses menyelesaikan Preventive Infra ini.');
+        abort_unless($isAssigned || $user->canSchedule(), 403, 'Anda tidak memiliki akses menyelesaikan Preventive Infra ini.');
 
         if ($schedule->status !== InfraPreventiveSchedule::STATUS_IN_PROGRESS) {
             return back()->with('toast', [

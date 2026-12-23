@@ -123,9 +123,9 @@ const props = defineProps<{
     statuses: string[];
 }>();
 
-const { roleLabel, canManage, isSpv, isManager, user } = useRole();
+const { roleLabel, canManage, canSchedule, isSpv, isManager, user } = useRole();
 const canSchedulePreventive = computed(
-    () => Boolean(props.canViewPreventive) && (isSpv.value || isManager.value),
+    () => Boolean(props.canViewPreventive) && canSchedule.value,
 );
 
 const showForm = ref(false);

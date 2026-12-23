@@ -5,6 +5,7 @@ export type AppRole =
     | 'manager'
     | 'spv'
     | 'admin'
+    | 'coordinator_ts'
     | 'teknisi'
     | 'ts_representative'
     | 'ts_area';
@@ -16,10 +17,14 @@ type SharedProps = {
             name: string;
             email: string;
             role: AppRole;
+            division?: string | null;
+            sub_division?: string | null;
             can_manage: boolean;
             can_view_reports: boolean;
             can_manage_users: boolean;
             can_approve: boolean;
+            can_schedule?: boolean;
+            can_view_recap?: boolean;
             can_view_activity_logs: boolean;
         } | null;
     };
@@ -29,6 +34,7 @@ const roleLabels: Record<AppRole, string> = {
     manager: 'Manager (Full Akses)',
     spv: 'SPV (Full Akses)',
     admin: 'Admin (Kelola Data)',
+    coordinator_ts: 'Coordinator Technical Support',
     teknisi: 'Teknisi (Input Transaksi)',
     ts_representative: 'Technical Support Representative (Input Transaksi)',
     ts_area: 'Technical Support Area (Input Transaksi)',
@@ -49,6 +55,7 @@ export function useRole() {
     const isTsArea = computed(() => role.value === 'ts_area');
     const isSpv = computed(() => role.value === 'spv');
     const isManager = computed(() => role.value === 'manager');
+    const isCoordinatorTs = computed(() => role.value === 'coordinator_ts');
     const canManage = computed(
         () => user.value?.can_manage ?? !isTeknisi.value,
     );
@@ -65,6 +72,20 @@ export function useRole() {
             user.value?.can_approve ??
             (role.value === 'manager' || role.value === 'spv'),
     );
+    const canSchedule = computed(
+        () =>
+            user.value?.can_schedule ??
+            (role.value === 'manager' ||
+                role.value === 'spv' ||
+                role.value === 'coordinator_ts'),
+    );
+    const canViewRecap = computed(
+        () =>
+            user.value?.can_view_recap ??
+            (role.value === 'manager' ||
+                role.value === 'spv' ||
+                role.value === 'coordinator_ts'),
+    );
     const canViewActivityLogs = computed(
         () =>
             user.value?.can_view_activity_logs ??
@@ -80,10 +101,13 @@ export function useRole() {
         isTsArea,
         isSpv,
         isManager,
+        isCoordinatorTs,
         canManage,
         canViewReports,
         canManageUsers,
         canApprove,
+        canSchedule,
+        canViewRecap,
         canViewActivityLogs,
     };
 }

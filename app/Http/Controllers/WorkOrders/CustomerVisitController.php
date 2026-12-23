@@ -13,7 +13,7 @@ class CustomerVisitController extends Controller
     public function schedule(Request $request, CustomerVisitSchedule $schedule): RedirectResponse
     {
         $user = $request->user();
-        abort_unless($user && ($user->isSpv() || $user->isManager()), 403, 'Hanya SPV atau Manager yang dapat mengatur jadwal visit pelanggan.');
+        abort_unless($user && $user->canSchedule(), 403, 'Hanya SPV, Manager, atau Coordinator Technical Support yang dapat mengatur jadwal visit pelanggan.');
 
         $validated = $request->validate([
             'scheduled_date' => ['required', 'date'],
@@ -67,7 +67,7 @@ class CustomerVisitController extends Controller
         $isAssigned = (int) $schedule->assigned_technician_id === $user->id
             || in_array($user->id, array_map('intval', $schedule->team_technician_ids ?? []), true);
 
-        abort_unless($isAssigned || $user->isSpv() || $user->isManager(), 403, 'Anda tidak memiliki akses memulai visit ini.');
+        abort_unless($isAssigned || $user->canSchedule(), 403, 'Anda tidak memiliki akses memulai visit ini.');
 
         if ($schedule->status !== CustomerVisitSchedule::STATUS_SCHEDULED) {
             return back()->with('toast', [
@@ -100,7 +100,7 @@ class CustomerVisitController extends Controller
         $isAssigned = (int) $schedule->assigned_technician_id === $user->id
             || in_array($user->id, array_map('intval', $schedule->team_technician_ids ?? []), true);
 
-        abort_unless($isAssigned || $user->isSpv() || $user->isManager(), 403, 'Anda tidak memiliki akses menyelesaikan visit ini.');
+        abort_unless($isAssigned || $user->canSchedule(), 403, 'Anda tidak memiliki akses menyelesaikan visit ini.');
 
         if ($schedule->status !== CustomerVisitSchedule::STATUS_IN_PROGRESS) {
             return back()->with('toast', [

@@ -22,7 +22,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 
 const page = usePage();
-const { canViewReports, canManage, canApprove, canViewActivityLogs, isSpv, isTeknisi } = useRole();
+const { canViewReports, canManage, canApprove, canViewRecap, canViewActivityLogs, isSpv, isTeknisi } = useRole();
 const showQuickActions = ref(false);
 
 const currentUrl = computed(() => page.url);
@@ -431,7 +431,7 @@ function closeQuickActions() {
                             <span>Log</span>
                         </Link>
                     </template>
-                    <template v-if="isSpv">
+                    <template v-if="canViewRecap">
                         <span class="text-border">•</span>
                         <Link
                             href="/work-orders/rekap-kegiatan"
@@ -439,7 +439,7 @@ function closeQuickActions() {
                             @click="closeQuickActions"
                         >
                             <CalendarCheck2 class="size-3.5" />
-                            <span>Rekap Kegiatan (SPV)</span>
+                            <span>Rekap Kegiatan</span>
                         </Link>
                     </template>
                 </div>
