@@ -25,6 +25,7 @@ class MaintenanceActivity extends Model
         'status',
         'notes',
         'result_summary',
+        'report_data',
         'assigned_by',
         'completed_by',
         'started_at',
@@ -36,6 +37,7 @@ class MaintenanceActivity extends Model
         return [
             'scheduled_date' => 'date',
             'team_technician_ids' => 'array',
+            'report_data' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

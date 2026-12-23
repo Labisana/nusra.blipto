@@ -128,12 +128,22 @@ class MaintenanceActivityController extends Controller
         }
 
         $validated = $request->validate([
-            'result_summary' => ['required', 'string', 'max:2000'],
+            'result_summary' => ['required', 'string', 'max:4000'],
+            'report_data' => ['nullable', 'string'],
         ]);
+
+        $reportData = null;
+        if (! empty($validated['report_data'])) {
+            $decoded = json_decode($validated['report_data'], true);
+            if (is_array($decoded)) {
+                $reportData = $decoded;
+            }
+        }
 
         $maintenance->update([
             'status' => MaintenanceActivity::STATUS_COMPLETED,
             'result_summary' => $validated['result_summary'],
+            'report_data' => $reportData,
             'completed_by' => $user->id,
             'completed_at' => now(),
         ]);

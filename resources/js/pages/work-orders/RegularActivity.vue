@@ -26,6 +26,7 @@ import {
 import { computed, ref } from 'vue';
 import CustomerVisitReportModal from '@/components/CustomerVisitReportModal.vue';
 import InfraPreventiveReportModal from '@/components/InfraPreventiveReportModal.vue';
+import MaintenanceReportModal from '@/components/MaintenanceReportModal.vue';
 import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
 import { useRole } from '@/composables/useRole';
 
@@ -449,29 +450,15 @@ function startMaintenance(t: MaintenanceTicketRow) {
 }
 
 const showMaintenanceCompleteModal = ref(false);
-const completeMaintenanceForm = useForm({
-    result_summary: '',
-});
 
 function openMaintenanceCompleteModal(t: MaintenanceTicketRow) {
     activeMaintenanceTicket.value = t;
-    completeMaintenanceForm.result_summary = t.local_result_summary || '';
-    completeMaintenanceForm.clearErrors();
     showMaintenanceCompleteModal.value = true;
 }
 
-function submitMaintenanceComplete() {
-    if (!activeMaintenanceTicket.value?.local_id) return;
-    completeMaintenanceForm.post(
-        `/work-orders/maintenance/${activeMaintenanceTicket.value.local_id}/complete`,
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                showMaintenanceCompleteModal.value = false;
-                activeMaintenanceTicket.value = null;
-            },
-        },
-    );
+function closeMaintenanceCompleteModal() {
+    showMaintenanceCompleteModal.value = false;
+    activeMaintenanceTicket.value = null;
 }
 
 function isPortegoTicketClosedOrResolved(t: MaintenanceTicketRow): boolean {
@@ -2082,59 +2069,12 @@ function formatMonthLabel(ym: string): string {
         </div>
     </div>
 
-    <!-- Modal Selesai & Isi Hasil Maintenance -->
-    <div
-        v-if="showMaintenanceCompleteModal && activeMaintenanceTicket"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-    >
-        <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-xl">
-            <div class="flex items-center justify-between border-b border-border px-5 py-4">
-                <div>
-                    <h3 class="text-sm font-bold text-foreground">
-                        Selesai &amp; Isi Hasil Maintenance — {{ activeMaintenanceTicket.ticket_number }}
-                    </h3>
-                    <p class="text-[11px] text-muted-foreground">
-                        {{ activeMaintenanceTicket.customer_name }}
-                    </p>
-                </div>
-                <button
-                    type="button"
-                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    @click="showMaintenanceCompleteModal = false"
-                >
-                    <X class="size-4" />
-                </button>
-            </div>
-            <form class="space-y-4 p-5" @submit.prevent="submitMaintenanceComplete">
-                <div>
-                    <label class="mb-1 block text-xs font-semibold text-foreground">Ringkasan Hasil Penanganan *</label>
-                    <textarea
-                        v-model="completeMaintenanceForm.result_summary"
-                        rows="4"
-                        required
-                        placeholder="Tuliskan hasil pengecekan, tindakan perbaikan, dan kondisi akhir perangkat..."
-                        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
-                    ></textarea>
-                </div>
-                <div class="flex justify-end gap-2 border-t border-border pt-3">
-                    <button
-                        type="button"
-                        class="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
-                        @click="showMaintenanceCompleteModal = false"
-                    >
-                        Batal
-                    </button>
-                    <button
-                        type="submit"
-                        :disabled="completeMaintenanceForm.processing"
-                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
-                    >
-                        {{ completeMaintenanceForm.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
+    <!-- Modal Form Maintenance (Perbaikan Gangguan & Laporan RFO + Conota + TTD + Word) -->
+    <MaintenanceReportModal
+        :open="showMaintenanceCompleteModal"
+        :ticket="activeMaintenanceTicket"
+        @close="closeMaintenanceCompleteModal"
+    />
 
     <!-- Modal Checklist & Photo Dokumentasi Preventive BTS/BSC -->
     <PreventiveReportModal
