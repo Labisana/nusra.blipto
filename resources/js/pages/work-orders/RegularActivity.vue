@@ -273,6 +273,28 @@ const props = defineProps<{
         types: string[];
         statuses: string[];
     };
+    customerOptions?: Array<{
+        id: number;
+        nama_pelanggan: string;
+        cid: string | null;
+        sid: string | null;
+        alamat: string | null;
+        koordinat: string | null;
+        pic: string | null;
+        kontak: string | null;
+        produk: string | null;
+        bandwidth_main: string | null;
+        service: string | null;
+    }>;
+    warehouseItems?: Array<{
+        id: number;
+        sku: string;
+        name: string;
+        type: 'serial' | 'non_serial';
+        unit: string;
+        remaining: number;
+        available_serials: string[];
+    }>;
     workingWeeks: WorkingWeek[];
     currentWeek: number;
     selectedWeek: number | null;
@@ -2073,6 +2095,8 @@ function formatMonthLabel(ym: string): string {
     <MaintenanceReportModal
         :open="showMaintenanceCompleteModal"
         :ticket="activeMaintenanceTicket"
+        :customer-options="customerOptions"
+        :warehouse-items="warehouseItems"
         @close="closeMaintenanceCompleteModal"
     />
 

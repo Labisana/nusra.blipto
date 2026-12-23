@@ -6,8 +6,10 @@ use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Models\BtsBsc;
 use App\Models\BtsPreventiveSchedule;
+use App\Models\Customer;
 use App\Models\CustomerVisitSchedule;
 use App\Models\InfraPreventiveSchedule;
+use App\Models\Item;
 use App\Models\MaintenanceActivity;
 use App\Models\User;
 use App\Services\BtsPreventiveService;
@@ -476,18 +478,78 @@ class RegularActivityController extends Controller
             ->get()
             ->keyBy('portego_ticket_id');
 
+        $allCustomers = Customer::query()
+            ->orderBy('nama_pelanggan')
+            ->get(['id', 'nama_pelanggan', 'cid', 'sid', 'alamat', 'koordinat', 'pic', 'kontak', 'produk', 'bandwidth_main', 'service']);
+
+        $customersBySid = [];
+        $customersByCid = [];
+        $customersByName = [];
+        foreach ($allCustomers as $cust) {
+            if (filled($cust->sid)) {
+                $customersBySid[strtolower(trim((string) $cust->sid))] = $cust;
+            }
+            if (filled($cust->cid)) {
+                $customersByCid[strtolower(trim((string) $cust->cid))] = $cust;
+            }
+            if (filled($cust->nama_pelanggan)) {
+                $customersByName[strtolower(trim((string) $cust->nama_pelanggan))] = $cust;
+            }
+        }
+
+        $matchCustomer = static function (?string $sid, ?string $name) use ($customersBySid, $customersByCid, $customersByName, $allCustomers): ?Customer {
+            $sidKey = strtolower(trim((string) $sid));
+            if ($sidKey !== '') {
+                if (isset($customersBySid[$sidKey])) {
+                    return $customersBySid[$sidKey];
+                }
+                if (isset($customersByCid[$sidKey])) {
+                    return $customersByCid[$sidKey];
+                }
+            }
+
+            $nameKey = strtolower(trim((string) $name));
+            if ($nameKey !== '') {
+                if (isset($customersByName[$nameKey])) {
+                    return $customersByName[$nameKey];
+                }
+                foreach ($allCustomers as $c) {
+                    $cName = strtolower(trim((string) $c->nama_pelanggan));
+                    if ($cName !== '' && (str_contains($cName, $nameKey) || str_contains($nameKey, $cName))) {
+                        return $c;
+                    }
+                }
+            }
+
+            return null;
+        };
+
         $userEmailLower = strtolower((string) $user->email);
         $allMaintenanceTickets = collect($portegoResult['tickets'] ?? [])
-            ->map(function (array $ticket) use ($localMaintenances, $user): array {
+            ->map(function (array $ticket) use ($localMaintenances, $user, $matchCustomer): array {
                 /** @var MaintenanceActivity|null $local */
                 $local = $localMaintenances->get($ticket['portego_ticket_id']);
                 $isAssignedLocally = $local && (
                     (int) $local->assigned_technician_id === $user->id
                     || in_array($user->id, array_map('intval', $local->team_technician_ids ?? []), true)
                 );
+                $matchedCust = $matchCustomer($ticket['sid'] ?? null, $ticket['customer_name'] ?? null);
 
                 return [
                     ...$ticket,
+                    'matched_customer' => $matchedCust ? [
+                        'id' => $matchedCust->id,
+                        'nama_pelanggan' => $matchedCust->nama_pelanggan,
+                        'cid' => $matchedCust->cid,
+                        'sid' => $matchedCust->sid,
+                        'alamat' => $matchedCust->alamat,
+                        'koordinat' => $matchedCust->koordinat,
+                        'pic' => $matchedCust->pic,
+                        'kontak' => $matchedCust->kontak,
+                        'produk' => $matchedCust->produk,
+                        'bandwidth_main' => $matchedCust->bandwidth_main,
+                        'service' => $matchedCust->service,
+                    ] : null,
                     'local_id' => $local?->id,
                     'local_status' => $local?->status,
                     'local_status_label' => $local?->statusLabel(),
@@ -506,6 +568,7 @@ class RegularActivityController extends Controller
                     'assigner_name' => $local?->assigner?->name,
                     'completer_name' => $local?->completer?->name,
                     'started_at' => $local?->started_at?->format('Y-m-d H:i'),
+                    'started_at_iso' => $local?->started_at?->toIso8601String(),
                     'completed_at' => $local?->completed_at?->format('Y-m-d H:i'),
                     'can_execute' => $isAssignedLocally || $user->canSchedule(),
                 ];
@@ -534,6 +597,36 @@ class RegularActivityController extends Controller
             'statuses' => $allMaintenanceTickets->pluck('status_name')->filter()->unique()->sort()->values()->all(),
         ];
 
+        $customerOptions = $allCustomers->map(fn (Customer $c) => [
+            'id' => $c->id,
+            'nama_pelanggan' => $c->nama_pelanggan,
+            'cid' => $c->cid,
+            'sid' => $c->sid,
+            'alamat' => $c->alamat,
+            'koordinat' => $c->koordinat,
+            'pic' => $c->pic,
+            'kontak' => $c->kontak,
+            'produk' => $c->produk,
+            'bandwidth_main' => $c->bandwidth_main,
+            'service' => $c->service,
+        ])->values();
+
+        $warehouseItems = Item::query()
+            ->withStockTotals()
+            ->with(['availableSerialNumbers:id,item_id,serial_number'])
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Item $item) => [
+                'id' => $item->id,
+                'sku' => $item->sku,
+                'name' => $item->name,
+                'type' => $item->type->value,
+                'unit' => $item->unit,
+                'remaining' => $item->remaining,
+                'available_serials' => $item->availableSerialNumbers->pluck('serial_number')->values()->all(),
+            ])
+            ->values();
+
         $btsOptions = BtsBsc::query()
             ->orderBy('nama')
             ->get(['id', 'nama']);
@@ -557,6 +650,8 @@ class RegularActivityController extends Controller
             'infraWeeklySummary' => $infraWeeklySummary,
             'maintenanceTickets' => $allMaintenanceTickets,
             'maintenanceSummary' => $maintenanceSummary,
+            'customerOptions' => $customerOptions,
+            'warehouseItems' => $warehouseItems,
             'workingWeeks' => array_values($workingWeeks),
             'currentWeek' => $currentWeek,
             'selectedWeek' => $selectedWeek,

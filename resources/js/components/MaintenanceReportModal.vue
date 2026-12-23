@@ -3,6 +3,8 @@ import { router } from '@inertiajs/vue3';
 import {
     Camera,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     ClipboardList,
     Cpu,
     Download,
@@ -25,6 +27,30 @@ import {
 } from '@/lib/maintenanceWordDoc';
 import { triggerDownloadBlob } from '@/lib/preventiveWordDoc';
 
+export type CustomerSyncOption = {
+    id: number;
+    nama_pelanggan: string;
+    cid: string | null;
+    sid: string | null;
+    alamat: string | null;
+    koordinat: string | null;
+    pic: string | null;
+    kontak: string | null;
+    produk: string | null;
+    bandwidth_main: string | null;
+    service: string | null;
+};
+
+export type WarehouseItemOption = {
+    id: number;
+    sku: string;
+    name: string;
+    type: 'serial' | 'non_serial';
+    unit: string;
+    remaining: number;
+    available_serials: string[];
+};
+
 export type MaintenanceTicketModalProp = {
     local_id: number | null;
     portego_ticket_id: string;
@@ -40,9 +66,17 @@ export type MaintenanceTicketModalProp = {
     created_at: string | null;
     local_scheduled_date: string | null;
     started_at: string | null;
+    started_at_iso?: string | null;
+    matched_customer?: CustomerSyncOption | null;
     assigned_technician: { id: number; name: string; email: string } | null;
     team_technicians: { id: number; name: string; email: string }[];
     local_result_summary: string | null;
+};
+
+type ReplacementRowState = DeviceReplacementRow & {
+    item_id: number | '' | 'manual';
+    qty: number;
+    unit: string;
 };
 
 type PhotoSlotState = MaintenancePhotoSlot & {
@@ -52,17 +86,39 @@ type PhotoSlotState = MaintenancePhotoSlot & {
 const props = defineProps<{
     open: boolean;
     ticket: MaintenanceTicketModalProp | null;
+    customerOptions?: CustomerSyncOption[];
+    warehouseItems?: WarehouseItemOption[];
 }>();
 
 const emit = defineEmits<{
     (e: 'close'): void;
 }>();
 
-const activeStep = ref<'info' | 'keluhan' | 'rfo' | 'foto' | 'word'>('info');
+const STEPS = ['info', 'keluhan', 'rfo', 'foto', 'word'] as const;
+type StepKey = (typeof STEPS)[number];
+
+const activeStep = ref<StepKey>('info');
 const submitting = ref(false);
 const generatingWord = ref(false);
 const errorMessage = ref('');
 const locatingGps = ref(false);
+const selectedCustomerId = ref<string>('');
+
+const currentStepIndex = computed(() => STEPS.indexOf(activeStep.value));
+const canGoPrev = computed(() => currentStepIndex.value > 0);
+const canGoNext = computed(() => currentStepIndex.value < STEPS.length - 1);
+
+function prevStep() {
+    if (canGoPrev.value) {
+        activeStep.value = STEPS[currentStepIndex.value - 1];
+    }
+}
+
+function nextStep() {
+    if (canGoNext.value) {
+        activeStep.value = STEPS[currentStepIndex.value + 1];
+    }
+}
 
 const form = reactive({
     noTiket: '',
@@ -87,7 +143,7 @@ const form = reactive({
     alasanPending: '',
 });
 
-const replacements = ref<DeviceReplacementRow[]>([]);
+const replacements = ref<ReplacementRowState[]>([]);
 const photoSlots = ref<PhotoSlotState[]>([]);
 
 const teknisiSignature = ref<string | null>(null);
@@ -122,30 +178,59 @@ function revokePhotoPreviews() {
     }
 }
 
-function formatTimeOnly(val: string | null): string {
+function formatTimeOnly(val: string | null | undefined): string {
     if (!val) return '';
     const d = new Date(val);
     if (Number.isNaN(d.getTime())) return '';
     return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
+function computeAutoWorkTime(): string {
+    const startSource = props.ticket?.started_at_iso || props.ticket?.started_at || null;
+    const startTime = formatTimeOnly(startSource);
+    const nowTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    return startTime ? `${startTime} – ${nowTime}` : nowTime;
+}
+
+function applyCustomerSync(cust: CustomerSyncOption | null) {
+    if (!cust) return;
+    form.namaPelanggan = cust.nama_pelanggan || form.namaPelanggan;
+    if (cust.alamat) form.alamat = cust.alamat;
+    if (cust.koordinat) form.koordinat = cust.koordinat;
+    if (cust.bandwidth_main) form.bandwidth = cust.bandwidth_main;
+    if (cust.produk || cust.service) {
+        form.layanan = cust.produk || cust.service || form.layanan;
+    }
+    const picParts = [cust.pic, cust.kontak].filter(Boolean);
+    if (picParts.length > 0) {
+        form.picPelangganTelp = picParts.join(' / ');
+    }
+}
+
+function onSelectCustomerOption() {
+    if (!selectedCustomerId.value) return;
+    const found = (props.customerOptions || []).find((c) => String(c.id) === selectedCustomerId.value) || null;
+    applyCustomerSync(found);
+}
+
 function resetState() {
     revokePhotoPreviews();
     const t = props.ticket;
-    const nowTime = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    const startTime = formatTimeOnly(t?.started_at ?? null);
+    const matched = t?.matched_customer ?? null;
 
     form.noTiket = t?.ticket_number || '';
-    form.namaPelanggan = t?.customer_name || '';
+    form.namaPelanggan = matched?.nama_pelanggan || t?.customer_name || '';
     form.tanggal = t?.local_scheduled_date || new Date().toISOString().slice(0, 10);
     form.jamLaporanMasuk = formatTimeOnly(t?.created_at ?? null);
-    form.jamTibaSelesai = startTime ? `${startTime} – ${nowTime}` : nowTime;
-    form.layanan = t?.service_type || '';
+    form.jamTibaSelesai = computeAutoWorkTime();
+    form.layanan = matched?.produk || t?.service_type || matched?.service || '';
     form.teknisiPicTim = officersText.value;
-    form.bandwidth = '';
-    form.picPelangganTelp = t?.customer_phone || '';
-    form.alamat = '';
-    form.koordinat = '';
+    form.bandwidth = matched?.bandwidth_main || '';
+    const matchedPic = [matched?.pic, matched?.kontak].filter(Boolean).join(' / ');
+    form.picPelangganTelp = matchedPic || t?.customer_phone || '';
+    form.alamat = matched?.alamat || '';
+    form.koordinat = matched?.koordinat || '';
+    selectedCustomerId.value = matched ? String(matched.id) : '';
     form.caseKlasifikasi = t?.type_name || '';
     form.subKlasifikasi = t?.subject || '';
     form.keluhanPelanggan = t?.description || '';
@@ -157,7 +242,7 @@ function resetState() {
     form.alasanPending = '';
 
     replacements.value = [
-        { perangkat: '', snLama: '', snBaru: '', statusLama: '' },
+        { item_id: '', perangkat: '', qty: 1, unit: 'pcs', snLama: '', snBaru: '', statusLama: '' },
     ];
 
     photoSlots.value = [
@@ -209,15 +294,47 @@ function detectGps() {
 }
 
 function addReplacementRow() {
-    replacements.value.push({ perangkat: '', snLama: '', snBaru: '', statusLama: '' });
+    replacements.value.push({ item_id: '', perangkat: '', qty: 1, unit: 'pcs', snLama: '', snBaru: '', statusLama: '' });
 }
 
 function removeReplacementRow(idx: number) {
     if (replacements.value.length <= 1) {
-        replacements.value[0] = { perangkat: '', snLama: '', snBaru: '', statusLama: '' };
+        replacements.value[0] = { item_id: '', perangkat: '', qty: 1, unit: 'pcs', snLama: '', snBaru: '', statusLama: '' };
         return;
     }
     replacements.value.splice(idx, 1);
+}
+
+function findWarehouseItem(itemId: number | '' | 'manual'): WarehouseItemOption | null {
+    if (!itemId || itemId === 'manual') return null;
+    return (props.warehouseItems || []).find((i) => i.id === Number(itemId)) || null;
+}
+
+function onSelectWarehouseItem(row: ReplacementRowState) {
+    const found = findWarehouseItem(row.item_id);
+    if (found) {
+        row.perangkat = found.name;
+        row.unit = found.unit || 'pcs';
+        row.qty = 1;
+        if (found.type === 'serial' && found.available_serials.length > 0 && !found.available_serials.includes(row.snBaru)) {
+            row.snBaru = '';
+        }
+    } else if (row.item_id === '') {
+        row.perangkat = '';
+    }
+}
+
+function formatReplacementForExport(r: ReplacementRowState): DeviceReplacementRow {
+    const found = findWarehouseItem(r.item_id);
+    const label = found && found.type === 'non_serial' && r.qty > 0
+        ? `${r.perangkat} (${r.qty} ${r.unit})`
+        : r.perangkat;
+    return {
+        perangkat: label,
+        snLama: r.snLama,
+        snBaru: r.snBaru,
+        statusLama: r.statusLama,
+    };
 }
 
 function setSlotFile(idx: number, file: File) {
@@ -266,12 +383,13 @@ const activeCameraLabel = computed(() => {
 async function downloadWordDocument() {
     generatingWord.value = true;
     errorMessage.value = '';
+    form.jamTibaSelesai = computeAutoWorkTime();
     try {
         const blob = await generateMaintenanceWordBlob({
             ...form,
-            penggantianPerangkat: replacements.value.filter(
-                (r) => r.perangkat.trim() || r.snLama.trim() || r.snBaru.trim() || r.statusLama.trim(),
-            ),
+            penggantianPerangkat: replacements.value
+                .filter((r) => r.perangkat.trim() || r.snLama.trim() || r.snBaru.trim() || r.statusLama.trim())
+                .map(formatReplacementForExport),
             teknisiSignerName: teknisiSignerName.value || form.teknisiPicTim,
             teknisiSignatureDataUrl: teknisiSignature.value,
             pelangganSignerName: pelangganSignerName.value,
@@ -317,6 +435,7 @@ function submitReport() {
 
     submitting.value = true;
     errorMessage.value = '';
+    form.jamTibaSelesai = computeAutoWorkTime();
 
     const summaryLines = [
         `[${form.status}] ${form.tindakanDilakukan.trim()}`,
@@ -349,9 +468,17 @@ function submitReport() {
             keluhan_pelanggan: form.keluhanPelanggan,
             kondisi_awal: form.kondisiAwal,
         },
-        penggantian_perangkat: replacements.value.filter(
-            (r) => r.perangkat.trim() || r.snLama.trim() || r.snBaru.trim() || r.statusLama.trim(),
-        ),
+        penggantian_perangkat: replacements.value
+            .filter((r) => r.perangkat.trim() || r.snLama.trim() || r.snBaru.trim() || r.statusLama.trim())
+            .map((r) => ({
+                item_id: typeof r.item_id === 'number' ? r.item_id : null,
+                perangkat: r.perangkat,
+                qty: r.qty,
+                unit: r.unit,
+                sn_lama: r.snLama,
+                sn_baru: r.snBaru,
+                status_lama: r.statusLama,
+            })),
         tindakan_rfo: {
             tindakan_dilakukan: form.tindakanDilakukan,
             akar_masalah_rfo: form.akarMasalahRfo,
@@ -499,6 +626,32 @@ function submitReport() {
                     <div class="rounded-xl bg-[#fb4f00] px-3.5 py-2 text-xs font-extrabold tracking-wide text-white">
                         A. TIKET &amp; PELANGGAN
                     </div>
+                    <!-- Sinkron Data Pelanggan -->
+                    <div
+                        v-if="(customerOptions?.length ?? 0) > 0"
+                        class="flex flex-col gap-2 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <div class="text-[11px]">
+                            <p class="font-bold text-foreground">Sinkron Data Pelanggan</p>
+                            <p class="text-muted-foreground">
+                                {{
+                                    selectedCustomerId
+                                        ? 'Nama, alamat, bandwidth, dan kontak sudah disinkronkan dari database pelanggan.'
+                                        : 'Pilih pelanggan dari database untuk mengisi alamat & profil otomatis.'
+                                }}
+                            </p>
+                        </div>
+                        <select
+                            v-model="selectedCustomerId"
+                            class="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-medium outline-hidden focus:border-[#fb4f00] sm:w-72"
+                            @change="onSelectCustomerOption"
+                        >
+                            <option value="">-- Pilih Data Pelanggan --</option>
+                            <option v-for="c in customerOptions" :key="c.id" :value="String(c.id)">
+                                {{ c.nama_pelanggan }}{{ c.cid ? ` (${c.cid})` : '' }}
+                            </option>
+                        </select>
+                    </div>
                     <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                         <div>
                             <label class="mb-1 block text-xs font-semibold text-foreground">No Tiket</label>
@@ -534,12 +687,17 @@ function submitReport() {
                             />
                         </div>
                         <div>
-                            <label class="mb-1 block text-xs font-semibold text-foreground">Jam tiba – selesai</label>
+                            <div class="mb-1 flex items-center justify-between">
+                                <label class="block text-xs font-semibold text-foreground">Jam tiba – selesai</label>
+                                <span class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                    Otomatis
+                                </span>
+                            </div>
                             <input
-                                v-model="form.jamTibaSelesai"
+                                :value="form.jamTibaSelesai"
                                 type="text"
-                                placeholder="Contoh: 10:15 – 11:45"
-                                class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                                readonly
+                                class="w-full cursor-not-allowed rounded-xl border border-border bg-muted/50 px-3 py-2 font-mono text-xs font-semibold text-foreground outline-hidden"
                             />
                         </div>
                         <div>
@@ -672,25 +830,41 @@ function submitReport() {
                                 <thead class="bg-muted/60 text-[11px] font-bold text-muted-foreground">
                                     <tr>
                                         <th class="w-10 px-2.5 py-2 text-center">No</th>
-                                        <th class="px-2.5 py-2">Perangkat</th>
-                                        <th class="px-2.5 py-2">SN / MAC lama</th>
-                                        <th class="px-2.5 py-2">SN / MAC baru</th>
-                                        <th class="px-2.5 py-2">Status perangkat lama</th>
+                                        <th class="min-w-[200px] px-2.5 py-2">Perangkat / Material (Gudang)</th>
+                                        <th class="min-w-[130px] px-2.5 py-2">SN / MAC lama</th>
+                                        <th class="min-w-[160px] px-2.5 py-2">SN / MAC baru / Qty</th>
+                                        <th class="min-w-[140px] px-2.5 py-2">Status perangkat lama</th>
                                         <th class="w-10 px-2 py-2"></th>
                                     </tr>
                                 </thead>
                                 <tbody class="divide-y divide-border/60">
                                     <tr v-for="(row, idx) in replacements" :key="idx">
                                         <td class="px-2.5 py-2 text-center font-mono text-muted-foreground">{{ idx + 1 }}</td>
-                                        <td class="px-2 py-1.5">
+                                        <td class="space-y-1.5 px-2 py-1.5">
+                                            <select
+                                                v-model="row.item_id"
+                                                class="w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                                                @change="onSelectWarehouseItem(row)"
+                                            >
+                                                <option value="">-- Pilih dari Gudang --</option>
+                                                <option
+                                                    v-for="item in warehouseItems || []"
+                                                    :key="item.id"
+                                                    :value="item.id"
+                                                >
+                                                    {{ item.name }} ({{ item.sku }} · Stok: {{ item.remaining }} {{ item.unit }})
+                                                </option>
+                                                <option value="manual">Lainnya (Ketik Manual)</option>
+                                            </select>
                                             <input
+                                                v-if="row.item_id === 'manual' || (row.item_id === '' && row.perangkat)"
                                                 v-model="row.perangkat"
                                                 type="text"
-                                                placeholder="ONT / Router / AP..."
+                                                placeholder="Nama perangkat / material manual..."
                                                 class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
                                             />
                                         </td>
-                                        <td class="px-2 py-1.5">
+                                        <td class="px-2 py-1.5 align-top">
                                             <input
                                                 v-model="row.snLama"
                                                 type="text"
@@ -698,15 +872,49 @@ function submitReport() {
                                                 class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
                                             />
                                         </td>
-                                        <td class="px-2 py-1.5">
-                                            <input
-                                                v-model="row.snBaru"
-                                                type="text"
-                                                placeholder="SN / MAC baru"
-                                                class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
-                                            />
+                                        <td class="space-y-1.5 px-2 py-1.5 align-top">
+                                            <template v-if="findWarehouseItem(row.item_id)?.type === 'serial'">
+                                                <select
+                                                    v-model="row.snBaru"
+                                                    class="w-full rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
+                                                >
+                                                    <option value="">-- Pilih SN Gudang --</option>
+                                                    <option
+                                                        v-for="sn in findWarehouseItem(row.item_id)?.available_serials || []"
+                                                        :key="sn"
+                                                        :value="sn"
+                                                    >
+                                                        {{ sn }}
+                                                    </option>
+                                                </select>
+                                                <input
+                                                    v-model="row.snBaru"
+                                                    type="text"
+                                                    placeholder="Atau ketik SN/MAC baru..."
+                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1 font-mono text-[11px] outline-hidden focus:border-[#fb4f00]"
+                                                />
+                                            </template>
+                                            <template v-else-if="findWarehouseItem(row.item_id)?.type === 'non_serial'">
+                                                <div class="flex items-center gap-1.5">
+                                                    <input
+                                                        v-model.number="row.qty"
+                                                        type="number"
+                                                        min="1"
+                                                        class="w-20 rounded-lg border border-border bg-background px-2 py-1.5 text-xs font-semibold outline-hidden focus:border-[#fb4f00]"
+                                                    />
+                                                    <span class="text-[11px] font-medium text-muted-foreground">{{ row.unit }}</span>
+                                                </div>
+                                            </template>
+                                            <template v-else>
+                                                <input
+                                                    v-model="row.snBaru"
+                                                    type="text"
+                                                    placeholder="SN / MAC baru"
+                                                    class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-hidden focus:border-[#fb4f00]"
+                                                />
+                                            </template>
                                         </td>
-                                        <td class="px-2 py-1.5">
+                                        <td class="px-2 py-1.5 align-top">
                                             <input
                                                 v-model="row.statusLama"
                                                 type="text"
@@ -949,13 +1157,33 @@ function submitReport() {
 
             <!-- Footer -->
             <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3.5">
-                <div class="text-[11px] text-muted-foreground">
-                    Total Foto: <strong class="text-foreground">{{ totalPhotoCount }}</strong> · Status: <strong class="text-foreground">{{ form.status }}</strong>
+                <div class="flex items-center gap-2">
+                    <button
+                        type="button"
+                        :disabled="!canGoPrev"
+                        class="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                        @click="prevStep"
+                    >
+                        <ChevronLeft class="size-3.5" />
+                        <span>Previous</span>
+                    </button>
+                    <button
+                        type="button"
+                        :disabled="!canGoNext"
+                        class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-[#e24600] disabled:cursor-not-allowed disabled:opacity-40"
+                        @click="nextStep"
+                    >
+                        <span>Next</span>
+                        <ChevronRight class="size-3.5" />
+                    </button>
+                    <span class="hidden text-[11px] text-muted-foreground md:inline">
+                        Langkah {{ currentStepIndex + 1 }}/{{ STEPS.length }} · Foto: <strong class="text-foreground">{{ totalPhotoCount }}</strong>
+                    </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <button
                         type="button"
-                        class="rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                        class="rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-muted"
                         @click="emit('close')"
                     >
                         Batal
@@ -963,7 +1191,7 @@ function submitReport() {
                     <button
                         type="button"
                         :disabled="generatingWord"
-                        class="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-4 py-2 text-xs font-bold text-sky-700 hover:bg-sky-500/20 disabled:opacity-60 dark:text-sky-300"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3.5 py-2 text-xs font-bold text-sky-700 hover:bg-sky-500/20 disabled:opacity-60 dark:text-sky-300"
                         @click="downloadWordDocument"
                     >
                         <Download class="size-3.5" />
