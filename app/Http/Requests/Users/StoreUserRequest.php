@@ -27,6 +27,8 @@ class StoreUserRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:30', Rule::unique('users', 'phone')],
             'telegram' => ['nullable', 'string', 'max:100'],
             'role' => ['required', Rule::enum(Role::class)],
+            'division' => ['nullable', 'string', 'max:100'],
+            'sub_division' => ['nullable', 'string', 'max:100'],
             'password' => ['required', 'string', Password::defaults()],
         ];
     }

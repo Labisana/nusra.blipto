@@ -30,6 +30,15 @@ class UserController extends Controller
         return Inertia::render('users/Index', [
             'users' => UserResource::collection($users),
             'roles' => Role::options(),
+            'divisions' => [
+                [
+                    'name' => 'Technical Operation',
+                    'sub_divisions' => [
+                        'Technical Support Area',
+                        'Technical Support Reps',
+                    ],
+                ],
+            ],
             'filters' => ['q' => $search],
         ]);
     }
@@ -44,6 +53,8 @@ class UserController extends Controller
             'phone' => $data['phone'] ?? null,
             'telegram' => $data['telegram'] ?? null,
             'role' => $data['role'],
+            'division' => filled($data['division'] ?? null) ? $data['division'] : null,
+            'sub_division' => filled($data['division'] ?? null) && filled($data['sub_division'] ?? null) ? $data['sub_division'] : null,
             'password' => $data['password'],
         ]);
 
@@ -82,6 +93,8 @@ class UserController extends Controller
             'phone' => $data['phone'] ?? null,
             'telegram' => $data['telegram'] ?? null,
             'role' => $data['role'],
+            'division' => filled($data['division'] ?? null) ? $data['division'] : null,
+            'sub_division' => filled($data['division'] ?? null) && filled($data['sub_division'] ?? null) ? $data['sub_division'] : null,
         ]);
 
         if (filled($data['password'] ?? null)) {

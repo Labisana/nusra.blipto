@@ -42,6 +42,8 @@ class UpdateUserRequest extends FormRequest
             ],
             'telegram' => ['nullable', 'string', 'max:100'],
             'role' => ['required', Rule::enum(Role::class)],
+            'division' => ['nullable', 'string', 'max:100'],
+            'sub_division' => ['nullable', 'string', 'max:100'],
             'password' => ['nullable', 'string', Password::defaults()],
         ];
     }

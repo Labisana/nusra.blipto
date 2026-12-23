@@ -25,6 +25,8 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string|null $phone
  * @property string|null $telegram
  * @property Role $role
+ * @property string|null $division
+ * @property string|null $sub_division
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -35,7 +37,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $updated_at
  * @property-read Collection<int, StockTransaction> $stockTransactions
  */
-#[Fillable(['name', 'email', 'phone', 'telegram', 'password', 'role', 'last_read_notification_at'])]
+#[Fillable(['name', 'email', 'phone', 'telegram', 'password', 'role', 'division', 'sub_division', 'last_read_notification_at'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
@@ -141,7 +143,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
                 $query->where('name', 'like', "%{$term}%")
                     ->orWhere('email', 'like', "%{$term}%")
                     ->orWhere('phone', 'like', "%{$term}%")
-                    ->orWhere('telegram', 'like', "%{$term}%");
+                    ->orWhere('telegram', 'like', "%{$term}%")
+                    ->orWhere('division', 'like', "%{$term}%")
+                    ->orWhere('sub_division', 'like', "%{$term}%");
             }),
         );
     }

@@ -28,6 +28,11 @@ type RoleOption = {
     label: string;
 };
 
+type DivisionOption = {
+    name: string;
+    sub_divisions: string[];
+};
+
 type UserRow = {
     id: number;
     name: string;
@@ -36,6 +41,8 @@ type UserRow = {
     telegram: string | null;
     role: string;
     role_label: string;
+    division: string | null;
+    sub_division: string | null;
     email_verified_at: string | null;
     created_at: string | null;
     is_self: boolean;
@@ -44,6 +51,7 @@ type UserRow = {
 const props = defineProps<{
     users: UserRow[];
     roles: RoleOption[];
+    divisions?: DivisionOption[];
     filters: { q: string };
 }>();
 
@@ -58,8 +66,32 @@ const form = useForm({
     phone: '',
     telegram: '',
     role: 'teknisi',
+    division: '',
+    sub_division: '',
     password: '',
 });
+
+const divisionOptions = computed<DivisionOption[]>(() =>
+    props.divisions?.length
+        ? props.divisions
+        : [
+              {
+                  name: 'Technical Operation',
+                  sub_divisions: ['Technical Support Area', 'Technical Support Reps'],
+              },
+          ],
+);
+
+const availableSubDivisions = computed<string[]>(() => {
+    const found = divisionOptions.value.find((d) => d.name === form.division);
+    return found ? found.sub_divisions : [];
+});
+
+function onDivisionChange() {
+    if (!availableSubDivisions.value.includes(form.sub_division)) {
+        form.sub_division = '';
+    }
+}
 
 const filtered = computed(() => {
     const term = search.value.trim().toLowerCase();
@@ -75,6 +107,8 @@ const filtered = computed(() => {
             row.phone ?? '',
             row.telegram ?? '',
             row.role_label,
+            row.division ?? '',
+            row.sub_division ?? '',
         ].some((value) => value.toLowerCase().includes(term)),
     );
 });
@@ -122,6 +156,8 @@ function openAdd() {
     form.reset();
     form.clearErrors();
     form.role = 'teknisi';
+    form.division = '';
+    form.sub_division = '';
     showForm.value = true;
 }
 
@@ -135,6 +171,8 @@ function openEdit(row: UserRow) {
     form.phone = row.phone ?? '';
     form.telegram = row.telegram ?? '';
     form.role = row.role;
+    form.division = row.division ?? '';
+    form.sub_division = row.sub_division ?? '';
     form.password = '';
     showForm.value = true;
 }
@@ -291,6 +329,7 @@ function destroy(row: UserRow) {
                             <th class="px-4 py-3">Email</th>
                             <th class="px-4 py-3">No. HP</th>
                             <th class="px-4 py-3">Akun Telegram</th>
+                            <th class="px-4 py-3">Divisi &amp; Sub Bagian</th>
                             <th class="px-4 py-3">Peran Akses</th>
                             <th class="px-4 py-3">Tgl Bergabung</th>
                             <th class="px-4 py-3 text-right">Aksi</th>
@@ -344,6 +383,23 @@ function destroy(row: UserRow) {
                                 <span v-else class="text-muted-foreground">-</span>
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap">
+                                <div v-if="row.division || row.sub_division" class="flex flex-col gap-0.5">
+                                    <span
+                                        v-if="row.division"
+                                        class="text-[11px] font-bold text-foreground"
+                                    >
+                                        {{ row.division }}
+                                    </span>
+                                    <span
+                                        v-if="row.sub_division"
+                                        class="inline-flex w-fit rounded-full border border-indigo-500/20 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-300"
+                                    >
+                                        {{ row.sub_division }}
+                                    </span>
+                                </div>
+                                <span v-else class="text-muted-foreground">-</span>
+                            </td>
+                            <td class="px-4 py-3 whitespace-nowrap">
                                 <span
                                     class="inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-bold"
                                     :class="roleBadgeClass(row.role)"
@@ -384,7 +440,7 @@ function destroy(row: UserRow) {
                         </tr>
                         <tr v-if="!filtered.length">
                             <td
-                                colspan="8"
+                                colspan="9"
                                 class="px-4 py-8 text-center text-muted-foreground"
                             >
                                 Tidak ada pengguna yang cocok dengan pencarian.
@@ -516,6 +572,58 @@ function destroy(row: UserRow) {
                                     class="text-xs text-destructive"
                                 >
                                     {{ form.errors.telegram }}
+                                </p>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div class="grid gap-1.5">
+                                <label class="text-xs font-semibold text-foreground"
+                                    >Divisi</label
+                                >
+                                <select
+                                    v-model="form.division"
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                    @change="onDivisionChange"
+                                >
+                                    <option value="">— Pilih Divisi —</option>
+                                    <option
+                                        v-for="div in divisionOptions"
+                                        :key="div.name"
+                                        :value="div.name"
+                                    >
+                                        {{ div.name }}
+                                    </option>
+                                </select>
+                                <p
+                                    v-if="form.errors.division"
+                                    class="text-xs text-destructive"
+                                >
+                                    {{ form.errors.division }}
+                                </p>
+                            </div>
+                            <div class="grid gap-1.5">
+                                <label class="text-xs font-semibold text-foreground"
+                                    >Sub Bagian</label
+                                >
+                                <select
+                                    v-model="form.sub_division"
+                                    :disabled="!form.division"
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <option value="">— Pilih Sub Bagian —</option>
+                                    <option
+                                        v-for="sub in availableSubDivisions"
+                                        :key="sub"
+                                        :value="sub"
+                                    >
+                                        {{ sub }}
+                                    </option>
+                                </select>
+                                <p
+                                    v-if="form.errors.sub_division"
+                                    class="text-xs text-destructive"
+                                >
+                                    {{ form.errors.sub_division }}
                                 </p>
                             </div>
                         </div>
