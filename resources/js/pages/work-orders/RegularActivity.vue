@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
+    AlertCircle,
     Building2,
     Cable,
     Calendar,
@@ -8,18 +9,21 @@ import {
     CalendarPlus,
     CheckCircle2,
     Clock,
+    ExternalLink,
     Filter,
     MapPin,
     Phone,
     Play,
     RadioTower,
+    RefreshCw,
     RotateCcw,
     Search,
     User,
     Users,
+    Wrench,
     X,
 } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import CustomerVisitReportModal from '@/components/CustomerVisitReportModal.vue';
 import InfraPreventiveReportModal from '@/components/InfraPreventiveReportModal.vue';
 import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
@@ -33,6 +37,57 @@ defineOptions({
         ],
     },
 });
+
+type MaintenanceTicketRow = {
+    portego_ticket_id: string;
+    ticket_number: string;
+    subject: string;
+    description: string;
+    customer_name: string;
+    customer_phone: string | null;
+    customer_contact: string | null;
+    sid: string | null;
+    service_type: string | null;
+    type_prefix: string;
+    type_name: string;
+    type_color: string;
+    status_name: string;
+    status_color: string;
+    priority_name: string | null;
+    priority_color: string | null;
+    assignee_name: string | null;
+    assignee_email: string | null;
+    division_name: string | null;
+    division_code: string | null;
+    area_name: string | null;
+    created_by_name: string | null;
+    created_at: string | null;
+    updated_at: string | null;
+    taken_at: string | null;
+    resolved_at: string | null;
+    closed_at: string | null;
+    portego_scheduled_date: string | null;
+    portego_scheduled_time: string | null;
+    is_pending: boolean;
+    pending_reason: string | null;
+    portego_url: string;
+    local_id: number | null;
+    local_status: string | null;
+    local_status_label: string | null;
+    local_badge_class: string | null;
+    local_scheduled_date: string | null;
+    assigned_technician_id: number | null;
+    assigned_technician: { id: number; name: string; email: string } | null;
+    team_technician_ids: number[];
+    team_technicians: { id: number; name: string; email: string }[];
+    local_notes: string | null;
+    local_result_summary: string | null;
+    assigner_name: string | null;
+    completer_name: string | null;
+    started_at: string | null;
+    completed_at: string | null;
+    can_execute: boolean;
+};
 
 type ScheduleRow = {
     id: number;
@@ -204,6 +259,19 @@ const props = defineProps<{
         completed: number;
     };
     infraWeeklySummary: WeeklySummaryRow[];
+    maintenanceTickets: MaintenanceTicketRow[];
+    maintenanceSummary: {
+        total: number;
+        open: number;
+        in_progress: number;
+        resolved: number;
+        scheduled_local: number;
+        synced_at: string | null;
+        error: string | null;
+        configured: boolean;
+        types: string[];
+        statuses: string[];
+    };
     workingWeeks: WorkingWeek[];
     currentWeek: number;
     selectedWeek: number | null;
@@ -211,7 +279,7 @@ const props = defineProps<{
     technicians: { id: number; name: string }[];
     isTeknisi: boolean;
     filters: {
-        tab: 'bts' | 'customers' | 'infra';
+        tab: 'bts' | 'customers' | 'infra' | 'maintenance';
         month: string;
         status: string;
         visit_cycle: string;
@@ -225,7 +293,7 @@ const props = defineProps<{
 
 const { isSpv, isManager, canSchedule } = useRole();
 
-const activeTab = ref<'bts' | 'customers' | 'infra'>(props.filters.tab || 'bts');
+const activeTab = ref<'bts' | 'customers' | 'infra' | 'maintenance'>(props.filters.tab || 'bts');
 const month = ref(props.filters.month);
 const status = ref(props.filters.status || 'semua');
 const visitCycle = ref(props.filters.visit_cycle || 'semua');
@@ -273,7 +341,153 @@ const scheduleVisitForm = useForm({
 // Customer Visit Complete Modal (6-step Berita Acara + Conota + Word)
 const showCustomerCompleteModal = ref(false);
 
-function switchTab(nextTab: 'bts' | 'customers' | 'infra') {
+// Maintenance (Portego Read-Only + Local Schedule/Execution)
+const maintenanceSearch = ref('');
+const maintenanceStatusFilter = ref('semua');
+const maintenanceTypeFilter = ref('semua');
+const isRefreshingTickets = ref(false);
+
+const filteredMaintenanceTickets = computed(() => {
+    const term = maintenanceSearch.value.trim().toLowerCase();
+    return (props.maintenanceTickets ?? []).filter((t) => {
+        if (maintenanceStatusFilter.value !== 'semua' && t.status_name !== maintenanceStatusFilter.value) {
+            return false;
+        }
+        if (maintenanceTypeFilter.value !== 'semua' && t.type_name !== maintenanceTypeFilter.value) {
+            return false;
+        }
+        if (!term) {
+            return true;
+        }
+        return [
+            t.ticket_number,
+            t.subject,
+            t.description,
+            t.customer_name,
+            t.sid ?? '',
+            t.assignee_name ?? '',
+            t.assigned_technician?.name ?? '',
+            t.area_name ?? '',
+        ].some((val) => val.toLowerCase().includes(term));
+    });
+});
+
+function refreshPortegoTickets() {
+    isRefreshingTickets.value = true;
+    router.get(
+        '/work-orders/reguler-activity',
+        {
+            tab: 'maintenance',
+            month: month.value,
+            refresh_tickets: 1,
+        },
+        {
+            preserveState: true,
+            preserveScroll: true,
+            onFinish: () => {
+                isRefreshingTickets.value = false;
+            },
+        },
+    );
+}
+
+const showMaintenanceScheduleModal = ref(false);
+const activeMaintenanceTicket = ref<MaintenanceTicketRow | null>(null);
+const scheduleMaintenanceForm = useForm({
+    portego_ticket_id: '',
+    ticket_number: '',
+    subject: '',
+    customer_name: '',
+    sid: '',
+    scheduled_date: '',
+    assigned_technician_id: '' as string | number,
+    team_technician_ids: [] as number[],
+    notes: '',
+});
+
+function openMaintenanceScheduleModal(t: MaintenanceTicketRow) {
+    activeMaintenanceTicket.value = t;
+    scheduleMaintenanceForm.portego_ticket_id = t.portego_ticket_id;
+    scheduleMaintenanceForm.ticket_number = t.ticket_number;
+    scheduleMaintenanceForm.subject = t.subject;
+    scheduleMaintenanceForm.customer_name = t.customer_name;
+    scheduleMaintenanceForm.sid = t.sid ?? '';
+    scheduleMaintenanceForm.scheduled_date = t.local_scheduled_date || new Date().toISOString().slice(0, 10);
+    scheduleMaintenanceForm.assigned_technician_id = t.assigned_technician_id ? String(t.assigned_technician_id) : '';
+    scheduleMaintenanceForm.team_technician_ids = [...(t.team_technician_ids || [])];
+    scheduleMaintenanceForm.notes = t.local_notes || '';
+    scheduleMaintenanceForm.clearErrors();
+    showMaintenanceScheduleModal.value = true;
+}
+
+function toggleMaintenanceTeamMember(techIdNum: number) {
+    const idx = scheduleMaintenanceForm.team_technician_ids.indexOf(techIdNum);
+    if (idx === -1) {
+        scheduleMaintenanceForm.team_technician_ids.push(techIdNum);
+    } else {
+        scheduleMaintenanceForm.team_technician_ids.splice(idx, 1);
+    }
+}
+
+function submitMaintenanceSchedule() {
+    scheduleMaintenanceForm.post('/work-orders/maintenance/schedule', {
+        preserveScroll: true,
+        onSuccess: () => {
+            showMaintenanceScheduleModal.value = false;
+            activeMaintenanceTicket.value = null;
+        },
+    });
+}
+
+function startMaintenance(t: MaintenanceTicketRow) {
+    if (!t.local_id) return;
+    router.post(
+        `/work-orders/maintenance/${t.local_id}/start`,
+        {},
+        { preserveScroll: true },
+    );
+}
+
+const showMaintenanceCompleteModal = ref(false);
+const completeMaintenanceForm = useForm({
+    result_summary: '',
+});
+
+function openMaintenanceCompleteModal(t: MaintenanceTicketRow) {
+    activeMaintenanceTicket.value = t;
+    completeMaintenanceForm.result_summary = t.local_result_summary || '';
+    completeMaintenanceForm.clearErrors();
+    showMaintenanceCompleteModal.value = true;
+}
+
+function submitMaintenanceComplete() {
+    if (!activeMaintenanceTicket.value?.local_id) return;
+    completeMaintenanceForm.post(
+        `/work-orders/maintenance/${activeMaintenanceTicket.value.local_id}/complete`,
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                showMaintenanceCompleteModal.value = false;
+                activeMaintenanceTicket.value = null;
+            },
+        },
+    );
+}
+
+function formatPortegoDate(val: string | null): string {
+    if (!val) return '-';
+    const d = new Date(val);
+    if (Number.isNaN(d.getTime())) return val;
+    return d.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
+function switchTab(nextTab: 'bts' | 'customers' | 'infra' | 'maintenance') {
     activeTab.value = nextTab;
     applyFilters();
 }
@@ -563,10 +777,30 @@ function formatMonthLabel(ym: string): string {
                     {{ infraSummary.total }}
                 </span>
             </button>
+
+            <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all"
+                :class="
+                    activeTab === 'maintenance'
+                        ? 'bg-[#fb4f00] text-white shadow-xs'
+                        : 'border border-border bg-card text-muted-foreground hover:text-foreground'
+                "
+                @click="switchTab('maintenance')"
+            >
+                <Wrench class="size-4" />
+                <span>Maintenance</span>
+                <span
+                    class="rounded-full px-2 py-0.5 text-[10px]"
+                    :class="activeTab === 'maintenance' ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
+                >
+                    {{ maintenanceSummary.total }}
+                </span>
+            </button>
         </div>
 
         <!-- Rekomendasi Jadwal per Minggu (Senin - Jumat) -->
-        <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs space-y-3">
+        <div v-if="activeTab !== 'maintenance'" class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                     <Calendar class="size-4 text-[#fb4f00]" />
@@ -1194,7 +1428,7 @@ function formatMonthLabel(ym: string): string {
         <!-- ================================================================ -->
         <!-- TAB 3: PREVENTIVE INFRA (INFRASTRUKTUR FIBER OPTIK)              -->
         <!-- ================================================================ -->
-        <template v-else>
+        <template v-else-if="activeTab === 'infra'">
             <!-- Info Target Visit Bulanan Infra FO -->
             <div class="rounded-2xl border border-indigo-500/30 bg-indigo-500/[0.06] p-4 text-xs">
                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1450,6 +1684,444 @@ function formatMonthLabel(ym: string): string {
                 </div>
             </div>
         </template>
+
+        <!-- TAB 4: MAINTENANCE (GET READ-ONLY DARI PORTEGO TICKETING) -->
+        <template v-else-if="activeTab === 'maintenance'">
+            <!-- Source Banner -->
+            <div class="flex flex-col gap-3 rounded-2xl border border-sky-500/25 bg-sky-500/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex items-start gap-2.5 text-xs">
+                    <div class="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                        <Wrench class="size-4" />
+                    </div>
+                    <div>
+                        <p class="font-bold text-foreground">
+                            Tiket Maintenance · BLiP Ticketing System (Portego)
+                            <span class="ml-1.5 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400">
+                                Read-Only GET
+                            </span>
+                        </p>
+                        <p class="mt-0.5 text-[11px] text-muted-foreground">
+                            Data tiket ditarik langsung dari <span class="font-semibold text-foreground">portego.blip.co.id</span> tanpa mengubah atau mengambil tiket di Portego.
+                            <span v-if="maintenanceSummary.synced_at" class="ml-1">
+                                · Sinkron terakhir: <span class="font-medium text-foreground">{{ maintenanceSummary.synced_at }}</span>
+                            </span>
+                        </p>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        :disabled="isRefreshingTickets"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition-all hover:bg-[#e24600] active:scale-95 disabled:opacity-60"
+                        @click="refreshPortegoTickets"
+                    >
+                        <RefreshCw class="size-3.5" :class="{ 'animate-spin': isRefreshingTickets }" />
+                        <span>{{ isRefreshingTickets ? 'Menarik...' : 'Refresh Tiket' }}</span>
+                    </button>
+                    <a
+                        href="https://portego.blip.co.id/tickets"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:border-[#fb4f00]/40 hover:text-[#fb4f00]"
+                    >
+                        <span>Buka Portego</span>
+                        <ExternalLink class="size-3.5" />
+                    </a>
+                </div>
+            </div>
+
+            <!-- Error Banner if Portego unreachable -->
+            <div
+                v-if="maintenanceSummary.error"
+                class="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
+            >
+                <AlertCircle class="mt-0.5 size-4 shrink-0" />
+                <div>
+                    <p class="font-bold">Gagal Menarik Data Tiket Portego</p>
+                    <p class="mt-0.5">{{ maintenanceSummary.error }}</p>
+                </div>
+            </div>
+
+            <!-- Maintenance KPI Cards -->
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <p class="text-[11px] font-medium text-muted-foreground">Total Tiket Portego</p>
+                    <p class="mt-1 text-2xl font-extrabold text-foreground">{{ maintenanceSummary.total }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <p class="text-[11px] font-medium text-sky-600 dark:text-sky-400">Open / Pending</p>
+                    <p class="mt-1 text-2xl font-extrabold text-foreground">{{ maintenanceSummary.open }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <p class="text-[11px] font-medium text-amber-600 dark:text-amber-400">In Progress</p>
+                    <p class="mt-1 text-2xl font-extrabold text-foreground">{{ maintenanceSummary.in_progress }}</p>
+                </div>
+                <div class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs">
+                    <p class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">Resolved / Closed</p>
+                    <p class="mt-1 text-2xl font-extrabold text-foreground">{{ maintenanceSummary.resolved }}</p>
+                </div>
+            </div>
+
+            <!-- Filter Bar -->
+            <div class="flex flex-wrap items-center gap-2.5 rounded-2xl border border-border/80 bg-card p-3.5 shadow-2xs">
+                <div class="relative min-w-[220px] flex-1">
+                    <Search class="pointer-events-none absolute top-2.5 left-3 size-3.5 text-muted-foreground" />
+                    <input
+                        v-model="maintenanceSearch"
+                        type="text"
+                        placeholder="Cari nomor tiket, pelanggan, SID, subjek, assignee..."
+                        class="w-full rounded-xl border border-border bg-background py-2 pr-3 pl-9 text-xs outline-hidden focus:border-[#fb4f00]"
+                    />
+                </div>
+
+                <select
+                    v-model="maintenanceStatusFilter"
+                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium outline-hidden focus:border-[#fb4f00]"
+                >
+                    <option value="semua">Semua Status Portego</option>
+                    <option v-for="st in maintenanceSummary.statuses" :key="st" :value="st">
+                        {{ st }}
+                    </option>
+                </select>
+
+                <select
+                    v-model="maintenanceTypeFilter"
+                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium outline-hidden focus:border-[#fb4f00]"
+                >
+                    <option value="semua">Semua Tipe Tiket</option>
+                    <option v-for="tp in maintenanceSummary.types" :key="tp" :value="tp">
+                        {{ tp }}
+                    </option>
+                </select>
+
+                <button
+                    v-if="maintenanceSearch || maintenanceStatusFilter !== 'semua' || maintenanceTypeFilter !== 'semua'"
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                    @click="
+                        maintenanceSearch = '';
+                        maintenanceStatusFilter = 'semua';
+                        maintenanceTypeFilter = 'semua';
+                    "
+                >
+                    <RotateCcw class="size-3.5" />
+                    <span>Reset</span>
+                </button>
+            </div>
+
+            <!-- Ticket Cards List -->
+            <div class="space-y-3">
+                <div
+                    v-for="t in filteredMaintenanceTickets"
+                    :key="t.portego_ticket_id"
+                    class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-colors hover:border-[#fb4f00]/30"
+                >
+                    <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                        <div class="min-w-0 flex-1 space-y-1.5">
+                            <!-- Top Badges -->
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="font-mono text-xs font-extrabold text-[#fb4f00]">
+                                    {{ t.ticket_number }}
+                                </span>
+                                <span
+                                    class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold text-white"
+                                    :style="{ backgroundColor: t.status_color || '#3b82f6' }"
+                                >
+                                    {{ t.status_name }}
+                                </span>
+                                <span
+                                    class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                                    :style="{ borderColor: (t.type_color || '#64748b') + '55', color: t.type_color || '#64748b' }"
+                                >
+                                    {{ t.type_name }}
+                                </span>
+                                <span
+                                    v-if="t.area_name"
+                                    class="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                                >
+                                    {{ t.area_name }}<template v-if="t.division_code"> · {{ t.division_code }}</template>
+                                </span>
+                                <span
+                                    v-if="t.local_status"
+                                    class="inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-bold"
+                                    :class="t.local_badge_class"
+                                >
+                                    Lokal: {{ t.local_status_label }}
+                                </span>
+                            </div>
+
+                            <!-- Customer & Subject -->
+                            <div>
+                                <h3 class="text-sm font-bold text-foreground">
+                                    {{ t.customer_name }}
+                                    <span v-if="t.sid" class="ml-1.5 font-mono text-[11px] font-medium text-muted-foreground">
+                                        SID: {{ t.sid }}
+                                    </span>
+                                </h3>
+                                <p class="text-xs font-semibold text-foreground/90">
+                                    {{ t.subject }}
+                                    <span v-if="t.service_type" class="ml-1.5 font-normal text-muted-foreground">
+                                        · {{ t.service_type }}
+                                    </span>
+                                </p>
+                                <p v-if="t.description" class="mt-1 line-clamp-3 text-xs text-muted-foreground">
+                                    {{ t.description }}
+                                </p>
+                            </div>
+
+                            <!-- Metadata Row -->
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-[11px] text-muted-foreground">
+                                <span v-if="t.assignee_name" class="inline-flex items-center gap-1 font-medium text-foreground">
+                                    <User class="size-3.5 text-sky-500" />
+                                    PIC Portego: {{ t.assignee_name }}
+                                </span>
+                                <span v-if="t.customer_phone" class="inline-flex items-center gap-1">
+                                    <Phone class="size-3.5 text-emerald-500" />
+                                    {{ t.customer_phone }}
+                                </span>
+                                <span v-if="t.created_at" class="inline-flex items-center gap-1">
+                                    <Clock class="size-3.5" />
+                                    Dibuat: {{ formatPortegoDate(t.created_at) }}
+                                </span>
+                                <span v-if="t.local_scheduled_date" class="inline-flex items-center gap-1 font-semibold text-[#fb4f00]">
+                                    <Calendar class="size-3.5" />
+                                    Jadwal Tim: {{ t.local_scheduled_date }}
+                                </span>
+                                <span v-if="t.assigned_technician" class="inline-flex items-center gap-1 font-semibold text-foreground">
+                                    <Users class="size-3.5 text-[#fb4f00]" />
+                                    Lead: {{ t.assigned_technician.name }}
+                                    <template v-if="t.team_technicians.length">
+                                        (+{{ t.team_technicians.map((m) => m.name).join(', ') }})
+                                    </template>
+                                </span>
+                            </div>
+
+                            <!-- Local Notes / Result -->
+                            <div
+                                v-if="t.local_notes"
+                                class="rounded-xl bg-muted/50 px-3 py-2 text-[11px] text-muted-foreground"
+                            >
+                                <span class="font-semibold text-foreground">Catatan Penjadwalan:</span> {{ t.local_notes }}
+                            </div>
+                            <div
+                                v-if="t.local_result_summary"
+                                class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300"
+                            >
+                                <span class="font-bold">Hasil Maintenance:</span> {{ t.local_result_summary }}
+                            </div>
+                        </div>
+
+                        <!-- Actions (Read-only link + Local Schedule / Execute) -->
+                        <div class="flex shrink-0 flex-wrap items-center gap-2 lg:flex-col lg:items-end">
+                            <a
+                                :href="t.portego_url"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-[#fb4f00]/40 hover:text-[#fb4f00]"
+                            >
+                                <span>Detail Portego</span>
+                                <ExternalLink class="size-3.5" />
+                            </a>
+
+                            <button
+                                v-if="canSchedule && t.local_status !== 'COMPLETED'"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/40 bg-[#fb4f00]/10 px-3 py-1.5 text-xs font-bold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
+                                @click="openMaintenanceScheduleModal(t)"
+                            >
+                                <CalendarPlus class="size-3.5" />
+                                <span>{{ t.local_id ? 'Ubah Jadwal Tim' : 'Jadwalkan Tim' }}</span>
+                            </button>
+
+                            <button
+                                v-if="t.local_id && t.local_status === 'SCHEDULED' && t.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-indigo-700"
+                                @click="startMaintenance(t)"
+                            >
+                                <Play class="size-3.5" />
+                                <span>Mulai Maintenance</span>
+                            </button>
+
+                            <button
+                                v-if="t.local_id && t.local_status === 'IN_PROGRESS' && t.can_execute"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-emerald-700"
+                                @click="openMaintenanceCompleteModal(t)"
+                            >
+                                <CheckCircle2 class="size-3.5" />
+                                <span>Selesai &amp; Isi Hasil</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div
+                    v-if="filteredMaintenanceTickets.length === 0"
+                    class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
+                >
+                    <Wrench class="mx-auto mb-2 size-8 text-muted-foreground/40" />
+                    <p class="font-semibold text-foreground">
+                        Tidak ada tiket Maintenance yang sesuai filter.
+                    </p>
+                    <p class="mt-1">
+                        {{
+                            isTeknisi
+                                ? 'Tiket akan tampil jika PIC Portego sesuai email Anda atau sudah dijadwalkan oleh SPV/Coordinator.'
+                                : 'Klik Refresh Tiket untuk menarik data terbaru dari BLiP Ticketing System.'
+                        }}
+                    </p>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- Modal Penjadwalan Tim Maintenance (Lokal) -->
+    <div
+        v-if="showMaintenanceScheduleModal && activeMaintenanceTicket"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+    >
+        <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-xl">
+            <div class="flex items-center justify-between border-b border-border px-5 py-4">
+                <div>
+                    <h3 class="text-sm font-bold text-foreground">
+                        Jadwalkan Tim Maintenance — {{ activeMaintenanceTicket.ticket_number }}
+                    </h3>
+                    <p class="text-[11px] text-muted-foreground">
+                        {{ activeMaintenanceTicket.customer_name }} · Penjadwalan lokal (tidak mengubah tiket Portego)
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    @click="showMaintenanceScheduleModal = false"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+            <form class="space-y-4 p-5" @submit.prevent="submitMaintenanceSchedule">
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-foreground">Tanggal Penjadwalan *</label>
+                    <input
+                        v-model="scheduleMaintenanceForm.scheduled_date"
+                        type="date"
+                        required
+                        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                    />
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-foreground">Teknisi Lead *</label>
+                    <select
+                        v-model="scheduleMaintenanceForm.assigned_technician_id"
+                        required
+                        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                    >
+                        <option value="">-- Pilih Teknisi Lead --</option>
+                        <option v-for="tech in technicians" :key="tech.id" :value="tech.id">
+                            {{ tech.name }}
+                        </option>
+                    </select>
+                </div>
+                <div v-if="technicians.length > 1">
+                    <label class="mb-1.5 block text-xs font-semibold text-foreground">Anggota Tim Tambahan (Opsional)</label>
+                    <div class="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-border bg-background p-2">
+                        <button
+                            v-for="tech in technicians.filter((t) => String(t.id) !== String(scheduleMaintenanceForm.assigned_technician_id))"
+                            :key="tech.id"
+                            type="button"
+                            class="rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                            :class="
+                                scheduleMaintenanceForm.team_technician_ids.includes(tech.id)
+                                    ? 'bg-[#fb4f00] text-white'
+                                    : 'bg-muted text-muted-foreground hover:text-foreground'
+                            "
+                            @click="toggleMaintenanceTeamMember(tech.id)"
+                        >
+                            {{ tech.name }}
+                        </button>
+                    </div>
+                </div>
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-foreground">Instruksi / Catatan</label>
+                    <textarea
+                        v-model="scheduleMaintenanceForm.notes"
+                        rows="3"
+                        placeholder="Catatan penanganan untuk tim teknis..."
+                        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                    ></textarea>
+                </div>
+                <div class="flex justify-end gap-2 border-t border-border pt-3">
+                    <button
+                        type="button"
+                        class="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                        @click="showMaintenanceScheduleModal = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        :disabled="scheduleMaintenanceForm.processing"
+                        class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-bold text-white hover:bg-[#e24600] disabled:opacity-60"
+                    >
+                        {{ scheduleMaintenanceForm.processing ? 'Menyimpan...' : 'Simpan Jadwal' }}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Selesai & Isi Hasil Maintenance -->
+    <div
+        v-if="showMaintenanceCompleteModal && activeMaintenanceTicket"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+    >
+        <div class="w-full max-w-lg rounded-2xl border border-border bg-card shadow-xl">
+            <div class="flex items-center justify-between border-b border-border px-5 py-4">
+                <div>
+                    <h3 class="text-sm font-bold text-foreground">
+                        Selesai &amp; Isi Hasil Maintenance — {{ activeMaintenanceTicket.ticket_number }}
+                    </h3>
+                    <p class="text-[11px] text-muted-foreground">
+                        {{ activeMaintenanceTicket.customer_name }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    @click="showMaintenanceCompleteModal = false"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+            <form class="space-y-4 p-5" @submit.prevent="submitMaintenanceComplete">
+                <div>
+                    <label class="mb-1 block text-xs font-semibold text-foreground">Ringkasan Hasil Penanganan *</label>
+                    <textarea
+                        v-model="completeMaintenanceForm.result_summary"
+                        rows="4"
+                        required
+                        placeholder="Tuliskan hasil pengecekan, tindakan perbaikan, dan kondisi akhir perangkat..."
+                        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-[#fb4f00]"
+                    ></textarea>
+                </div>
+                <div class="flex justify-end gap-2 border-t border-border pt-3">
+                    <button
+                        type="button"
+                        class="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                        @click="showMaintenanceCompleteModal = false"
+                    >
+                        Batal
+                    </button>
+                    <button
+                        type="submit"
+                        :disabled="completeMaintenanceForm.processing"
+                        class="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                        {{ completeMaintenanceForm.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- Modal Checklist & Photo Dokumentasi Preventive BTS/BSC -->

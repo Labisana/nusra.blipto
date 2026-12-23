@@ -8,10 +8,12 @@ use App\Models\BtsBsc;
 use App\Models\BtsPreventiveSchedule;
 use App\Models\CustomerVisitSchedule;
 use App\Models\InfraPreventiveSchedule;
+use App\Models\MaintenanceActivity;
 use App\Models\User;
 use App\Services\BtsPreventiveService;
 use App\Services\CustomerVisitService;
 use App\Services\InfraPreventiveService;
+use App\Services\PortegoTicketingService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -27,6 +29,7 @@ class RegularActivityController extends Controller
         BtsPreventiveService $preventiveService,
         CustomerVisitService $customerVisitService,
         InfraPreventiveService $infraPreventiveService,
+        PortegoTicketingService $portegoService,
     ): Response {
         $user = $request->user();
         $isTeknisi = $user->isTeknisi();
@@ -37,7 +40,7 @@ class RegularActivityController extends Controller
         }
 
         $tab = (string) $request->input('tab', 'bts');
-        if (! in_array($tab, ['bts', 'customers', 'infra'], true)) {
+        if (! in_array($tab, ['bts', 'customers', 'infra', 'maintenance'], true)) {
             $tab = 'bts';
         }
 
@@ -466,6 +469,71 @@ class RegularActivityController extends Controller
             'completed' => $allInfraSchedules->where('status', InfraPreventiveSchedule::STATUS_COMPLETED)->count(),
         ];
 
+        // 4. Kegiatan Maintenance (GET read-only dari BLiP Ticketing System / Portego + penjadwalan lokal)
+        $portegoResult = $portegoService->fetchTickets($request->boolean('refresh_tickets'));
+        $localMaintenances = MaintenanceActivity::query()
+            ->with(['assignedTechnician:id,name,email', 'assigner:id,name', 'completer:id,name'])
+            ->get()
+            ->keyBy('portego_ticket_id');
+
+        $userEmailLower = strtolower((string) $user->email);
+        $allMaintenanceTickets = collect($portegoResult['tickets'] ?? [])
+            ->map(function (array $ticket) use ($localMaintenances, $user): array {
+                /** @var MaintenanceActivity|null $local */
+                $local = $localMaintenances->get($ticket['portego_ticket_id']);
+                $isAssignedLocally = $local && (
+                    (int) $local->assigned_technician_id === $user->id
+                    || in_array($user->id, array_map('intval', $local->team_technician_ids ?? []), true)
+                );
+
+                return [
+                    ...$ticket,
+                    'local_id' => $local?->id,
+                    'local_status' => $local?->status,
+                    'local_status_label' => $local?->statusLabel(),
+                    'local_badge_class' => $local?->badgeClass(),
+                    'local_scheduled_date' => $local?->scheduled_date?->format('Y-m-d'),
+                    'assigned_technician_id' => $local?->assigned_technician_id,
+                    'assigned_technician' => $local?->assignedTechnician ? [
+                        'id' => $local->assignedTechnician->id,
+                        'name' => $local->assignedTechnician->name,
+                        'email' => $local->assignedTechnician->email,
+                    ] : null,
+                    'team_technician_ids' => array_map('intval', $local?->team_technician_ids ?? []),
+                    'team_technicians' => $local?->team_technicians ?? [],
+                    'local_notes' => $local?->notes,
+                    'local_result_summary' => $local?->result_summary,
+                    'assigner_name' => $local?->assigner?->name,
+                    'completer_name' => $local?->completer?->name,
+                    'started_at' => $local?->started_at?->format('Y-m-d H:i'),
+                    'completed_at' => $local?->completed_at?->format('Y-m-d H:i'),
+                    'can_execute' => $isAssignedLocally || $user->canSchedule(),
+                ];
+            })
+            ->when($isTeknisi, function ($collection) use ($user, $userEmailLower) {
+                return $collection->filter(function (array $t) use ($user, $userEmailLower): bool {
+                    $matchesEmail = filled($t['assignee_email']) && $t['assignee_email'] === $userEmailLower;
+                    $matchesLocal = (int) ($t['assigned_technician_id'] ?? 0) === $user->id
+                        || in_array($user->id, $t['team_technician_ids'] ?? [], true);
+
+                    return $matchesEmail || $matchesLocal;
+                });
+            })
+            ->values();
+
+        $maintenanceSummary = [
+            'total' => $allMaintenanceTickets->count(),
+            'open' => $allMaintenanceTickets->filter(fn (array $t) => in_array(strtolower($t['status_name']), ['open', 'new', 'pending'], true))->count(),
+            'in_progress' => $allMaintenanceTickets->filter(fn (array $t) => str_contains(strtolower($t['status_name']), 'progress'))->count(),
+            'resolved' => $allMaintenanceTickets->filter(fn (array $t) => in_array(strtolower($t['status_name']), ['resolved', 'closed', 'done'], true))->count(),
+            'scheduled_local' => $allMaintenanceTickets->filter(fn (array $t) => filled($t['local_id']))->count(),
+            'synced_at' => $portegoResult['synced_at'] ?? null,
+            'error' => $portegoResult['error'] ?? null,
+            'configured' => (bool) ($portegoResult['configured'] ?? false),
+            'types' => $allMaintenanceTickets->pluck('type_name')->filter()->unique()->sort()->values()->all(),
+            'statuses' => $allMaintenanceTickets->pluck('status_name')->filter()->unique()->sort()->values()->all(),
+        ];
+
         $btsOptions = BtsBsc::query()
             ->orderBy('nama')
             ->get(['id', 'nama']);
@@ -487,6 +555,8 @@ class RegularActivityController extends Controller
             'infraSchedules' => $filteredInfraSchedules,
             'infraSummary' => $infraSummary,
             'infraWeeklySummary' => $infraWeeklySummary,
+            'maintenanceTickets' => $allMaintenanceTickets,
+            'maintenanceSummary' => $maintenanceSummary,
             'workingWeeks' => array_values($workingWeeks),
             'currentWeek' => $currentWeek,
             'selectedWeek' => $selectedWeek,

@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    'portego' => [
+        'base_url' => env('PORTEGO_BASE_URL', 'https://portego.blip.co.id'),
+        'email' => env('PORTEGO_EMAIL'),
+        'password' => env('PORTEGO_PASSWORD'),
+        'verify_ssl' => env('PORTEGO_VERIFY_SSL', true),
+    ],
+
 ];
