@@ -86,9 +86,9 @@ class WorkOrderService
         ?array $teamTechnicianIds = null,
     ): WorkOrder {
         abort_unless(
-            $scheduler->canManage(),
+            $scheduler->canSchedule(),
             403,
-            'Hanya SPV atau Manager yang memiliki wewenang untuk mengatur jadwal instalasi.',
+            'Hanya SPV, Manager, atau Coordinator Technical Support yang memiliki wewenang untuk mengatur jadwal instalasi.',
         );
 
         return DB::transaction(function () use ($wo, $technicianId, $scheduledAt, $notes, $scheduler, $teamTechnicianIds): WorkOrder {
@@ -231,9 +231,9 @@ class WorkOrderService
         User $managerOrSpv,
     ): WorkOrder {
         abort_unless(
-            $managerOrSpv->canManage(),
+            $managerOrSpv->canSchedule(),
             403,
-            'Hanya SPV atau Manager yang berwenang mengkonfirmasi kelanjutan pekerjaan.',
+            'Hanya SPV, Manager, atau Coordinator Technical Support yang berwenang mengkonfirmasi kelanjutan pekerjaan.',
         );
 
         abort_unless(

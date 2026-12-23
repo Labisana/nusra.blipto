@@ -175,7 +175,7 @@ const props = defineProps<{
     };
 }>();
 
-const { user, isTeknisi, canManage, canApprove } = useRole();
+const { user, isTeknisi, canManage, canApprove, canSchedule } = useRole();
 
 // Search & Filter state
 const search = ref(props.filters.q ?? '');
@@ -780,7 +780,7 @@ function statusBadge(status: string) {
                         <span v-if="stats.waiting_verification > 0 && canApprove" class="inline-flex items-center gap-1 rounded-full bg-purple-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
                             {{ stats.waiting_verification }} Menunggu Verifikasi
                         </span>
-                        <span v-if="stats.pending_schedule > 0 && canManage" class="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                        <span v-if="stats.pending_schedule > 0 && canSchedule" class="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold text-white">
                             {{ stats.pending_schedule }} Perlu Jadwal
                         </span>
                     </div>
@@ -1204,9 +1204,9 @@ function statusBadge(status: string) {
                 <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
                     <!-- SPV / Manager Actions -->
                     <template v-if="canManage">
-                        <!-- Konfirmasi Lanjut Besok SPV/Manager -->
+                        <!-- Konfirmasi Lanjut Besok SPV/Manager/Coordinator -->
                         <button
-                            v-if="wo.status === 'PENDING_CONTINUATION'"
+                            v-if="canSchedule && wo.status === 'PENDING_CONTINUATION'"
                             type="button"
                             class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-amber-500 active:scale-95"
                             @click="openAcknowledgeModal(wo)"
@@ -1217,7 +1217,7 @@ function statusBadge(status: string) {
 
                         <!-- Jadwalkan / Ganti Jadwal -->
                         <button
-                            v-if="wo.status === 'PENDING_SCHEDULE' || wo.status === 'SCHEDULED' || wo.status === 'REVISION_NEEDED'"
+                            v-if="canSchedule && (wo.status === 'PENDING_SCHEDULE' || wo.status === 'SCHEDULED' || wo.status === 'REVISION_NEEDED')"
                             type="button"
                             class="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-2xs hover:bg-blue-500 active:scale-95"
                             @click="openScheduleModal(wo)"
