@@ -19,6 +19,7 @@ class MaintenanceActivity extends Model
         'subject',
         'customer_name',
         'sid',
+        'customer_id',
         'scheduled_date',
         'assigned_technician_id',
         'team_technician_ids',
@@ -41,6 +42,31 @@ class MaintenanceActivity extends Model
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
+    }
+
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
+    }
+
+    public static function findCustomerBySid(?string $sid): ?Customer
+    {
+        $normalized = strtolower(trim((string) $sid));
+        if ($normalized === '') {
+            return null;
+        }
+
+        $exact = Customer::query()
+            ->whereRaw('LOWER(TRIM(sid)) = ?', [$normalized])
+            ->first();
+
+        if ($exact) {
+            return $exact;
+        }
+
+        return Customer::query()
+            ->whereRaw('LOWER(TRIM(cid)) = ?', [$normalized])
+            ->first();
     }
 
     public function assignedTechnician(): BelongsTo

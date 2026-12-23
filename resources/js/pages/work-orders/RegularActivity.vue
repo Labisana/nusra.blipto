@@ -83,6 +83,20 @@ type MaintenanceTicketRow = {
     team_technicians: { id: number; name: string; email: string }[];
     local_notes: string | null;
     local_result_summary: string | null;
+    matched_customer?: {
+        id: number;
+        nama_pelanggan: string;
+        cid: string | null;
+        sid: string | null;
+        alamat: string | null;
+        koordinat: string | null;
+        pic: string | null;
+        kontak: string | null;
+        produk: string | null;
+        bandwidth_main: string | null;
+        service: string | null;
+        existing_devices?: Array<{ name: string; sn_mac: string }>;
+    } | null;
     assigner_name: string | null;
     completer_name: string | null;
     started_at: string | null;
@@ -1870,16 +1884,38 @@ function formatMonthLabel(ym: string): string {
                                 >
                                     Lokal: {{ t.local_status_label }}
                                 </span>
+                                <span
+                                    v-if="t.matched_customer"
+                                    class="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                                >
+                                    ✓ Sinkron DB<template v-if="t.matched_customer.cid"> · CID {{ t.matched_customer.cid }}</template>
+                                </span>
+                                <span
+                                    v-else-if="t.sid"
+                                    class="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                                >
+                                    SID belum di Data Pelanggan
+                                </span>
                             </div>
 
                             <!-- Customer & Subject -->
                             <div>
                                 <h3 class="text-sm font-bold text-foreground">
-                                    {{ t.customer_name }}
+                                    {{ t.matched_customer?.nama_pelanggan || t.customer_name }}
                                     <span v-if="t.sid" class="ml-1.5 font-mono text-[11px] font-medium text-muted-foreground">
                                         SID: {{ t.sid }}
                                     </span>
                                 </h3>
+                                <p v-if="t.matched_customer?.alamat" class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                                    <MapPin class="size-3 shrink-0 text-[#fb4f00]" />
+                                    <span>{{ t.matched_customer.alamat }}</span>
+                                    <span v-if="t.matched_customer.bandwidth_main" class="ml-1 font-semibold text-foreground">
+                                        · {{ t.matched_customer.bandwidth_main }} Mbps
+                                    </span>
+                                    <span v-if="(t.matched_customer.existing_devices?.length ?? 0) > 0" class="ml-1 font-semibold text-sky-600 dark:text-sky-400">
+                                        · {{ t.matched_customer.existing_devices?.length }} aset terdaftar
+                                    </span>
+                                </p>
                                 <p class="text-xs font-semibold text-foreground/90">
                                     {{ t.subject }}
                                     <span v-if="t.service_type" class="ml-1.5 font-normal text-muted-foreground">

@@ -556,11 +556,16 @@ function submitReport() {
         photo_count: totalPhotoCount.value,
     };
 
+    const resolvedCustomerId = selectedCustomerId.value
+        ? Number(selectedCustomerId.value)
+        : (props.ticket.matched_customer?.id ?? null);
+
     router.post(
         `/work-orders/maintenance/${props.ticket.local_id}/complete`,
         {
             result_summary: summaryLines.join(' | '),
             report_data: JSON.stringify(reportPayload),
+            customer_id: resolvedCustomerId,
         },
         {
             preserveScroll: true,

@@ -2,11 +2,19 @@
 
 namespace App\Http\Controllers\WorkOrders;
 
+use App\Enums\TransactionActivity;
+use App\Enums\TransactionDirection;
 use App\Http\Controllers\Controller;
+use App\Models\Customer;
+use App\Models\CustomerDevice;
+use App\Models\Item;
 use App\Models\MaintenanceActivity;
+use App\Services\Inventory\StockTransactionService;
 use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class MaintenanceActivityController extends Controller
 {
@@ -48,11 +56,14 @@ class MaintenanceActivityController extends Controller
             ? MaintenanceActivity::STATUS_IN_PROGRESS
             : MaintenanceActivity::STATUS_SCHEDULED;
 
+        $matchedCustomer = MaintenanceActivity::findCustomerBySid($validated['sid'] ?? null);
+
         $activity->fill([
             'ticket_number' => $validated['ticket_number'],
             'subject' => $validated['subject'] ?? $activity->subject,
-            'customer_name' => $validated['customer_name'] ?? $activity->customer_name,
+            'customer_name' => $matchedCustomer?->nama_pelanggan ?? $validated['customer_name'] ?? $activity->customer_name,
             'sid' => $validated['sid'] ?? $activity->sid,
+            'customer_id' => $matchedCustomer?->id ?? $activity->customer_id,
             'scheduled_date' => $validated['scheduled_date'],
             'assigned_technician_id' => (int) $validated['assigned_technician_id'],
             'team_technician_ids' => $teamIds,
@@ -114,7 +125,7 @@ class MaintenanceActivityController extends Controller
         ]);
     }
 
-    public function complete(Request $request, MaintenanceActivity $maintenance): RedirectResponse
+    public function complete(Request $request, MaintenanceActivity $maintenance, StockTransactionService $stockService): RedirectResponse
     {
         $user = $request->user();
         $isAssigned = (int) $maintenance->assigned_technician_id === $user->id
@@ -132,6 +143,7 @@ class MaintenanceActivityController extends Controller
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'max:4000'],
             'report_data' => ['nullable', 'string'],
+            'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
         ]);
 
         $reportData = null;
@@ -142,7 +154,14 @@ class MaintenanceActivityController extends Controller
             }
         }
 
+        // Resolve customer via SID (prioritas utama), atau customer_id yang dipilih di form
+        $customer = MaintenanceActivity::findCustomerBySid($maintenance->sid)
+            ?? (! empty($validated['customer_id']) ? Customer::find((int) $validated['customer_id']) : null)
+            ?? $maintenance->customer;
+
         $maintenance->update([
+            'customer_id' => $customer?->id ?? $maintenance->customer_id,
+            'customer_name' => $customer?->nama_pelanggan ?? $maintenance->customer_name,
             'status' => MaintenanceActivity::STATUS_COMPLETED,
             'result_summary' => $validated['result_summary'],
             'report_data' => $reportData,
@@ -150,19 +169,161 @@ class MaintenanceActivityController extends Controller
             'completed_at' => now(),
         ]);
 
+        $syncNotes = [];
+        if ($customer && is_array($reportData)) {
+            // 1. Sinkronkan koordinat jika sebelumnya kosong di data pelanggan
+            $koordinat = trim((string) ($reportData['tiket_pelanggan']['koordinat'] ?? ''));
+            if ($koordinat !== '' && blank($customer->koordinat)) {
+                $customer->update(['koordinat' => $koordinat]);
+            }
+
+            // 2. Sinkronkan C.1 Perangkat Eksisting yang Diganti pada aset pelanggan
+            $replacedCount = 0;
+            foreach (($reportData['perangkat_eksisting'] ?? []) as $ex) {
+                if (! is_array($ex)) {
+                    continue;
+                }
+                $snLama = trim((string) ($ex['sn_lama'] ?? ''));
+                $perangkatLama = trim((string) ($ex['perangkat'] ?? ''));
+                $statusLama = trim((string) ($ex['status_lama'] ?? 'Diganti'));
+
+                if ($snLama === '' && $perangkatLama === '') {
+                    continue;
+                }
+
+                $deviceQuery = CustomerDevice::query()->where('customer_id', $customer->id);
+                if ($snLama !== '') {
+                    $deviceQuery->where(function ($q) use ($snLama): void {
+                        $q->whereRaw('LOWER(TRIM(serial_number)) = ?', [strtolower($snLama)])
+                            ->orWhereRaw('LOWER(TRIM(mac_address)) = ?', [strtolower($snLama)]);
+                    });
+                } else {
+                    $deviceQuery->where('jenis_perangkat', 'like', "%{$perangkatLama}%");
+                }
+
+                $existingDevice = $deviceQuery->first();
+                if ($existingDevice) {
+                    $existingDevice->update([
+                        'status' => 'diganti',
+                        'kondisi' => str_contains(strtolower($statusLama), 'rusak') ? 'rusak' : ($existingDevice->kondisi ?: 'diganti'),
+                        'keterangan' => trim(($existingDevice->keterangan ? $existingDevice->keterangan.' | ' : '')."Diganti via Maintenance {$maintenance->ticket_number} ({$statusLama})"),
+                    ]);
+                    $replacedCount++;
+                }
+            }
+            if ($replacedCount > 0) {
+                $syncNotes[] = "{$replacedCount} perangkat eksisting diperbarui";
+            }
+
+            // 3. Sinkronkan C.2 Perangkat / Material Baru ke Gudang (Barang Keluar Maintenance) & Aset Pelanggan
+            $warehouseLines = [];
+            $newDevices = is_array($reportData['perangkat_baru_gudang'] ?? null) ? $reportData['perangkat_baru_gudang'] : [];
+            $installedCount = 0;
+
+            foreach ($newDevices as $nd) {
+                if (! is_array($nd)) {
+                    continue;
+                }
+                $itemId = ! empty($nd['item_id']) ? (int) $nd['item_id'] : null;
+                $perangkatName = trim((string) ($nd['perangkat'] ?? ''));
+                $snBaru = trim((string) ($nd['sn_baru'] ?? ''));
+                $qty = max(1, (int) ($nd['qty'] ?? 1));
+                $unit = trim((string) ($nd['unit'] ?? 'pcs'));
+                $ket = trim((string) ($nd['keterangan'] ?? ''));
+
+                if ($itemId) {
+                    $item = Item::find($itemId);
+                    if ($item) {
+                        if ($item->isSerial() && $snBaru !== '') {
+                            $warehouseLines[] = [
+                                'item_id' => $item->id,
+                                'quantity' => 1,
+                                'serials' => [$snBaru],
+                            ];
+                        } elseif (! $item->isSerial()) {
+                            $warehouseLines[] = [
+                                'item_id' => $item->id,
+                                'quantity' => $qty,
+                                'serials' => [],
+                            ];
+                        }
+
+                        // Catat ke aset perangkat pelanggan (customer_devices)
+                        CustomerDevice::query()->create([
+                            'customer_id' => $customer->id,
+                            'category' => $item->isSerial() ? 'aktif' : 'pasif',
+                            'jenis_perangkat' => $item->name,
+                            'serial_number' => $snBaru !== '' ? $snBaru : null,
+                            'jumlah' => $item->isSerial() ? 1 : $qty,
+                            'satuan' => $item->unit ?: $unit,
+                            'tahun_pasang' => (int) now()->year,
+                            'tanggal_pasang' => now()->toDateString(),
+                            'kondisi' => 'baik',
+                            'status' => 'aktif',
+                            'keterangan' => trim("Terpasang via Maintenance {$maintenance->ticket_number}".($ket !== '' ? " ({$ket})" : '')),
+                        ]);
+                        $installedCount++;
+                    }
+                } elseif ($perangkatName !== '') {
+                    CustomerDevice::query()->create([
+                        'customer_id' => $customer->id,
+                        'category' => $snBaru !== '' ? 'aktif' : 'pasif',
+                        'jenis_perangkat' => $perangkatName,
+                        'serial_number' => $snBaru !== '' ? $snBaru : null,
+                        'jumlah' => $qty,
+                        'satuan' => $unit,
+                        'tahun_pasang' => (int) now()->year,
+                        'tanggal_pasang' => now()->toDateString(),
+                        'kondisi' => 'baik',
+                        'status' => 'aktif',
+                        'keterangan' => trim("Terpasang via Maintenance {$maintenance->ticket_number}".($ket !== '' ? " ({$ket})" : '')),
+                    ]);
+                    $installedCount++;
+                }
+            }
+
+            if ($warehouseLines !== []) {
+                try {
+                    $tx = $stockService->create(TransactionDirection::Out, [
+                        'activity' => TransactionActivity::Maintenance->value,
+                        'customer_id' => $customer->id,
+                        'transaction_date' => now()->toDateString(),
+                        'note' => "Otomatis dari Maintenance Tiket {$maintenance->ticket_number} ({$customer->nama_pelanggan})",
+                        'items' => $warehouseLines,
+                    ], $user);
+                    $syncNotes[] = "Barang Keluar {$tx->reference} tercatat di Gudang";
+                } catch (Throwable $e) {
+                    Log::warning('Maintenance warehouse sync skipped', [
+                        'ticket' => $maintenance->ticket_number,
+                        'error' => $e->getMessage(),
+                    ]);
+                    $syncNotes[] = 'Catatan: stok gudang belum dipotong otomatis ('.$e->getMessage().')';
+                }
+            }
+
+            if ($installedCount > 0) {
+                $syncNotes[] = "{$installedCount} perangkat baru disinkronkan ke aset pelanggan";
+            }
+        }
+
         ActivityLogger::log(
             'maintenance_completed',
             'regular_activity',
             sprintf('Menyelesaikan kegiatan Maintenance tiket %s (%s)', $maintenance->ticket_number, $maintenance->customer_name ?? '-'),
             $maintenance,
             $maintenance->ticket_number,
-            null,
+            $syncNotes !== [] ? ['sync' => $syncNotes] : null,
             $user,
         );
 
+        $toastMsg = "Kegiatan Maintenance {$maintenance->ticket_number} berhasil diselesaikan.";
+        if ($syncNotes !== []) {
+            $toastMsg .= ' '.implode(' · ', $syncNotes).'.';
+        }
+
         return back()->with('toast', [
             'type' => 'success',
-            'message' => "Kegiatan Maintenance {$maintenance->ticket_number} berhasil diselesaikan.",
+            'message' => $toastMsg,
         ]);
     }
 }

@@ -527,28 +527,18 @@ class RegularActivityController extends Controller
             }
         }
 
-        $matchCustomer = static function (?string $sid, ?string $name) use ($customersBySid, $customersByCid, $customersByName, $allCustomers): ?Customer {
+        $matchCustomer = static function (?string $sid) use ($customersBySid, $customersByCid): ?Customer {
             $sidKey = strtolower(trim((string) $sid));
-            if ($sidKey !== '') {
-                if (isset($customersBySid[$sidKey])) {
-                    return $customersBySid[$sidKey];
-                }
-                if (isset($customersByCid[$sidKey])) {
-                    return $customersByCid[$sidKey];
-                }
+            if ($sidKey === '') {
+                return null;
             }
 
-            $nameKey = strtolower(trim((string) $name));
-            if ($nameKey !== '') {
-                if (isset($customersByName[$nameKey])) {
-                    return $customersByName[$nameKey];
-                }
-                foreach ($allCustomers as $c) {
-                    $cName = strtolower(trim((string) $c->nama_pelanggan));
-                    if ($cName !== '' && (str_contains($cName, $nameKey) || str_contains($nameKey, $cName))) {
-                        return $c;
-                    }
-                }
+            if (isset($customersBySid[$sidKey])) {
+                return $customersBySid[$sidKey];
+            }
+
+            if (isset($customersByCid[$sidKey])) {
+                return $customersByCid[$sidKey];
             }
 
             return null;
@@ -563,7 +553,7 @@ class RegularActivityController extends Controller
                     (int) $local->assigned_technician_id === $user->id
                     || in_array($user->id, array_map('intval', $local->team_technician_ids ?? []), true)
                 );
-                $matchedCust = $matchCustomer($ticket['sid'] ?? null, $ticket['customer_name'] ?? null);
+                $matchedCust = $matchCustomer($ticket['sid'] ?? null);
 
                 return [
                     ...$ticket,
