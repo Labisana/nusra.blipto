@@ -162,14 +162,12 @@ class BtsBscController extends Controller
 
         $technicianOptions = collect();
         if ($canViewPreventive) {
-            $technicianRoleValues = array_map(fn (Role $r) => $r->value, Role::technicianRoles());
-            $technicians = User::query()
-                ->whereIn('role', Role::technicianRoles())
+            $technicians = User::techniciansForScheduler($user)
                 ->orderBy('name')
                 ->get(['id', 'name', 'email', 'role']);
 
             // Jika belum ada user dengan role teknisi, tampilkan semua user aktif agar SPV/Manager tetap bisa menugaskan
-            if ($technicians->isEmpty()) {
+            if ($technicians->isEmpty() && ! $user->isCoordinatorTs()) {
                 $technicians = User::query()
                     ->orderBy('name')
                     ->get(['id', 'name', 'email', 'role']);
@@ -309,6 +307,8 @@ class BtsBscController extends Controller
             array_map('intval', $validated['team_technician_ids'] ?? []),
             fn (int $id) => $id !== (int) $validated['assigned_technician_id'],
         )));
+
+        $user->assertCanAssignTechnicians((int) $validated['assigned_technician_id'], $teamIds);
 
         $preventiveService = app(BtsPreventiveService::class);
         $workingWeeks = $preventiveService->getWorkingWeeks($schedule->period_month);

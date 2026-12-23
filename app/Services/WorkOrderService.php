@@ -91,6 +91,8 @@ class WorkOrderService
             'Hanya SPV, Manager, atau Coordinator Technical Support yang memiliki wewenang untuk mengatur jadwal instalasi.',
         );
 
+        $scheduler->assertCanAssignTechnicians($technicianId, $teamTechnicianIds ?? []);
+
         return DB::transaction(function () use ($wo, $technicianId, $scheduledAt, $notes, $scheduler, $teamTechnicianIds): WorkOrder {
             // Filter team technician ids to ensure they don't duplicate lead technician
             $filteredTeam = !empty($teamTechnicianIds)

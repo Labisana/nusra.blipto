@@ -147,6 +147,63 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
+     * Daftar teknisi yang dapat dipilih saat menjadwalkan tugas.
+     * Untuk Coordinator Technical Support, otomatis dibatasi ke departemen / sub bagian yang sama.
+     *
+     * @return Builder<self>
+     */
+    public static function techniciansForScheduler(?self $scheduler): Builder
+    {
+        $query = static::query()->whereIn('role', Role::technicianRoles());
+
+        if ($scheduler && $scheduler->isCoordinatorTs()) {
+            if (filled($scheduler->sub_division)) {
+                $query->where('sub_division', $scheduler->sub_division);
+                if (filled($scheduler->division)) {
+                    $query->where('division', $scheduler->division);
+                }
+            } elseif (filled($scheduler->division)) {
+                $query->where('division', $scheduler->division);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
+        return $query;
+    }
+
+    /**
+     * Validasi bahwa seluruh teknisi yang ditugaskan berada pada departemen Coordinator.
+     *
+     * @param  array<int, int|string>  $teamIds
+     */
+    public function assertCanAssignTechnicians(int $leadTechnicianId, array $teamIds = []): void
+    {
+        if (! $this->isCoordinatorTs()) {
+            return;
+        }
+
+        $targetIds = array_values(array_unique(array_filter(
+            array_merge([$leadTechnicianId], array_map('intval', $teamIds)),
+            fn (int $id) => $id > 0,
+        )));
+
+        if ($targetIds === []) {
+            return;
+        }
+
+        $allowedCount = static::techniciansForScheduler($this)
+            ->whereIn('id', $targetIds)
+            ->count();
+
+        abort_unless(
+            $allowedCount === count($targetIds),
+            403,
+            'Coordinator Technical Support hanya dapat menjadwalkan teknisi yang berada pada departemen / sub bagian yang sama.',
+        );
+    }
+
+    /**
      * @param  Builder<$this>  $query
      * @return Builder<$this>
      */

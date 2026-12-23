@@ -46,6 +46,8 @@ class InfraPreventiveController extends Controller
             ->values()
             ->all();
 
+        $user->assertCanAssignTechnicians((int) $validated['assigned_technician_id'], $teamIds);
+
         $nextStatus = $schedule->status === InfraPreventiveSchedule::STATUS_PENDING_SCHEDULE
             ? InfraPreventiveSchedule::STATUS_SCHEDULED
             : $schedule->status;

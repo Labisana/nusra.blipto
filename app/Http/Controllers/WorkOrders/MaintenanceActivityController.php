@@ -38,6 +38,8 @@ class MaintenanceActivityController extends Controller
             ->values()
             ->all();
 
+        $user->assertCanAssignTechnicians((int) $validated['assigned_technician_id'], $teamIds);
+
         $activity = MaintenanceActivity::query()->firstOrNew([
             'portego_ticket_id' => $validated['portego_ticket_id'],
         ]);

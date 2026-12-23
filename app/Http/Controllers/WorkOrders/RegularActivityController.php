@@ -632,8 +632,7 @@ class RegularActivityController extends Controller
             ->get(['id', 'nama']);
 
         $technicians = ! $isTeknisi
-            ? User::query()
-                ->whereIn('role', Role::technicianRoles())
+            ? User::techniciansForScheduler($user)
                 ->orderBy('name')
                 ->get(['id', 'name'])
             : collect();

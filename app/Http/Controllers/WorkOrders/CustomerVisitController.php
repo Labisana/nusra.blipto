@@ -30,6 +30,8 @@ class CustomerVisitController extends Controller
             ->values()
             ->all();
 
+        $user->assertCanAssignTechnicians((int) $validated['assigned_technician_id'], $teamIds);
+
         $nextStatus = $schedule->status === CustomerVisitSchedule::STATUS_PENDING_SCHEDULE
             ? CustomerVisitSchedule::STATUS_SCHEDULED
             : $schedule->status;

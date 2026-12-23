@@ -69,8 +69,7 @@ class WorkOrderController extends Controller
                 : 0,
         ];
 
-        $technicians = User::query()
-            ->whereIn('role', Role::technicianRoles())
+        $technicians = User::techniciansForScheduler($user)
             ->withCount([
                 'assignedWorkOrders as active_tasks_count' => fn ($q) => $q->whereIn('status', [
                     WorkOrderStatus::Scheduled,
