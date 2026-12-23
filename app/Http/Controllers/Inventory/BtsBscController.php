@@ -162,6 +162,7 @@ class BtsBscController extends Controller
 
         $technicianOptions = collect();
         if ($canViewPreventive) {
+            $technicianRoleValues = array_map(fn (Role $r) => $r->value, Role::technicianRoles());
             $technicians = User::techniciansForScheduler($user)
                 ->orderBy('name')
                 ->get(['id', 'name', 'email', 'role']);
