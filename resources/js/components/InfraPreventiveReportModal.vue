@@ -294,6 +294,11 @@ async function downloadWord() {
         const blob = await generatePreventiveWordBlob(
             {
                 referenceCode: props.schedule.reference_code,
+                documentSubtitle: 'DOKUMENTASI PREVENTIVE INFRA FO',
+                siteNameLabel: 'Segmen Infra',
+                siteAddressLabel: 'Area / Lokasi Segmen',
+                activityLabel: 'PATROLI INFRA FO',
+                customerSignatureTitle: 'Mengetahui / SPV',
                 siteName: `${props.schedule.segmen_id} — ${props.schedule.nama_segmen}`,
                 siteAddress: `${props.schedule.area_kota || '-'} (${props.schedule.klasifikasi} · ${props.schedule.letak_kabel} · ${props.schedule.jumlah_core} Core)`,
                 startedAt: props.schedule.started_at || todayFormatted.value,

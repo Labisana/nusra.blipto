@@ -37,6 +37,11 @@ export type PreventiveDocMeta = {
     finishedAt: string;
     officers: string;
     summary: string;
+    documentSubtitle?: string;
+    siteNameLabel?: string;
+    siteAddressLabel?: string;
+    activityLabel?: string;
+    customerSignatureTitle?: string;
     technicianSignatureDataUrl?: string | null;
     technicianSignerName?: string;
     customerSignatureDataUrl?: string | null;
@@ -281,7 +286,7 @@ export async function generatePreventiveWordBlob(
             spacing: { after: 240 },
             children: [
                 new TextRun({
-                    text: 'DOKUMENTASI PREVENTIVE BSC/BTS',
+                    text: meta.documentSubtitle || 'DOKUMENTASI PREVENTIVE BSC/BTS',
                     bold: true,
                     size: 26,
                 }),
@@ -299,10 +304,10 @@ export async function generatePreventiveWordBlob(
         new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-                makeMetaRow('Nama Site POP/BSC/BTS', meta.siteName),
-                makeMetaRow('Alamat Site POP/BSC/BTS', meta.siteAddress),
+                makeMetaRow(meta.siteNameLabel || 'Nama Site POP/BSC/BTS', meta.siteName),
+                makeMetaRow(meta.siteAddressLabel || 'Alamat Site POP/BSC/BTS', meta.siteAddress),
                 makeMetaRow('Ket', 'REGULER PREVENTIVE'),
-                makeMetaRow('Kegiatan', 'PENGECEKAN KONDISI POP/BSC/BTS'),
+                makeMetaRow('Kegiatan', meta.activityLabel || 'PENGECEKAN KONDISI POP/BSC/BTS'),
                 makeMetaRow('Tanggal Mulai Pekerjaan', meta.startedAt),
                 makeMetaRow('Tanggal Selesai Pekerjaan', meta.finishedAt),
                 makeMetaRow('Petugas BLiP', meta.officers),
@@ -495,7 +500,7 @@ export async function generatePreventiveWordBlob(
                             meta.technicianSignerName || meta.officers || '',
                         ),
                         makeSigCell(
-                            'Pelanggan / PIC Site',
+                            meta.customerSignatureTitle || 'Pelanggan / PIC Site',
                             custSigBytes,
                             meta.customerSignerName || '',
                         ),
