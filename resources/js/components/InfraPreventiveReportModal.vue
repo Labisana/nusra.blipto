@@ -298,7 +298,7 @@ async function downloadWord() {
                 siteNameLabel: 'Segmen Infra',
                 siteAddressLabel: 'Area / Lokasi Segmen',
                 activityLabel: 'PATROLI INFRA FO',
-                customerSignatureTitle: 'Mengetahui / SPV',
+                customerSignatureTitle: 'Atasan',
                 siteName: `${props.schedule.segmen_id} — ${props.schedule.nama_segmen}`,
                 siteAddress: `${props.schedule.area_kota || '-'} (${props.schedule.klasifikasi} · ${props.schedule.letak_kabel} · ${props.schedule.jumlah_core} Core)`,
                 startedAt: props.schedule.started_at || todayFormatted.value,
@@ -596,9 +596,9 @@ function submitReport() {
                         <SignaturePad
                             v-model="supervisorSignature"
                             v-model:signer-name="supervisorSignerName"
-                            title="Pelanggan / PIC / Pengawas"
-                            subtitle="Perwakilan lokasi / SPV pengawas"
-                            signer-placeholder="Nama PIC / Pengawas"
+                            title="Atasan"
+                            subtitle="Mengetahui / Atasan (SPV / Manager)"
+                            signer-placeholder="Nama Atasan"
                         />
                     </div>
                 </template>
@@ -658,9 +658,9 @@ function submitReport() {
                                     <div class="font-bold">( {{ technicianSignerName || officersText || '..............' }} )</div>
                                 </div>
                                 <div class="rounded border border-slate-300 p-2">
-                                    <div class="font-bold">Pelanggan / PIC / Pengawas</div>
+                                    <div class="font-bold">Atasan</div>
                                     <div class="my-2 flex h-16 items-center justify-center">
-                                        <img v-if="supervisorSignature" :src="supervisorSignature" alt="TTD PIC" class="max-h-full object-contain" />
+                                        <img v-if="supervisorSignature" :src="supervisorSignature" alt="TTD Atasan" class="max-h-full object-contain" />
                                         <span v-else class="text-[10px] italic text-slate-400">(Belum TTD)</span>
                                     </div>
                                     <div class="font-bold">( {{ supervisorSignerName || '..............' }} )</div>

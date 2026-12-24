@@ -1412,7 +1412,7 @@ const tabs = [
                                         Bubuhan Tanda Tangan Berita Acara
                                     </h4>
                                     <p class="text-[11px] text-muted-foreground">
-                                        Tanda tangan Tim Teknis yang bertugas dan Pelanggan / PIC Site akan otomatis masuk ke dokumen Word (.docx).
+                                        Tanda tangan Tim Teknis yang bertugas dan Atasan akan otomatis masuk ke dokumen Word (.docx).
                                     </p>
                                 </div>
                                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1426,9 +1426,9 @@ const tabs = [
                                     <SignaturePad
                                         v-model="customerSignature"
                                         v-model:signer-name="customerSignerName"
-                                        title="Pelanggan / PIC Site"
-                                        subtitle="Pengelola lokasi / perwakilan pelanggan"
-                                        signer-placeholder="Nama Pelanggan / PIC Site"
+                                        title="Atasan"
+                                        subtitle="Mengetahui / Atasan (SPV / Manager)"
+                                        signer-placeholder="Nama Atasan"
                                     />
                                 </div>
                             </div>
@@ -1598,12 +1598,12 @@ const tabs = [
                                                     </div>
                                                 </td>
                                                 <td class="w-1/2 border border-slate-300 p-3 text-center">
-                                                    <div class="font-bold text-slate-800">Pelanggan / PIC Site</div>
+                                                    <div class="font-bold text-slate-800">Atasan</div>
                                                     <div class="my-2 flex h-20 items-center justify-center">
                                                         <img
                                                             v-if="customerSignature"
                                                             :src="customerSignature"
-                                                            alt="TTD Pelanggan"
+                                                            alt="TTD Atasan"
                                                             class="max-h-full max-w-full object-contain"
                                                         />
                                                         <span v-else class="text-[10px] italic text-slate-400">(Belum ditandatangani)</span>

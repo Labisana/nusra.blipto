@@ -500,7 +500,7 @@ export async function generatePreventiveWordBlob(
                             meta.technicianSignerName || meta.officers || '',
                         ),
                         makeSigCell(
-                            meta.customerSignatureTitle || 'Pelanggan / PIC Site',
+                            meta.customerSignatureTitle || 'Atasan',
                             custSigBytes,
                             meta.customerSignerName || '',
                         ),
