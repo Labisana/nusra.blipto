@@ -5,6 +5,8 @@ import {
     Building2,
     Camera,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     Download,
     FileText,
     RadioTower,
@@ -191,7 +193,25 @@ function createInitialChecklist() {
     };
 }
 
-const activeTab = ref<'tower' | 'civil' | 'electrical' | 'ups' | 'summary' | 'word'>('tower');
+const STEPS = ['tower', 'civil', 'electrical', 'ups', 'summary', 'word'] as const;
+type PreventiveStep = (typeof STEPS)[number];
+
+const activeTab = ref<PreventiveStep>('tower');
+const currentStepIndex = computed(() => STEPS.indexOf(activeTab.value));
+const canGoPrev = computed(() => currentStepIndex.value > 0);
+const canGoNext = computed(() => currentStepIndex.value < STEPS.length - 1);
+
+function prevStep() {
+    if (canGoPrev.value) {
+        activeTab.value = STEPS[currentStepIndex.value - 1];
+    }
+}
+
+function nextStep() {
+    if (canGoNext.value) {
+        activeTab.value = STEPS[currentStepIndex.value + 1];
+    }
+}
 const checklist = reactive(createInitialChecklist());
 const isGeneratingWord = ref(false);
 const hasDownloadedWord = ref(false);
@@ -1602,54 +1622,50 @@ const tabs = [
 
                     <!-- Footer -->
                     <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-muted/15 px-5 py-3">
-                        <div class="text-[11px] text-muted-foreground">
-                            Foto di Word: <strong class="text-foreground">{{ totalPhotosCount }}</strong> (tidak masuk DB) ·
-                            PLN: <strong class="text-foreground">{{ checklist.pln_phase }}</strong> ·
-                            Genset: <strong class="text-foreground">{{ checklist.has_genset ? 'Ada' : 'Tidak' }}</strong> ·
-                            ATS: <strong class="text-foreground">{{ checklist.has_ats ? 'Ada' : 'Tidak' }}</strong>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                :disabled="!canGoPrev"
+                                class="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                                @click="prevStep"
+                            >
+                                <ChevronLeft class="size-3.5" />
+                                <span>Previous</span>
+                            </button>
+                            <button
+                                type="button"
+                                :disabled="!canGoNext"
+                                class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-[#e04600] disabled:cursor-not-allowed disabled:opacity-40"
+                                @click="nextStep"
+                            >
+                                <span>Next</span>
+                                <ChevronRight class="size-3.5" />
+                            </button>
+                            <span class="hidden text-[11px] text-muted-foreground lg:inline">
+                                Langkah {{ currentStepIndex + 1 }}/{{ STEPS.length }} · Foto: <strong class="text-foreground">{{ totalPhotosCount }}</strong> · PLN: <strong class="text-foreground">{{ checklist.pln_phase }}</strong>
+                            </span>
                         </div>
-                        <div class="flex items-center gap-2">
-                            <button type="button" class="rounded-xl border border-border bg-background px-4 py-2 text-xs font-semibold hover:bg-muted" @click="emit('close')">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" class="rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold hover:bg-muted" @click="emit('close')">
                                 Batal
                             </button>
                             <button
-                                v-if="activeTab !== 'word'"
                                 type="button"
-                                class="rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-semibold text-white hover:bg-[#e04600]"
-                                @click="
-                                    activeTab =
-                                        activeTab === 'tower'
-                                            ? 'civil'
-                                            : activeTab === 'civil'
-                                              ? 'electrical'
-                                              : activeTab === 'electrical'
-                                                ? 'ups'
-                                                : activeTab === 'ups'
-                                                  ? 'summary'
-                                                  : 'word'
-                                "
+                                :disabled="isGeneratingWord"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-blue-600/30 bg-blue-600/10 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-600 hover:text-white dark:text-blue-300 disabled:opacity-50"
+                                @click="downloadWordDocument"
                             >
-                                Lanjut &rarr;
+                                <Download class="size-3.5" />
+                                {{ isGeneratingWord ? 'Menyiapkan...' : 'Download .docx' }}
                             </button>
-                            <template v-else>
-                                <button
-                                    type="button"
-                                    :disabled="isGeneratingWord"
-                                    class="inline-flex items-center gap-1.5 rounded-xl border border-blue-600/30 bg-blue-600/10 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-600 hover:text-white dark:text-blue-300 disabled:opacity-50"
-                                    @click="downloadWordDocument"
-                                >
-                                    <Download class="size-3.5" />
-                                    {{ isGeneratingWord ? 'Menyiapkan...' : 'Download .docx' }}
-                                </button>
-                                <button
-                                    type="submit"
-                                    :disabled="form.processing || !form.result_summary.trim()"
-                                    class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-                                >
-                                    <CheckCircle2 class="size-3.5" />
-                                    {{ form.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
-                                </button>
-                            </template>
+                            <button
+                                type="submit"
+                                :disabled="form.processing || !form.result_summary.trim()"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                                <CheckCircle2 class="size-3.5" />
+                                {{ form.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                            </button>
                         </div>
                     </div>
                 </form>

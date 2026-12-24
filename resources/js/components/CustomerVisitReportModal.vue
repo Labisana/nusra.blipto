@@ -3,6 +3,8 @@ import { router } from '@inertiajs/vue3';
 import {
     Camera,
     CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
     Download,
     FileText,
     Globe,
@@ -63,7 +65,25 @@ const emit = defineEmits<{
     (e: 'close'): void;
 }>();
 
-const activeTab = ref<'internet' | 'cpe' | 'lastmile' | 'manage' | 'lampiran' | 'word'>('internet');
+const STEPS = ['internet', 'cpe', 'lastmile', 'manage', 'lampiran', 'word'] as const;
+type VisitStep = (typeof STEPS)[number];
+
+const activeTab = ref<VisitStep>('internet');
+const currentStepIndex = computed(() => STEPS.indexOf(activeTab.value));
+const canGoPrev = computed(() => currentStepIndex.value > 0);
+const canGoNext = computed(() => currentStepIndex.value < STEPS.length - 1);
+
+function prevStep() {
+    if (canGoPrev.value) {
+        activeTab.value = STEPS[currentStepIndex.value - 1];
+    }
+}
+
+function nextStep() {
+    if (canGoNext.value) {
+        activeTab.value = STEPS[currentStepIndex.value + 1];
+    }
+}
 const submitting = ref(false);
 const downloadingWord = ref(false);
 const errorMessage = ref('');
@@ -1075,10 +1095,28 @@ function submitReport() {
 
             <!-- Modal Footer -->
             <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3 text-xs">
-                <div class="text-[11px] text-muted-foreground">
-                    Total Foto: <strong class="text-foreground">{{ totalPhotosCount }}</strong> ·
-                    Service: <strong class="text-foreground">{{ metaForm.serviceType === 'MANAGE_SERVICE' ? 'Manage Service' : 'Manage Only' }}</strong> ·
-                    Lastmile: <strong class="text-foreground">{{ metaForm.lastmileType || '-' }}</strong>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        :disabled="!canGoPrev"
+                        class="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-3 py-2 font-semibold text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                        @click="prevStep"
+                    >
+                        <ChevronLeft class="size-3.5" />
+                        <span>Previous</span>
+                    </button>
+                    <button
+                        type="button"
+                        :disabled="!canGoNext"
+                        class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-3.5 py-2 font-bold text-white shadow-2xs transition-colors hover:bg-[#e24600] disabled:cursor-not-allowed disabled:opacity-40"
+                        @click="nextStep"
+                    >
+                        <span>Next</span>
+                        <ChevronRight class="size-3.5" />
+                    </button>
+                    <span class="hidden text-[11px] text-muted-foreground md:inline">
+                        Langkah {{ currentStepIndex + 1 }}/{{ STEPS.length }} · Foto: <strong class="text-foreground">{{ totalPhotosCount }}</strong>
+                    </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <button
