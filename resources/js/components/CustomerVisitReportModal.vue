@@ -275,11 +275,24 @@ function addLampiranSlot() {
     });
 }
 
+const WIRELESS_LASTMILE_KEYS = new Set(['tower', 'kabel_ustp', 'antenna_radio']);
+const FO_LASTMILE_KEYS = new Set(['kabel_fo', 'odp']);
+
+const visibleLastmileSlots = computed(() => {
+    if (metaForm.lastmileType === 'FO') {
+        return lastmileSlots.value.filter((s) => !WIRELESS_LASTMILE_KEYS.has(s.key));
+    }
+    if (metaForm.lastmileType === 'WIRELESS') {
+        return lastmileSlots.value.filter((s) => !FO_LASTMILE_KEYS.has(s.key));
+    }
+    return lastmileSlots.value;
+});
+
 const totalPhotosCount = computed(() => {
     const all = [
         ...internetSlots.value,
         ...cpeSlots.value,
-        ...lastmileSlots.value,
+        ...visibleLastmileSlots.value,
         ...(metaForm.hasManageService ? manageSlots.value : []),
         ...lampiranSlots.value,
     ];
@@ -347,7 +360,7 @@ const docSections = computed<VisitDocSection[]>(() => {
         {
             title: 'PENGECEKAN LASTMILE',
             subtitle: '*Pengecekan dilakukan dengan melihat kondisi lastmile, untuk wireless seperti tower, antenna, radio sedangkan untuk FO seperti kondisi kabel dari server sampai dengan ODP terdekat dipastikan aman.',
-            items: lastmileSlots.value.map((s) => ({ label: s.label, file: s.file })),
+            items: visibleLastmileSlots.value.map((s) => ({ label: s.label, file: s.file })),
             note: metaForm.notesLastmile,
         },
     ];
@@ -725,7 +738,7 @@ function submitReport() {
 
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div
-                            v-for="slot in lastmileSlots"
+                            v-for="slot in visibleLastmileSlots"
                             :key="slot.key"
                             class="rounded-xl border border-border bg-background p-3 space-y-2"
                         >
