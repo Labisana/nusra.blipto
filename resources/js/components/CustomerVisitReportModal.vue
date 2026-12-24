@@ -66,25 +66,9 @@ const emit = defineEmits<{
     (e: 'close'): void;
 }>();
 
-const STEPS = ['internet', 'cpe', 'lastmile', 'manage', 'lampiran', 'word'] as const;
-type VisitStep = (typeof STEPS)[number];
+type VisitStep = 'internet' | 'cpe' | 'lastmile' | 'manage' | 'lampiran' | 'word';
 
 const activeTab = ref<VisitStep>('internet');
-const currentStepIndex = computed(() => STEPS.indexOf(activeTab.value));
-const canGoPrev = computed(() => currentStepIndex.value > 0);
-const canGoNext = computed(() => currentStepIndex.value < STEPS.length - 1);
-
-function prevStep() {
-    if (canGoPrev.value) {
-        activeTab.value = STEPS[currentStepIndex.value - 1];
-    }
-}
-
-function nextStep() {
-    if (canGoNext.value) {
-        activeTab.value = STEPS[currentStepIndex.value + 1];
-    }
-}
 const submitting = ref(false);
 const downloadingWord = ref(false);
 const errorMessage = ref('');
@@ -102,6 +86,33 @@ const metaForm = reactive({
     notesLastmile: '',
     notesManage: '',
 });
+
+const isManageService = computed(() => metaForm.serviceType === 'MANAGE_SERVICE');
+
+const visibleSteps = computed<VisitStep[]>(() =>
+    isManageService.value
+        ? ['internet', 'cpe', 'lastmile', 'manage', 'lampiran', 'word']
+        : ['internet', 'cpe', 'lastmile', 'lampiran', 'word'],
+);
+
+const currentStepIndex = computed(() => {
+    const idx = visibleSteps.value.indexOf(activeTab.value);
+    return idx >= 0 ? idx : 0;
+});
+const canGoPrev = computed(() => currentStepIndex.value > 0);
+const canGoNext = computed(() => currentStepIndex.value < visibleSteps.value.length - 1);
+
+function prevStep() {
+    if (canGoPrev.value) {
+        activeTab.value = visibleSteps.value[currentStepIndex.value - 1];
+    }
+}
+
+function nextStep() {
+    if (canGoNext.value) {
+        activeTab.value = visibleSteps.value[currentStepIndex.value + 1];
+    }
+}
 
 // Bubuhan Tanda Tangan Tim Teknis & Pelanggan (hanya masuk ke dokumen Word .docx)
 const technicianSignature = ref<string | null>(null);
@@ -226,6 +237,11 @@ watch(
     (val) => {
         if (val === 'MANAGE_SERVICE') {
             metaForm.hasManageService = true;
+        } else {
+            metaForm.hasManageService = false;
+            if (activeTab.value === 'manage') {
+                activeTab.value = 'internet';
+            }
         }
     },
 );
@@ -319,7 +335,7 @@ const totalPhotosCount = computed(() => {
         ...internetSlots.value,
         ...visibleCpeSlots.value,
         ...visibleLastmileSlots.value,
-        ...(metaForm.hasManageService ? manageSlots.value : []),
+        ...(isManageService.value && metaForm.hasManageService ? manageSlots.value : []),
         ...lampiranSlots.value,
     ];
     return all.filter((s) => s.file !== null).length;
@@ -391,7 +407,7 @@ const docSections = computed<VisitDocSection[]>(() => {
         },
     ];
 
-    if (metaForm.hasManageService) {
+    if (isManageService.value && metaForm.hasManageService) {
         sections.push({
             title: 'PENGECEKAN MANAGE SERVICE/HOTSPOT',
             subtitle: '*Pengecekan dilakukan dengan melihat kondisi perangkat manage service seperti Accesspoint, switch, pengkabelan termasuk adaptor dalam keadaan baik.',
@@ -426,7 +442,7 @@ function submitReport() {
     errorMessage.value = '';
 
     if (!metaForm.resultSummary.trim()) {
-        errorMessage.value = 'Ringkasan hasil kunjungan & kondisi layanan wajib diisi (Tab 5).';
+        errorMessage.value = 'Ringkasan hasil kunjungan & kondisi layanan wajib diisi (Tab Lampiran & Hasil).';
         activeTab.value = 'lampiran';
         return;
     }
@@ -530,6 +546,7 @@ function submitReport() {
                     <span>3. Lastmile</span>
                 </button>
                 <button
+                    v-if="isManageService"
                     type="button"
                     class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold transition-all"
                     :class="activeTab === 'manage' ? 'bg-[#fb4f00] text-white shadow-xs' : 'border border-border bg-background text-muted-foreground hover:text-foreground'"
@@ -545,7 +562,7 @@ function submitReport() {
                     @click="activeTab = 'lampiran'"
                 >
                     <Paperclip class="size-3.5" />
-                    <span>5. Lampiran &amp; Hasil</span>
+                    <span>{{ isManageService ? '5.' : '4.' }} Lampiran &amp; Hasil</span>
                 </button>
                 <button
                     type="button"
@@ -554,7 +571,7 @@ function submitReport() {
                     @click="activeTab = 'word'"
                 >
                     <FileText class="size-3.5" />
-                    <span>6. Dokumentasi Word ({{ totalPhotosCount }} Foto)</span>
+                    <span>{{ isManageService ? '6.' : '5.' }} Dokumentasi Word ({{ totalPhotosCount }} Foto)</span>
                 </button>
             </div>
 
@@ -1176,7 +1193,7 @@ function submitReport() {
                         <ChevronRight class="size-3.5" />
                     </button>
                     <span class="hidden text-[11px] text-muted-foreground md:inline">
-                        Langkah {{ currentStepIndex + 1 }}/{{ STEPS.length }} · Foto: <strong class="text-foreground">{{ totalPhotosCount }}</strong>
+                        Langkah {{ currentStepIndex + 1 }}/{{ visibleSteps.length }} · Foto: <strong class="text-foreground">{{ totalPhotosCount }}</strong>
                     </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
