@@ -51,6 +51,7 @@ type PhotoSlot = {
     key: string;
     label: string;
     editable?: boolean;
+    removable?: boolean;
     fullWidth?: boolean;
     file: File | null;
     preview: string | null;
@@ -265,6 +266,24 @@ function removeSlotPhoto(slot: PhotoSlot) {
     slot.preview = null;
 }
 
+function addManageSlot() {
+    manageSlots.value.push({
+        key: `manage_extra_${Date.now()}_${manageSlots.value.length + 1}`,
+        label: `Item Manage Service ${manageSlots.value.length + 1}`,
+        editable: true,
+        removable: true,
+        file: null,
+        preview: null,
+    });
+}
+
+function removeManageSlot(key: string) {
+    const idx = manageSlots.value.findIndex((s) => s.key === key);
+    if (idx === -1) return;
+    const [removed] = manageSlots.value.splice(idx, 1);
+    if (removed?.preview) URL.revokeObjectURL(removed.preview);
+}
+
 function addLampiranSlot() {
     lampiranSlots.value.push({
         key: `lamp_${Date.now()}`,
@@ -277,6 +296,13 @@ function addLampiranSlot() {
 
 const WIRELESS_LASTMILE_KEYS = new Set(['tower', 'kabel_ustp', 'antenna_radio']);
 const FO_LASTMILE_KEYS = new Set(['kabel_fo', 'odp']);
+
+const visibleCpeSlots = computed(() => {
+    if (metaForm.lastmileType === 'WIRELESS') {
+        return cpeSlots.value.filter((s) => s.key !== 'onu');
+    }
+    return cpeSlots.value;
+});
 
 const visibleLastmileSlots = computed(() => {
     if (metaForm.lastmileType === 'FO') {
@@ -291,7 +317,7 @@ const visibleLastmileSlots = computed(() => {
 const totalPhotosCount = computed(() => {
     const all = [
         ...internetSlots.value,
-        ...cpeSlots.value,
+        ...visibleCpeSlots.value,
         ...visibleLastmileSlots.value,
         ...(metaForm.hasManageService ? manageSlots.value : []),
         ...lampiranSlots.value,
@@ -354,7 +380,7 @@ const docSections = computed<VisitDocSection[]>(() => {
         {
             title: 'PENGECEKAN PERANGKAT CPE',
             subtitle: '*Pengecekan dilakukan dengan melihat kondisi ruang server, perangkat, lampu indicator, adaptor dan sumber listrik dipastikan normal.',
-            items: cpeSlots.value.map((s) => ({ label: s.label, file: s.file })),
+            items: visibleCpeSlots.value.map((s) => ({ label: s.label, file: s.file })),
             note: metaForm.notesCpe,
         },
         {
@@ -675,7 +701,7 @@ function submitReport() {
 
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div
-                            v-for="slot in cpeSlots"
+                            v-for="slot in visibleCpeSlots"
                             :key="slot.key"
                             class="rounded-xl border border-border bg-background p-3 space-y-2"
                         >
@@ -799,10 +825,21 @@ function submitReport() {
                                 *Pengecekan dilakukan dengan melihat kondisi perangkat manage service seperti Accesspoint, switch, pengkabelan termasuk adaptor dalam keadaan baik.
                             </p>
                         </div>
-                        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 font-bold">
-                            <input v-model="metaForm.hasManageService" type="checkbox" class="accent-[#fb4f00]" />
-                            <span>Ada Manage Service / Hotspot</span>
-                        </label>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 font-bold">
+                                <input v-model="metaForm.hasManageService" type="checkbox" class="accent-[#fb4f00]" />
+                                <span>Ada Manage Service / Hotspot</span>
+                            </label>
+                            <button
+                                v-if="metaForm.hasManageService"
+                                type="button"
+                                class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-[#e04600]"
+                                @click="addManageSlot"
+                            >
+                                <Plus class="size-3.5" />
+                                Tambahkan Item
+                            </button>
+                        </div>
                     </div>
 
                     <template v-if="metaForm.hasManageService">
@@ -812,11 +849,22 @@ function submitReport() {
                                 :key="slot.key"
                                 class="rounded-xl border border-border bg-background p-3 space-y-2"
                             >
-                                <input
-                                    v-model="slot.label"
-                                    type="text"
-                                    class="w-full rounded border border-border bg-muted/30 px-2 py-0.5 text-xs font-bold focus:border-[#fb4f00] focus:outline-none"
-                                />
+                                <div class="flex items-center gap-1.5">
+                                    <input
+                                        v-model="slot.label"
+                                        type="text"
+                                        class="w-full rounded border border-border bg-muted/30 px-2 py-0.5 text-xs font-bold focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                    <button
+                                        v-if="slot.removable"
+                                        type="button"
+                                        title="Hapus item"
+                                        class="shrink-0 rounded-md p-1 text-rose-600 hover:bg-rose-500/10"
+                                        @click="removeManageSlot(slot.key)"
+                                    >
+                                        <Trash2 class="size-3.5" />
+                                    </button>
+                                </div>
 
                                 <div v-if="slot.preview" class="relative overflow-hidden rounded-lg border border-border bg-muted/30">
                                     <img :src="slot.preview" :alt="slot.label" class="h-40 w-full object-contain bg-black/5" />
