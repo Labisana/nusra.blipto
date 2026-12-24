@@ -2,7 +2,6 @@ import {
     AlignmentType,
     BorderStyle,
     Document,
-    Footer,
     ImageRun,
     Packer,
     PageBreak,
@@ -15,6 +14,7 @@ import {
     VerticalAlign,
     WidthType,
 } from 'docx';
+import { BLIP_PAGE_MARGINS, buildBlipDocxHeaderFooter } from '@/lib/blipDocxLetterhead';
 
 export type ExistingDeviceRow = {
     perangkat: string;
@@ -554,41 +554,18 @@ export async function generateMaintenanceWordBlob(payload: MaintenanceDocPayload
     const photoTable1 = await buildPhotoPageTable('LAMPIRAN FOTO', page3Slots);
     const photoTable2 = await buildPhotoPageTable('LAMPIRAN FOTO (lanjutan)', page4Slots);
 
+    const { headers, footers } = await buildBlipDocxHeaderFooter();
+
     const doc = new Document({
         sections: [
             {
                 properties: {
                     page: {
-                        margin: { top: 720, bottom: 720, left: 780, right: 780 },
+                        margin: BLIP_PAGE_MARGINS,
                     },
                 },
-                footers: {
-                    default: new Footer({
-                        children: [
-                            new Paragraph({
-                                children: [
-                                    new TextRun({
-                                        text: 'PT BLiP INTEGRATOR PROVIDER – BLiP DIGITAL CENTER BALI',
-                                        bold: true,
-                                        size: 14,
-                                        font: 'Calibri',
-                                        color: '374151',
-                                    }),
-                                ],
-                            }),
-                            new Paragraph({
-                                children: [
-                                    new TextRun({
-                                        text: 'Istana Kuta Galeria, Unit Komersil Block Broadway 2 No.11, Jalan Patih Jelantik, Kuta, Badung, Bali 80361 · Phone: +62 815-8600-0091 · blip.net.id',
-                                        size: 13,
-                                        font: 'Calibri',
-                                        color: '6B7280',
-                                    }),
-                                ],
-                            }),
-                        ],
-                    }),
-                },
+                headers,
+                footers,
                 children: [
                     // Title
                     new Paragraph({

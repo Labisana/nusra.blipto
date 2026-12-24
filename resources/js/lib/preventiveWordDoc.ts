@@ -13,6 +13,7 @@ import {
     TextRun,
     WidthType,
 } from 'docx';
+import { BLIP_PAGE_MARGINS, buildBlipDocxHeaderFooter } from '@/lib/blipDocxLetterhead';
 
 export type DocPhotoEntry = {
     caption: string;
@@ -504,10 +505,18 @@ export async function generatePreventiveWordBlob(
         }),
     );
 
+    const { headers, footers } = await buildBlipDocxHeaderFooter();
+
     const doc = new Document({
         sections: [
             {
-                properties: {},
+                properties: {
+                    page: {
+                        margin: BLIP_PAGE_MARGINS,
+                    },
+                },
+                headers,
+                footers,
                 children: docChildren,
             },
         ],

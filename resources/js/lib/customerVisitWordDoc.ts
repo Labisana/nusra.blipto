@@ -12,6 +12,7 @@ import {
     TextRun,
     WidthType,
 } from 'docx';
+import { BLIP_PAGE_MARGINS, buildBlipDocxHeaderFooter } from '@/lib/blipDocxLetterhead';
 
 export type VisitPhotoItem = {
     label: string;
@@ -627,14 +628,18 @@ export async function generateCustomerVisitWordBlob(
         }),
     );
 
+    const { headers, footers } = await buildBlipDocxHeaderFooter();
+
     const doc = new Document({
         sections: [
             {
                 properties: {
                     page: {
-                        margin: { top: 850, bottom: 850, left: 950, right: 950 },
+                        margin: BLIP_PAGE_MARGINS,
                     },
                 },
+                headers,
+                footers,
                 children: docChildren,
             },
         ],
