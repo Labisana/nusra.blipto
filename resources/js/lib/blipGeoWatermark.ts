@@ -9,6 +9,136 @@ export type BlipGeoWatermarkInfo = {
     heading: number | null;
 };
 
+export type ExifGeoData = {
+    lat: number | null;
+    lng: number | null;
+    altitude: number | null;
+    heading: number | null;
+};
+
+/**
+ * Membaca koordinat GPS, ketinggian, dan arah kompas langsung dari header EXIF foto JPEG kamera HP.
+ * Berguna terutama ketika aplikasi dibuka lewat HTTP (di mana browser memblokir navigator.geolocation).
+ */
+export async function extractExifGeoFromFile(file: File): Promise<ExifGeoData> {
+    const empty: ExifGeoData = { lat: null, lng: null, altitude: null, heading: null };
+    try {
+        const buffer = await file.slice(0, 256 * 1024).arrayBuffer();
+        const view = new DataView(buffer);
+        if (view.byteLength < 12 || view.getUint16(0, false) !== 0xffd8) {
+            return empty;
+        }
+
+        let offset = 2;
+        while (offset + 4 < view.byteLength) {
+            const marker = view.getUint16(offset, false);
+            offset += 2;
+            if (marker === 0xffe1) {
+                const segLength = view.getUint16(offset, false);
+                const exifStart = offset + 2;
+                if (
+                    exifStart + 6 <= view.byteLength &&
+                    view.getUint32(exifStart, false) === 0x45786966 && // "Exif"
+                    view.getUint16(exifStart + 4, false) === 0x0000
+                ) {
+                    const tiffStart = exifStart + 6;
+                    return parseTiffGps(view, tiffStart);
+                }
+                offset += segLength;
+            } else if ((marker & 0xff00) !== 0xff00) {
+                break;
+            } else {
+                const segLength = view.getUint16(offset, false);
+                offset += segLength;
+            }
+        }
+        return empty;
+    } catch {
+        return empty;
+    }
+}
+
+function parseTiffGps(view: DataView, tiffStart: number): ExifGeoData {
+    const empty: ExifGeoData = { lat: null, lng: null, altitude: null, heading: null };
+    if (tiffStart + 8 > view.byteLength) return empty;
+
+    const littleEndian = view.getUint16(tiffStart, false) === 0x4949;
+    const firstIfdOffset = view.getUint32(tiffStart + 4, littleEndian);
+    const ifd0Start = tiffStart + firstIfdOffset;
+    if (ifd0Start + 2 > view.byteLength) return empty;
+
+    const entries = view.getUint16(ifd0Start, littleEndian);
+    let gpsIfdOffset: number | null = null;
+
+    for (let i = 0; i < entries; i++) {
+        const entryOffset = ifd0Start + 2 + i * 12;
+        if (entryOffset + 12 > view.byteLength) break;
+        const tag = view.getUint16(entryOffset, littleEndian);
+        if (tag === 0x8825) {
+            // GPSInfoIFDPointer
+            gpsIfdOffset = view.getUint32(entryOffset + 8, littleEndian);
+            break;
+        }
+    }
+
+    if (gpsIfdOffset === null) return empty;
+    const gpsStart = tiffStart + gpsIfdOffset;
+    if (gpsStart + 2 > view.byteLength) return empty;
+
+    const readRational = (valOffset: number): number | null => {
+        if (valOffset + 8 > view.byteLength) return null;
+        const num = view.getUint32(valOffset, littleEndian);
+        const den = view.getUint32(valOffset + 4, littleEndian);
+        return den === 0 ? null : num / den;
+    };
+
+    const readDms = (valOffset: number): number | null => {
+        const d = readRational(valOffset);
+        const m = readRational(valOffset + 8);
+        const s = readRational(valOffset + 16);
+        if (d === null || m === null || s === null) return null;
+        return d + m / 60 + s / 3600;
+    };
+
+    const gpsEntries = view.getUint16(gpsStart, littleEndian);
+    let latRef = 'N';
+    let lngRef = 'E';
+    let altRef = 0;
+    let lat: number | null = null;
+    let lng: number | null = null;
+    let altitude: number | null = null;
+    let heading: number | null = null;
+
+    for (let i = 0; i < gpsEntries; i++) {
+        const entryOffset = gpsStart + 2 + i * 12;
+        if (entryOffset + 12 > view.byteLength) break;
+        const tag = view.getUint16(entryOffset, littleEndian);
+        const valueOffset = tiffStart + view.getUint32(entryOffset + 8, littleEndian);
+
+        if (tag === 0x0001) {
+            latRef = String.fromCharCode(view.getUint8(entryOffset + 8));
+        } else if (tag === 0x0002) {
+            lat = readDms(valueOffset);
+        } else if (tag === 0x0003) {
+            lngRef = String.fromCharCode(view.getUint8(entryOffset + 8));
+        } else if (tag === 0x0004) {
+            lng = readDms(valueOffset);
+        } else if (tag === 0x0005) {
+            altRef = view.getUint8(entryOffset + 8);
+        } else if (tag === 0x0006) {
+            altitude = readRational(valueOffset);
+        } else if (tag === 0x0011) {
+            heading = readRational(valueOffset);
+        }
+    }
+
+    if (lat !== null && latRef.toUpperCase() === 'S') lat = -lat;
+    if (lng !== null && lngRef.toUpperCase() === 'W') lng = -lng;
+    if (altitude !== null && altRef === 1) altitude = -altitude;
+
+    return { lat, lng, altitude, heading };
+}
+
 /**
  * Konversi koordinat WGS84 (lat, lng) ke format UTM (contoh: "50S 400377 9050324").
  */
@@ -81,6 +211,30 @@ export function formatGeoTimestamp(d: Date = new Date()): string {
     return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
+export async function reverseGeocodeAddress(lat: number, lng: number): Promise<string | null> {
+    try {
+        const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`,
+            { headers: { Accept: 'application/json' } },
+        );
+        if (!res.ok) return null;
+        const data = await res.json();
+        const addr = data?.address ?? {};
+        const road = [addr.road, addr.house_number ? `No.${addr.house_number}` : '']
+            .filter(Boolean)
+            .join(' ');
+        const district = addr.suburb || addr.village || addr.city_district || addr.town || '';
+        const state = addr.state || '';
+        const postcode = addr.postcode || '';
+
+        const formatted = [road, district, state, postcode].filter(Boolean).join(', ');
+        if (formatted) return formatted;
+        return typeof data?.display_name === 'string' ? data.display_name : null;
+    } catch {
+        return null;
+    }
+}
+
 let cachedOrangeLogo: HTMLCanvasElement | null = null;
 let logoLoadPromise: Promise<HTMLCanvasElement | null> | null = null;
 
@@ -138,8 +292,7 @@ function wrapTextLines(
             lines.push(current);
             current = words[i];
             if (lines.length >= maxLines - 1) {
-                const rest = words.slice(i).join(' ');
-                current = rest;
+                current = words.slice(i).join(' ');
                 break;
             }
         }
@@ -174,7 +327,7 @@ function drawCompass(
     heading: number | null,
     fontSize: number,
 ) {
-    const angleRad = (((heading ?? 0) * Math.PI) / 180);
+    const angleRad = ((heading ?? 0) * Math.PI) / 180;
     const arrowH = size;
     const arrowW = size * 0.72;
 
@@ -182,12 +335,10 @@ function drawCompass(
     ctx.translate(cx, cy);
     ctx.rotate(angleRad);
 
-    // Subtle shadow
     ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
     ctx.shadowBlur = Math.max(3, size * 0.08);
     ctx.shadowOffsetY = 1;
 
-    // Left half (white/light)
     ctx.beginPath();
     ctx.moveTo(0, -arrowH / 2);
     ctx.lineTo(-arrowW / 2, arrowH / 2);
@@ -199,7 +350,6 @@ function drawCompass(
     ctx.strokeStyle = '#fb4f00';
     ctx.stroke();
 
-    // Right half (BLiP orange)
     ctx.beginPath();
     ctx.moveTo(0, -arrowH / 2);
     ctx.lineTo(arrowW / 2, arrowH / 2);
@@ -212,7 +362,6 @@ function drawCompass(
 
     ctx.restore();
 
-    // Cardinal direction label underneath
     const dirLabel = headingToCardinalId(heading);
     ctx.save();
     ctx.font = `800 ${Math.round(fontSize * 1.15)}px system-ui, -apple-system, sans-serif`;
@@ -258,8 +407,6 @@ export async function drawBlipGeoWatermark(
         const utm = latLngToUtm(info.lat, info.lng);
         const acc = info.accuracy !== null ? ` (±${Math.round(info.accuracy)}m)` : '';
         lines.push(`${utm}${acc}`);
-    } else {
-        lines.push('Koordinat GPS tidak tersedia');
     }
 
     if (info.altitude !== null && Number.isFinite(info.altitude)) {
@@ -273,7 +420,6 @@ export async function drawBlipGeoWatermark(
     const textBlockHeight = lines.length * lineHeight;
     const textStartY = height - padY - textBlockHeight;
 
-    // Subtle bottom gradient scrim agar teks oranye tetap tajam di background terang/gelap
     const gradTop = Math.max(0, textStartY - Math.round(minDim * 0.26));
     const grad = ctx.createLinearGradient(0, gradTop, 0, height);
     grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
@@ -281,7 +427,6 @@ export async function drawBlipGeoWatermark(
     ctx.fillStyle = grad;
     ctx.fillRect(0, gradTop, width, height - gradTop);
 
-    // Draw BLiP Logo tepat di atas nama pelanggan
     const logo = await loadOrangeBlipLogo();
     if (logo) {
         const logoW = Math.max(84, Math.round(minDim * 0.25));
@@ -295,14 +440,12 @@ export async function drawBlipGeoWatermark(
         ctx.restore();
     }
 
-    // Draw geo text lines
     lines.forEach((line, idx) => {
         drawOutlinedText(ctx, line, padX, textStartY + idx * lineHeight, strokeWidth);
     });
 
     ctx.restore();
 
-    // Draw compass at bottom-right
     const compassCx = width - padX - compassSize * 0.55;
     const compassCy = height - padY - Math.round(fontSize * 1.45) - compassSize / 2;
     drawCompass(ctx, compassCx, compassCy, compassSize, info.heading, fontSize);

@@ -11,10 +11,12 @@ import {
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import {
     drawBlipGeoWatermark,
+    extractExifGeoFromFile,
     formatGeoTimestamp,
     headingToCardinalId,
     latLngToUtm,
     loadOrangeBlipLogo,
+    reverseGeocodeAddress,
 } from '@/lib/blipGeoWatermark';
 
 const props = defineProps<{
@@ -34,7 +36,6 @@ const emit = defineEmits<{
 const videoEl = ref<HTMLVideoElement | null>(null);
 const facingMode = ref<'environment' | 'user'>('environment');
 const cameraReady = ref(false);
-const cameraError = ref<string | null>(null);
 const isCapturing = ref(false);
 const applyWatermarkOnImport = ref(true);
 
@@ -82,34 +83,13 @@ function stopClock() {
     }
 }
 
-async function reverseGeocode(lat: number, lng: number) {
+async function lookupAddress(lat: number, lng: number) {
     const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
     if (key === lastGeocodedKey) return;
     lastGeocodedKey = key;
-
-    try {
-        const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=id`,
-            { headers: { Accept: 'application/json' } },
-        );
-        if (!res.ok) return;
-        const data = await res.json();
-        const addr = data?.address ?? {};
-        const road = [addr.road, addr.house_number ? `No.${addr.house_number}` : '']
-            .filter(Boolean)
-            .join(' ');
-        const district = addr.suburb || addr.village || addr.city_district || addr.town || '';
-        const state = addr.state || '';
-        const postcode = addr.postcode || '';
-
-        const formatted = [road, district, state, postcode].filter(Boolean).join(', ');
-        if (formatted) {
-            resolvedAddress.value = formatted;
-        } else if (typeof data?.display_name === 'string') {
-            resolvedAddress.value = data.display_name;
-        }
-    } catch {
-        // Fallback otomatis ke props.siteAddress
+    const addr = await reverseGeocodeAddress(lat, lng);
+    if (addr) {
+        resolvedAddress.value = addr;
     }
 }
 
@@ -129,7 +109,7 @@ function startGeo() {
                     ? Math.round(pos.coords.altitude)
                     : null;
             gpsStatus.value = 'ok';
-            void reverseGeocode(pos.coords.latitude, pos.coords.longitude);
+            void lookupAddress(pos.coords.latitude, pos.coords.longitude);
         },
         () => {
             gpsStatus.value = 'error';
@@ -169,11 +149,9 @@ function stopCompass() {
 async function startCamera() {
     stopCamera();
     cameraReady.value = false;
-    cameraError.value = null;
 
+    // Jika diakses lewat HTTP (tanpa getUserMedia), langsung tampilkan mode Kamera HP tanpa pesan error
     if (!navigator?.mediaDevices?.getUserMedia) {
-        cameraError.value =
-            'Kamera live browser membutuhkan HTTPS. Gunakan tombol "Kamera HP (Geo Otomatis)" di bawah — watermark logo BLiP & GPS akan otomatis ditempelkan saat foto diambil.';
         return;
     }
 
@@ -193,8 +171,8 @@ async function startCamera() {
             cameraReady.value = true;
         }
     } catch {
-        cameraError.value =
-            'Tidak dapat mengakses kamera live browser (izin ditolak atau perangkat tidak mendukung). Gunakan tombol "Kamera HP (Geo Otomatis)" atau "Pilih Galeri".';
+        // Fallback halus ke mode Kamera HP tanpa kotak error
+        cameraReady.value = false;
     }
 }
 
@@ -209,19 +187,6 @@ function stopCamera() {
 function switchCamera() {
     facingMode.value = facingMode.value === 'environment' ? 'user' : 'environment';
     void startCamera();
-}
-
-function buildWatermarkInfo() {
-    return {
-        siteName: props.siteName,
-        timestamp: formatGeoTimestamp(),
-        lat: gpsLat.value,
-        lng: gpsLng.value,
-        accuracy: gpsAcc.value,
-        altitude: gpsAlt.value,
-        address: effectiveAddress.value,
-        heading: compassHeading.value,
-    };
 }
 
 async function captureLivePhoto() {
@@ -239,7 +204,16 @@ async function captureLivePhoto() {
         if (!ctx) return;
 
         ctx.drawImage(video, 0, 0, w, h);
-        await drawBlipGeoWatermark(ctx, w, h, buildWatermarkInfo());
+        await drawBlipGeoWatermark(ctx, w, h, {
+            siteName: props.siteName,
+            timestamp: formatGeoTimestamp(),
+            lat: gpsLat.value,
+            lng: gpsLng.value,
+            accuracy: gpsAcc.value,
+            altitude: gpsAlt.value,
+            address: effectiveAddress.value,
+            heading: compassHeading.value,
+        });
 
         const blob = await new Promise<Blob | null>((resolve) =>
             canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
@@ -272,6 +246,21 @@ async function onNativeFileSelected(event: Event) {
 
     isCapturing.value = true;
     try {
+        // Baca koordinat GPS, ketinggian & arah kompas langsung dari EXIF foto kamera HP
+        const exif = await extractExifGeoFromFile(file);
+        const finalLat = exif.lat ?? gpsLat.value;
+        const finalLng = exif.lng ?? gpsLng.value;
+        const finalAlt = exif.altitude ?? gpsAlt.value;
+        const finalHeading = exif.heading ?? compassHeading.value;
+
+        let finalAddress = effectiveAddress.value;
+        if (finalLat !== null && finalLng !== null && !resolvedAddress.value.trim()) {
+            const addr = await reverseGeocodeAddress(finalLat, finalLng);
+            if (addr) {
+                finalAddress = addr;
+            }
+        }
+
         const bitmap = await createImageBitmap(file);
         const maxDim = 1600;
         const ratio = Math.min(maxDim / bitmap.width, maxDim / bitmap.height, 1);
@@ -288,9 +277,20 @@ async function onNativeFileSelected(event: Event) {
             emit('close');
             return;
         }
+
         ctx.drawImage(bitmap, 0, 0, w, h);
         bitmap.close();
-        await drawBlipGeoWatermark(ctx, w, h, buildWatermarkInfo());
+
+        await drawBlipGeoWatermark(ctx, w, h, {
+            siteName: props.siteName,
+            timestamp: formatGeoTimestamp(),
+            lat: finalLat,
+            lng: finalLng,
+            accuracy: exif.lat !== null ? null : gpsAcc.value,
+            altitude: finalAlt,
+            address: finalAddress,
+            heading: finalHeading,
+        });
 
         const blob = await new Promise<Blob | null>((resolve) =>
             canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
@@ -367,9 +367,12 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
 
-                <!-- Viewfinder -->
                 <div class="overflow-y-auto p-4 space-y-3">
-                    <div class="relative overflow-hidden rounded-xl border border-border bg-black">
+                    <!-- Viewfinder Live (hanya tampil jika browser mendukung kamera live HTTPS) -->
+                    <div
+                        v-show="cameraReady"
+                        class="relative overflow-hidden rounded-xl border border-border bg-black"
+                    >
                         <video
                             ref="videoEl"
                             autoplay
@@ -378,9 +381,8 @@ onBeforeUnmount(() => {
                             class="aspect-video w-full object-cover"
                         ></video>
 
-                        <!-- Live BLiP Geo HUD Overlay (Preview Identik dengan Hasil Foto) -->
+                        <!-- Live BLiP Geo HUD Overlay -->
                         <div
-                            v-if="cameraReady"
                             class="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 bg-gradient-to-t from-black/45 via-black/15 to-transparent p-3"
                         >
                             <div class="min-w-0 max-w-[82%] space-y-0.5">
@@ -396,16 +398,8 @@ onBeforeUnmount(() => {
                                 >
                                     <div class="truncate">{{ siteName }}</div>
                                     <div>{{ nowLabel }}</div>
-                                    <div>
-                                        <template v-if="gpsStatus === 'ok' && utmDisplay">
-                                            {{ utmDisplay }}
-                                        </template>
-                                        <template v-else-if="gpsStatus === 'loading'">
-                                            Mencari koordinat GPS...
-                                        </template>
-                                        <template v-else>
-                                            GPS tidak aktif
-                                        </template>
+                                    <div v-if="gpsStatus === 'ok' && utmDisplay">
+                                        {{ utmDisplay }}
                                     </div>
                                     <div v-if="gpsAlt !== null">Ketinggian: {{ gpsAlt }}m</div>
                                     <div v-if="effectiveAddress" class="line-clamp-2">
@@ -414,7 +408,6 @@ onBeforeUnmount(() => {
                                 </div>
                             </div>
 
-                            <!-- Compass Preview -->
                             <div class="flex shrink-0 flex-col items-center">
                                 <svg
                                     viewBox="0 0 36 44"
@@ -432,15 +425,6 @@ onBeforeUnmount(() => {
                                 </span>
                             </div>
                         </div>
-
-                        <!-- Error / HTTP Fallback Overlay -->
-                        <div
-                            v-if="cameraError"
-                            class="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-950/90 p-6 text-center text-xs text-slate-200"
-                        >
-                            <Camera class="size-8 text-[#fb4f00]" />
-                            <p class="max-w-md leading-relaxed">{{ cameraError }}</p>
-                        </div>
                     </div>
 
                     <!-- Live Camera Controls -->
@@ -453,7 +437,7 @@ onBeforeUnmount(() => {
                                 />
                                 <span v-if="gpsStatus === 'ok'">GPS terkunci (±{{ gpsAcc }}m)</span>
                                 <span v-else-if="gpsStatus === 'loading'">Mengunci GPS...</span>
-                                <span v-else>GPS tidak tersedia</span>
+                                <span v-else>GPS dari kamera HP</span>
                             </span>
                             <span class="inline-flex items-center gap-1">
                                 <Compass class="size-3.5 text-[#fb4f00]" />
@@ -482,11 +466,55 @@ onBeforeUnmount(() => {
                         </div>
                     </div>
 
-                    <!-- Kamera HP & Galeri dengan Watermark Geo Otomatis -->
+                    <!-- Preview Watermark Otomatis untuk Mode Kamera HP (tanpa pesan error) -->
+                    <div
+                        v-if="!cameraReady"
+                        class="relative overflow-hidden rounded-xl border border-[#fb4f00]/25 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-4"
+                    >
+                        <div class="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            Preview Watermark Geo BLiP (Otomatis Ditempel ke Foto Kamera HP)
+                        </div>
+                        <div class="flex items-end justify-between gap-3">
+                            <div class="min-w-0 space-y-0.5">
+                                <img
+                                    src="/images/blip-logo.png"
+                                    alt="BLiP"
+                                    class="mb-1.5 h-11 w-auto object-contain"
+                                    style="filter: brightness(0) saturate(100%) invert(38%) sepia(97%) saturate(3825%) hue-rotate(9deg) brightness(100%) contrast(106%);"
+                                />
+                                <div class="text-xs font-bold leading-snug text-[#ff6a13]">
+                                    <div class="truncate">{{ siteName }}</div>
+                                    <div>{{ nowLabel }}</div>
+                                    <div v-if="utmDisplay">{{ utmDisplay }}</div>
+                                    <div v-else class="text-[11px] font-medium text-orange-300/80">
+                                        Koordinat UTM &amp; ketinggian otomatis dibaca dari GPS kamera HP
+                                    </div>
+                                    <div v-if="effectiveAddress" class="line-clamp-2 text-[11px]">
+                                        {{ effectiveAddress }}
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex shrink-0 flex-col items-center">
+                                <svg
+                                    viewBox="0 0 36 44"
+                                    class="h-10 w-8"
+                                    :style="{ transform: `rotate(${compassHeading ?? 0}deg)` }"
+                                >
+                                    <polygon points="18,2 4,38 18,30" fill="#ffffff" stroke="#fb4f00" stroke-width="2" />
+                                    <polygon points="18,2 32,38 18,30" fill="#fb4f00" stroke="#fb4f00" stroke-width="2" />
+                                </svg>
+                                <span class="text-xs font-extrabold text-[#ff6a13]">
+                                    {{ cardinalLabel }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Tombol Kamera HP & Galeri -->
                     <div class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2.5">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-xs font-bold text-foreground">
-                                Kamera HP / Ambil dari Galeri
+                                Ambil Foto Dokumentasi
                             </span>
                             <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-foreground">
                                 <input
@@ -497,12 +525,14 @@ onBeforeUnmount(() => {
                                 <span>Tempel watermark logo BLiP &amp; Geo otomatis</span>
                             </label>
                         </div>
+
                         <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <label
-                                class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#fb4f00]/40 bg-[#fb4f00]/10 px-3 py-2.5 text-xs font-bold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
+                                class="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#fb4f00] px-4 py-3 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#e04600]"
+                                :class="isCapturing ? 'pointer-events-none opacity-60' : ''"
                             >
                                 <Smartphone class="size-4" />
-                                <span>Kamera HP (Geo Otomatis)</span>
+                                <span>{{ isCapturing ? 'Menempel Watermark...' : 'Buka Kamera HP' }}</span>
                                 <input
                                     type="file"
                                     accept="image/*"
@@ -513,7 +543,8 @@ onBeforeUnmount(() => {
                             </label>
 
                             <label
-                                class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 py-2.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                                class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 py-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                                :class="isCapturing ? 'pointer-events-none opacity-60' : ''"
                             >
                                 <ImageIcon class="size-4 text-sky-500" />
                                 <span>Pilih dari Galeri</span>
