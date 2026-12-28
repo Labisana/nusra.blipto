@@ -110,6 +110,7 @@ function reject(id: number) {
 function getModuleIcon(module: string) {
     const m = (module || '').toLowerCase();
     if (m === 'work_order') return Wrench;
+    if (m === 'bts_preventive' || m === 'regular_activity') return Clock;
     if (m === 'transaksi_masuk') return ArrowDownToLine;
     if (m === 'transaksi_keluar') return ArrowUpFromLine;
     if (m === 'stok') return Boxes;
@@ -121,6 +122,7 @@ function getModuleIcon(module: string) {
 function getModuleColor(module: string) {
     const m = (module || '').toLowerCase();
     if (m === 'work_order') return 'bg-blue-500/10 text-blue-500 border-blue-500/20';
+    if (m === 'bts_preventive' || m === 'regular_activity') return 'bg-[#fb4f00]/10 text-[#fb4f00] border-[#fb4f00]/20';
     if (m === 'transaksi_masuk') return 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20';
     if (m === 'transaksi_keluar') return 'bg-[#fb4f00]/10 text-[#fb4f00] border-[#fb4f00]/20';
     if (m === 'stok') return 'bg-amber-500/10 text-amber-500 border-amber-500/20';
@@ -410,13 +412,22 @@ function getModuleColor(module: string) {
 
             <!-- Footer -->
             <div class="flex items-center justify-between border-t border-border/70 bg-muted/30 px-4 py-2.5 text-[11px]">
-                <Link
-                    href="/work-orders"
-                    class="font-medium text-muted-foreground hover:text-foreground transition-colors"
-                    @click="closeDropdown"
-                >
-                    Work Orders
-                </Link>
+                <div class="flex items-center gap-3">
+                    <Link
+                        href="/work-orders"
+                        class="font-medium text-muted-foreground hover:text-foreground transition-colors"
+                        @click="closeDropdown"
+                    >
+                        Work Orders
+                    </Link>
+                    <Link
+                        href="/work-orders/regular-activity"
+                        class="font-medium text-muted-foreground hover:text-foreground transition-colors"
+                        @click="closeDropdown"
+                    >
+                        Reguler Activity
+                    </Link>
+                </div>
                 <Link
                     href="/dashboard"
                     class="font-semibold text-[#fb4f00] hover:underline transition-colors"
