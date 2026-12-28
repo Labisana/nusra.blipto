@@ -31,24 +31,46 @@ const typeFilter = ref(props.filters.type ?? '');
 type ItemDraftRow = {
     uid: string;
     sku: string;
+    skuManual: boolean;
     name: string;
     type: string;
     unit: string;
     location: string;
     min_stock: number;
     initial_qty: number;
+    serial_numbers: string[];
 };
 
-function makeEmptyItemDraft(): ItemDraftRow {
+function generateNextSku(type: string, extraUsed: Set<string> = new Set()): string {
+    const prefix = type === 'serial' ? 'SN' : 'MAT';
+    const used = new Set<string>(
+        props.items.map((it) => String(it.sku || '').trim().toUpperCase()),
+    );
+    extraUsed.forEach((s) => used.add(s.toUpperCase()));
+
+    let seq = 1;
+    let candidate = '';
+    do {
+        candidate = `${prefix}-${String(seq).padStart(3, '0')}`;
+        seq++;
+    } while (used.has(candidate));
+
+    return candidate;
+}
+
+function makeEmptyItemDraft(type = 'serial', existingDrafts: ItemDraftRow[] = []): ItemDraftRow {
+    const usedInDrafts = new Set(existingDrafts.map((d) => d.sku.trim().toUpperCase()).filter(Boolean));
     return {
         uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        sku: '',
+        sku: generateNextSku(type, usedInDrafts),
+        skuManual: false,
         name: '',
-        type: 'non-serial',
-        unit: 'unit',
+        type,
+        unit: type === 'serial' ? 'unit' : 'pcs',
         location: '',
         min_stock: 0,
         initial_qty: 0,
+        serial_numbers: [''],
     };
 }
 
@@ -61,12 +83,40 @@ const form = useForm({
     min_stock: 0,
 });
 
-const itemDrafts = ref<ItemDraftRow[]>([makeEmptyItemDraft()]);
+const itemDrafts = ref<ItemDraftRow[]>([makeEmptyItemDraft('serial')]);
 const batchSubmitting = ref(false);
 const batchError = ref('');
 
+function onDraftTypeChange(draft: ItemDraftRow) {
+    if (!draft.skuManual) {
+        const others = new Set(
+            itemDrafts.value
+                .filter((d) => d.uid !== draft.uid)
+                .map((d) => d.sku.trim().toUpperCase())
+                .filter(Boolean),
+        );
+        draft.sku = generateNextSku(draft.type, others);
+    }
+    if (draft.type === 'serial') {
+        if (!draft.unit || draft.unit === 'pcs') draft.unit = 'unit';
+        if (draft.serial_numbers.length === 0) draft.serial_numbers.push('');
+    }
+}
+
+function addSerialToDraft(draft: ItemDraftRow) {
+    draft.serial_numbers.push('');
+}
+
+function removeSerialFromDraft(draft: ItemDraftRow, idx: number) {
+    if (draft.serial_numbers.length <= 1) {
+        draft.serial_numbers[0] = '';
+        return;
+    }
+    draft.serial_numbers.splice(idx, 1);
+}
+
 function addItemDraft() {
-    itemDrafts.value.push(makeEmptyItemDraft());
+    itemDrafts.value.push(makeEmptyItemDraft('serial', itemDrafts.value));
 }
 
 function removeItemDraft(uid: string) {
@@ -103,7 +153,7 @@ function openAdd() {
     if (!canManage.value) return;
     editingId.value = null;
     batchError.value = '';
-    itemDrafts.value = [makeEmptyItemDraft()];
+    itemDrafts.value = [makeEmptyItemDraft('serial')];
     form.reset();
     form.clearErrors();
     showForm.value = true;
@@ -145,13 +195,17 @@ function submit() {
     batchSubmitting.value = true;
 
     const payload = itemDrafts.value.map((d) => ({
-        sku: d.sku.trim(),
+        sku: d.sku.trim() || null,
         name: d.name.trim(),
         type: d.type,
         unit: d.unit.trim() || 'unit',
         location: d.location.trim() || null,
         min_stock: Number(d.min_stock) || 0,
         initial_qty: d.type === 'serial' ? 0 : Math.max(0, Number(d.initial_qty) || 0),
+        serial_numbers:
+            d.type === 'serial'
+                ? d.serial_numbers.map((s) => s.trim()).filter(Boolean)
+                : [],
     }));
 
     router.post(
@@ -874,15 +928,16 @@ function statusLabel(item: ItemOption): string {
 
                             <div class="grid grid-cols-2 gap-3">
                                 <div class="grid gap-1">
-                                    <label class="text-xs font-semibold text-foreground">
-                                        Kode SKU <span class="text-destructive">*</span>
+                                    <label class="flex items-center justify-between text-xs font-semibold text-foreground">
+                                        <span>Kode SKU</span>
+                                        <span class="text-[10px] font-semibold text-emerald-600">(Otomatis)</span>
                                     </label>
                                     <input
                                         v-model="draft.sku"
                                         type="text"
-                                        required
-                                        placeholder="Contoh: RTR-001"
-                                        class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                        placeholder="Otomatis: SN-001"
+                                        class="rounded-xl border border-border bg-muted/40 px-3 py-2 font-mono text-xs font-semibold text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:bg-background focus:ring-1 focus:ring-[#fb4f00]/40"
+                                        @input="draft.skuManual = true"
                                     />
                                 </div>
                                 <div class="grid gap-1">
@@ -892,6 +947,7 @@ function statusLabel(item: ItemOption): string {
                                     <select
                                         v-model="draft.type"
                                         class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                        @change="onDraftTypeChange(draft)"
                                     >
                                         <option
                                             v-for="option in itemTypes"
@@ -962,12 +1018,58 @@ function statusLabel(item: ItemOption): string {
                                 </div>
                             </div>
 
+                            <!-- Input Serial Number (bisa lebih dari 1 untuk unit yang sama) -->
                             <div
                                 v-if="draft.type === 'serial'"
-                                class="rounded-xl border border-dashed border-[#fb4f00]/30 bg-[#fb4f00]/5 p-2.5 text-[11px] text-muted-foreground"
+                                class="rounded-xl border border-[#fb4f00]/25 bg-[#fb4f00]/[0.03] p-3 space-y-2"
                             >
-                                <span class="font-semibold text-[#fb4f00]">Item Berserial:</span>
-                                nomor serial unit diinput secara dinamis pada saat pencatatan transaksi barang masuk &amp; keluar.
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="text-xs font-bold text-foreground">
+                                        Serial Number (SN) Unit
+                                        <span class="ml-1 rounded-full bg-[#fb4f00]/15 px-2 py-0.5 text-[10px] font-bold text-[#fb4f00]">
+                                            {{ draft.serial_numbers.filter((s) => s.trim() !== '').length }} SN
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#e04600]"
+                                        @click="addSerialToDraft(draft)"
+                                    >
+                                        <Plus class="size-3" />
+                                        <span>Tambah SN</span>
+                                    </button>
+                                </div>
+
+                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                    <div
+                                        v-for="(_, snIdx) in draft.serial_numbers"
+                                        :key="snIdx"
+                                        class="flex items-center gap-1.5"
+                                    >
+                                        <span class="w-6 shrink-0 text-center font-mono text-[10px] font-bold text-muted-foreground">
+                                            #{{ snIdx + 1 }}
+                                        </span>
+                                        <input
+                                            v-model="draft.serial_numbers[snIdx]"
+                                            type="text"
+                                            placeholder="Masukkan / scan SN..."
+                                            class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground outline-hidden focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                            @keydown.enter.prevent="addSerialToDraft(draft)"
+                                        />
+                                        <button
+                                            v-if="draft.serial_numbers.length > 1"
+                                            type="button"
+                                            title="Hapus baris SN"
+                                            class="shrink-0 rounded-md p-1 text-rose-500 hover:bg-rose-500/10"
+                                            @click="removeSerialFromDraft(draft, snIdx)"
+                                        >
+                                            <Trash2 class="size-3.5" />
+                                        </button>
+                                    </div>
+                                </div>
+                                <p class="text-[10px] text-muted-foreground">
+                                    Opsional: kosongkan jika belum ada stok awal. Setiap SN yang diisi otomatis tercatat sebagai stok tersedia (1 SN = 1 unit).
+                                </p>
                             </div>
                         </div>
 

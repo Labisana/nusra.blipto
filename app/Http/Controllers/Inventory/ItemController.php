@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Enums\ItemType;
+use App\Enums\SerialStatus;
 use App\Enums\TransactionActivity;
 use App\Enums\TransactionDirection;
 use App\Enums\TransactionStatus;
@@ -61,11 +62,26 @@ class ItemController extends Controller
 
         DB::transaction(function () use ($rows, $user, &$createdItems): void {
             $initialStockRows = [];
+            $existingSkus = Item::query()->pluck('sku')->map(fn ($s) => strtoupper((string) $s))->all();
+            $usedSkus = array_fill_keys($existingSkus, true);
 
             foreach ($rows as $row) {
+                $typeVal = (string) $row['type'];
+                $rawSku = trim((string) ($row['sku'] ?? ''));
+                if ($rawSku === '') {
+                    $rawSku = $this->generateUniqueSku($typeVal, $usedSkus);
+                } else {
+                    $usedSkus[strtoupper($rawSku)] = true;
+                }
+
                 $initialQty = (int) ($row['initial_qty'] ?? 0);
+                $serials = array_values(array_unique(array_filter(
+                    array_map(fn ($s) => trim((string) $s), (array) ($row['serial_numbers'] ?? [])),
+                    fn (string $s) => $s !== '',
+                )));
+
                 $item = Item::query()->create([
-                    'sku' => trim((string) $row['sku']),
+                    'sku' => $rawSku,
                     'name' => trim((string) $row['name']),
                     'type' => $row['type'],
                     'unit' => trim((string) ($row['unit'] ?: 'unit')),
@@ -77,11 +93,17 @@ class ItemController extends Controller
 
                 $createdItems[] = $item;
 
-                // Untuk item Non-Serial dengan Total Qty (Stok Awal) > 0, otomatis catat transaksi masuk stok awal
-                if (! $item->isSerial() && $initialQty > 0) {
+                if ($item->isSerial() && $serials !== []) {
+                    $initialStockRows[] = [
+                        'item' => $item,
+                        'qty' => count($serials),
+                        'serials' => $serials,
+                    ];
+                } elseif (! $item->isSerial() && $initialQty > 0) {
                     $initialStockRows[] = [
                         'item' => $item,
                         'qty' => $initialQty,
+                        'serials' => [],
                     ];
                 }
             }
@@ -100,10 +122,20 @@ class ItemController extends Controller
                 ]);
 
                 foreach ($initialStockRows as $entry) {
-                    $tx->items()->create([
+                    $txItem = $tx->items()->create([
                         'item_id' => $entry['item']->id,
                         'quantity' => $entry['qty'],
                     ]);
+
+                    foreach ($entry['serials'] as $sn) {
+                        SerialNumber::query()->create([
+                            'item_id' => $entry['item']->id,
+                            'serial_number' => $sn,
+                            'status' => SerialStatus::Available,
+                            'stock_transaction_item_id' => $txItem->id,
+                            'received_at' => now()->toDateString(),
+                        ]);
+                    }
                 }
             }
         });
@@ -147,6 +179,23 @@ class ItemController extends Controller
             'type' => 'success',
             'message' => "{$count} barang berhasil ditambahkan ke gudang.",
         ]);
+    }
+
+    /**
+     * @param  array<string, bool>  $usedSkus
+     */
+    private function generateUniqueSku(string $type, array &$usedSkus): string
+    {
+        $prefix = $type === ItemType::Serial->value ? 'SN' : 'MAT';
+        $seq = 1;
+        do {
+            $candidate = sprintf('%s-%03d', $prefix, $seq);
+            $seq++;
+        } while (isset($usedSkus[strtoupper($candidate)]));
+
+        $usedSkus[strtoupper($candidate)] = true;
+
+        return $candidate;
     }
 
     public function update(UpdateItemRequest $request, Item $item): RedirectResponse
