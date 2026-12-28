@@ -28,6 +28,30 @@ const editingId = ref<number | null>(null);
 const search = ref(props.filters.q ?? '');
 const typeFilter = ref(props.filters.type ?? '');
 
+type ItemDraftRow = {
+    uid: string;
+    sku: string;
+    name: string;
+    type: string;
+    unit: string;
+    location: string;
+    min_stock: number;
+    initial_qty: number;
+};
+
+function makeEmptyItemDraft(): ItemDraftRow {
+    return {
+        uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        sku: '',
+        name: '',
+        type: 'non-serial',
+        unit: 'unit',
+        location: '',
+        min_stock: 0,
+        initial_qty: 0,
+    };
+}
+
 const form = useForm({
     sku: '',
     name: '',
@@ -36,6 +60,19 @@ const form = useForm({
     location: '',
     min_stock: 0,
 });
+
+const itemDrafts = ref<ItemDraftRow[]>([makeEmptyItemDraft()]);
+const batchSubmitting = ref(false);
+const batchError = ref('');
+
+function addItemDraft() {
+    itemDrafts.value.push(makeEmptyItemDraft());
+}
+
+function removeItemDraft(uid: string) {
+    if (itemDrafts.value.length <= 1) return;
+    itemDrafts.value = itemDrafts.value.filter((r) => r.uid !== uid);
+}
 
 const filtered = computed(() => {
     const term = search.value.trim().toLowerCase();
@@ -65,17 +102,17 @@ const totalRemaining = computed(() =>
 function openAdd() {
     if (!canManage.value) return;
     editingId.value = null;
+    batchError.value = '';
+    itemDrafts.value = [makeEmptyItemDraft()];
     form.reset();
     form.clearErrors();
-    form.type = 'non-serial';
-    form.unit = 'unit';
-    form.min_stock = 0;
     showForm.value = true;
 }
 
 function openEdit(item: ItemOption) {
     if (!canManage.value) return;
     editingId.value = item.id;
+    batchError.value = '';
     form.clearErrors();
     form.sku = item.sku;
     form.name = item.name;
@@ -88,23 +125,51 @@ function openEdit(item: ItemOption) {
 
 function closeForm() {
     showForm.value = false;
+    batchError.value = '';
 }
 
 function submit() {
-    const options = {
-        preserveScroll: true,
-        onSuccess: () => {
-            showForm.value = false;
-            form.reset();
-        },
-    };
-
     if (editingId.value) {
-        form.put(`/stok/${editingId.value}`, options);
+        form.put(`/stok/${editingId.value}`, {
+            preserveScroll: true,
+            onSuccess: () => {
+                showForm.value = false;
+                form.reset();
+            },
+        });
         return;
     }
 
-    form.post('/stok', options);
+    if (batchSubmitting.value) return;
+    batchError.value = '';
+    batchSubmitting.value = true;
+
+    const payload = itemDrafts.value.map((d) => ({
+        sku: d.sku.trim(),
+        name: d.name.trim(),
+        type: d.type,
+        unit: d.unit.trim() || 'unit',
+        location: d.location.trim() || null,
+        min_stock: Number(d.min_stock) || 0,
+        initial_qty: d.type === 'serial' ? 0 : Math.max(0, Number(d.initial_qty) || 0),
+    }));
+
+    router.post(
+        '/stok',
+        { items: payload },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                batchSubmitting.value = false;
+                showForm.value = false;
+                itemDrafts.value = [makeEmptyItemDraft()];
+            },
+            onError: (errors: Record<string, string>) => {
+                batchSubmitting.value = false;
+                batchError.value = Object.values(errors)[0] || 'Gagal menyimpan data barang.';
+            },
+        },
+    );
 }
 
 function destroy(item: ItemOption) {
@@ -687,16 +752,13 @@ function statusLabel(item: ItemOption): string {
                     </button>
                 </div>
                 <form class="overflow-y-auto p-5" @submit.prevent="submit">
-                    <div class="grid gap-4">
+                    <!-- MODE EDIT (1 Barang) -->
+                    <div v-if="editingId" class="grid gap-4">
                         <div class="grid grid-cols-2 gap-3">
                             <div class="grid gap-1.5">
-                                <label
-                                    class="text-xs font-semibold text-foreground"
-                                    >Kode SKU
-                                    <span class="text-destructive"
-                                        >*</span
-                                    ></label
-                                >
+                                <label class="text-xs font-semibold text-foreground">
+                                    Kode SKU <span class="text-destructive">*</span>
+                                </label>
                                 <input
                                     v-model="form.sku"
                                     type="text"
@@ -704,21 +766,14 @@ function statusLabel(item: ItemOption): string {
                                     placeholder="Contoh: RTR-001"
                                     class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
                                 />
-                                <p
-                                    v-if="form.errors.sku"
-                                    class="text-xs text-destructive"
-                                >
+                                <p v-if="form.errors.sku" class="text-xs text-destructive">
                                     {{ form.errors.sku }}
                                 </p>
                             </div>
                             <div class="grid gap-1.5">
-                                <label
-                                    class="text-xs font-semibold text-foreground"
-                                    >Jenis Item
-                                    <span class="text-destructive"
-                                        >*</span
-                                    ></label
-                                >
+                                <label class="text-xs font-semibold text-foreground">
+                                    Jenis Item <span class="text-destructive">*</span>
+                                </label>
                                 <select
                                     v-model="form.type"
                                     class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
@@ -731,19 +786,15 @@ function statusLabel(item: ItemOption): string {
                                         {{ option.label }}
                                     </option>
                                 </select>
-                                <p
-                                    v-if="form.errors.type"
-                                    class="text-xs text-destructive"
-                                >
+                                <p v-if="form.errors.type" class="text-xs text-destructive">
                                     {{ form.errors.type }}
                                 </p>
                             </div>
                         </div>
                         <div class="grid gap-1.5">
-                            <label class="text-xs font-semibold text-foreground"
-                                >Nama Barang / Perangkat
-                                <span class="text-destructive">*</span></label
-                            >
+                            <label class="text-xs font-semibold text-foreground">
+                                Nama Barang / Perangkat <span class="text-destructive">*</span>
+                            </label>
                             <input
                                 v-model="form.name"
                                 type="text"
@@ -751,19 +802,13 @@ function statusLabel(item: ItemOption): string {
                                 placeholder="Contoh: Router Mikrotik RB4011"
                                 class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
                             />
-                            <p
-                                v-if="form.errors.name"
-                                class="text-xs text-destructive"
-                            >
+                            <p v-if="form.errors.name" class="text-xs text-destructive">
                                 {{ form.errors.name }}
                             </p>
                         </div>
                         <div class="grid grid-cols-3 gap-3">
                             <div class="grid gap-1.5">
-                                <label
-                                    class="text-xs font-semibold text-foreground"
-                                    >Satuan</label
-                                >
+                                <label class="text-xs font-semibold text-foreground">Satuan</label>
                                 <input
                                     v-model="form.unit"
                                     type="text"
@@ -772,10 +817,7 @@ function statusLabel(item: ItemOption): string {
                                 />
                             </div>
                             <div class="grid gap-1.5">
-                                <label
-                                    class="text-xs font-semibold text-foreground"
-                                    >Lokasi Rak</label
-                                >
+                                <label class="text-xs font-semibold text-foreground">Lokasi Rak</label>
                                 <input
                                     v-model="form.location"
                                     type="text"
@@ -784,10 +826,7 @@ function statusLabel(item: ItemOption): string {
                                 />
                             </div>
                             <div class="grid gap-1.5">
-                                <label
-                                    class="text-xs font-semibold text-foreground"
-                                    >Min. Stok</label
-                                >
+                                <label class="text-xs font-semibold text-foreground">Min. Stok</label>
                                 <input
                                     v-model.number="form.min_stock"
                                     type="number"
@@ -796,24 +835,152 @@ function statusLabel(item: ItemOption): string {
                                 />
                             </div>
                         </div>
-                        <div
-                            v-if="editingId"
-                            class="rounded-xl border border-dashed border-border/80 bg-muted/30 p-3 text-xs text-muted-foreground"
-                        >
-                            Jumlah stok masuk, keluar, dan sisa dihitung secara
-                            otomatis oleh sistem dari riwayat transaksi.
-                        </div>
-                        <div
-                            v-if="form.type === 'serial'"
-                            class="rounded-xl border border-dashed border-[#fb4f00]/30 bg-[#fb4f00]/5 p-3 text-xs text-muted-foreground"
-                        >
-                            <span class="font-semibold text-[#fb4f00]"
-                                >Item Berserial:</span
-                            >
-                            nomor serial unit diinput secara dinamis pada saat
-                            pencatatan transaksi barang masuk & keluar.
+                        <div class="rounded-xl border border-dashed border-border/80 bg-muted/30 p-3 text-xs text-muted-foreground">
+                            Jumlah stok masuk, keluar, dan sisa dihitung secara otomatis oleh sistem dari riwayat transaksi.
                         </div>
                     </div>
+
+                    <!-- MODE TAMBAH BARU (Multi Barang / Perangkat) -->
+                    <div v-else class="space-y-4">
+                        <div
+                            v-if="batchError"
+                            class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                        >
+                            {{ batchError }}
+                        </div>
+
+                        <div
+                            v-for="(draft, idx) in itemDrafts"
+                            :key="draft.uid"
+                            class="rounded-2xl border border-border/80 bg-muted/15 p-4 space-y-3"
+                        >
+                            <div class="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                                <span class="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                                    <span class="flex size-5 items-center justify-center rounded-full bg-[#fb4f00] text-[10px] font-extrabold text-white">
+                                        {{ idx + 1 }}
+                                    </span>
+                                    <span>Barang / Perangkat #{{ idx + 1 }}</span>
+                                </span>
+                                <button
+                                    v-if="itemDrafts.length > 1"
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-600 hover:text-white"
+                                    @click="removeItemDraft(draft.uid)"
+                                >
+                                    <Trash2 class="size-3" />
+                                    <span>Hapus</span>
+                                </button>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-3">
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-semibold text-foreground">
+                                        Kode SKU <span class="text-destructive">*</span>
+                                    </label>
+                                    <input
+                                        v-model="draft.sku"
+                                        type="text"
+                                        required
+                                        placeholder="Contoh: RTR-001"
+                                        class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-semibold text-foreground">
+                                        Jenis Item <span class="text-destructive">*</span>
+                                    </label>
+                                    <select
+                                        v-model="draft.type"
+                                        class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                    >
+                                        <option
+                                            v-for="option in itemTypes"
+                                            :key="option.value"
+                                            :value="option.value"
+                                        >
+                                            {{ option.label }}
+                                        </option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="grid gap-1">
+                                <label class="text-xs font-semibold text-foreground">
+                                    Nama Barang / Perangkat <span class="text-destructive">*</span>
+                                </label>
+                                <input
+                                    v-model="draft.name"
+                                    type="text"
+                                    required
+                                    placeholder="Contoh: Router Mikrotik RB4011 / Kabel Drop Core"
+                                    class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                />
+                            </div>
+
+                            <div
+                                class="grid gap-3"
+                                :class="draft.type === 'serial' ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'"
+                            >
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-semibold text-foreground">Satuan</label>
+                                    <input
+                                        v-model="draft.unit"
+                                        type="text"
+                                        placeholder="unit / pcs / meter"
+                                        class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-semibold text-foreground">Lokasi Rak</label>
+                                    <input
+                                        v-model="draft.location"
+                                        type="text"
+                                        placeholder="Rak A1 / Gudang"
+                                        class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="text-xs font-semibold text-foreground">Min. Stok</label>
+                                    <input
+                                        v-model.number="draft.min_stock"
+                                        type="number"
+                                        min="0"
+                                        class="rounded-xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                    />
+                                </div>
+                                <div v-if="draft.type !== 'serial'" class="grid gap-1">
+                                    <label class="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                                        Total Qty (Stok)
+                                    </label>
+                                    <input
+                                        v-model.number="draft.initial_qty"
+                                        type="number"
+                                        min="0"
+                                        placeholder="0"
+                                        class="rounded-xl border border-emerald-500/40 bg-background px-3 py-2 text-xs font-bold text-foreground outline-hidden transition-colors focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00]/40"
+                                    />
+                                </div>
+                            </div>
+
+                            <div
+                                v-if="draft.type === 'serial'"
+                                class="rounded-xl border border-dashed border-[#fb4f00]/30 bg-[#fb4f00]/5 p-2.5 text-[11px] text-muted-foreground"
+                            >
+                                <span class="font-semibold text-[#fb4f00]">Item Berserial:</span>
+                                nomor serial unit diinput secara dinamis pada saat pencatatan transaksi barang masuk &amp; keluar.
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#fb4f00]/40 bg-[#fb4f00]/[0.04] px-4 py-2.5 text-xs font-bold text-[#fb4f00] transition-colors hover:border-[#fb4f00] hover:bg-[#fb4f00]/10"
+                            @click="addItemDraft"
+                        >
+                            <Plus class="size-4" />
+                            <span>Tambah Barang / Perangkat Lain ({{ itemDrafts.length }} item)</span>
+                        </button>
+                    </div>
+
                     <div
                         class="mt-6 flex flex-col-reverse gap-2 border-t border-border/70 pt-4 sm:flex-row sm:justify-end"
                     >
@@ -826,15 +993,17 @@ function statusLabel(item: ItemOption): string {
                         </button>
                         <button
                             type="submit"
-                            :disabled="form.processing"
+                            :disabled="form.processing || batchSubmitting"
                             class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-5 py-2 text-xs font-semibold text-white shadow-sm shadow-[#fb4f00]/25 transition-all hover:brightness-105 disabled:opacity-50"
                         >
                             {{
-                                form.processing
+                                form.processing || batchSubmitting
                                     ? 'Menyimpan...'
                                     : editingId
                                       ? 'Simpan Perubahan'
-                                      : 'Simpan Barang'
+                                      : itemDrafts.length > 1
+                                        ? `Simpan ${itemDrafts.length} Barang`
+                                        : 'Simpan Barang'
                             }}
                         </button>
                     </div>

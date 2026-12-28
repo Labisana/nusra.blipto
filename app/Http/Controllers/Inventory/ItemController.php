@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Inventory;
 
 use App\Enums\ItemType;
+use App\Enums\TransactionActivity;
+use App\Enums\TransactionDirection;
+use App\Enums\TransactionStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Inventory\StoreItemRequest;
 use App\Http\Requests\Inventory\UpdateItemRequest;
@@ -10,9 +13,11 @@ use App\Http\Resources\ItemResource;
 use App\Http\Resources\SerialNumberResource;
 use App\Models\Item;
 use App\Models\SerialNumber;
+use App\Models\StockTransaction;
 use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -46,24 +51,101 @@ class ItemController extends Controller
 
     public function store(StoreItemRequest $request): RedirectResponse
     {
-        $item = Item::query()->create([
-            ...$request->validated(),
-            'min_stock' => $request->integer('min_stock'),
-        ]);
+        $validated = $request->validated();
+        $rows = isset($validated['items']) && is_array($validated['items'])
+            ? $validated['items']
+            : [$validated];
+
+        $user = $request->user();
+        $createdItems = [];
+
+        DB::transaction(function () use ($rows, $user, &$createdItems): void {
+            $initialStockRows = [];
+
+            foreach ($rows as $row) {
+                $initialQty = (int) ($row['initial_qty'] ?? 0);
+                $item = Item::query()->create([
+                    'sku' => trim((string) $row['sku']),
+                    'name' => trim((string) $row['name']),
+                    'type' => $row['type'],
+                    'unit' => trim((string) ($row['unit'] ?: 'unit')),
+                    'location' => isset($row['location']) && trim((string) $row['location']) !== ''
+                        ? trim((string) $row['location'])
+                        : null,
+                    'min_stock' => (int) ($row['min_stock'] ?? 0),
+                ]);
+
+                $createdItems[] = $item;
+
+                // Untuk item Non-Serial dengan Total Qty (Stok Awal) > 0, otomatis catat transaksi masuk stok awal
+                if (! $item->isSerial() && $initialQty > 0) {
+                    $initialStockRows[] = [
+                        'item' => $item,
+                        'qty' => $initialQty,
+                    ];
+                }
+            }
+
+            if ($initialStockRows !== []) {
+                $tx = StockTransaction::query()->create([
+                    'reference' => 'INIT-' . now()->format('Ymd-His') . '-' . random_int(10, 99),
+                    'direction' => TransactionDirection::In,
+                    'activity' => TransactionActivity::Fpb,
+                    'status' => TransactionStatus::Approved,
+                    'transaction_date' => now()->toDateString(),
+                    'note' => 'Stok awal saat penambahan master barang gudang',
+                    'user_id' => $user?->id,
+                    'approved_by' => $user?->id,
+                    'approved_at' => now(),
+                ]);
+
+                foreach ($initialStockRows as $entry) {
+                    $tx->items()->create([
+                        'item_id' => $entry['item']->id,
+                        'quantity' => $entry['qty'],
+                    ]);
+                }
+            }
+        });
+
+        $count = count($createdItems);
+        $first = $createdItems[0];
+
+        if ($count === 1) {
+            ActivityLogger::log(
+                'CREATE',
+                'stok',
+                "Menambahkan master barang {$first->name} ({$first->sku})",
+                $first,
+                $first->sku,
+                ['type' => $first->type->value ?? (string) $first->type, 'min_stock' => $first->min_stock],
+                $user,
+            );
+
+            return back()->with('toast', [
+                'type' => 'success',
+                'message' => "Barang {$first->name} berhasil ditambahkan.",
+            ]);
+        }
+
+        $summaryNames = collect($createdItems)
+            ->map(fn (Item $i) => "{$i->name} ({$i->sku})")
+            ->take(4)
+            ->implode(', ');
 
         ActivityLogger::log(
             'CREATE',
             'stok',
-            "Menambahkan master barang {$item->name} ({$item->code})",
-            $item,
-            $item->code,
-            ['type' => $item->type->value ?? (string) $item->type, 'min_stock' => $item->min_stock],
-            $request->user(),
+            "Menambahkan {$count} master barang sekaligus ({$summaryNames}" . ($count > 4 ? ', dll.' : '') . ')',
+            $first,
+            $first->sku,
+            ['count' => $count],
+            $user,
         );
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => "Barang {$item->name} berhasil ditambahkan.",
+            'message' => "{$count} barang berhasil ditambahkan ke gudang.",
         ]);
     }
 
