@@ -23,7 +23,7 @@ import {
     Wrench,
     X,
 } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import CustomerVisitReportModal from '@/components/CustomerVisitReportModal.vue';
 import InfraPreventiveReportModal from '@/components/InfraPreventiveReportModal.vue';
 import MaintenanceReportModal from '@/components/MaintenanceReportModal.vue';
@@ -341,6 +341,77 @@ const btsId = ref(props.filters.bts_bsc_id ? String(props.filters.bts_bsc_id) : 
 const techId = ref(props.filters.technician_id ? String(props.filters.technician_id) : '');
 const search = ref(props.filters.q || '');
 
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch(search, (newVal, oldVal) => {
+    if (newVal === oldVal) return;
+    if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+    }
+    searchDebounceTimer = setTimeout(() => {
+        applyFilters();
+    }, 250);
+});
+
+onBeforeUnmount(() => {
+    if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+    }
+});
+
+const displayedBtsSchedules = computed(() => {
+    const term = search.value.trim().toLowerCase();
+    if (!term) return props.schedules;
+    return props.schedules.filter((s) =>
+        [
+            s.reference_code,
+            s.bts_nama,
+            s.bts_alamat,
+            s.assigned_technician?.name ?? '',
+            ...(s.team_technicians ?? []).map((m) => m.name),
+            s.notes ?? '',
+            s.result_summary ?? '',
+        ].some((val) => String(val).toLowerCase().includes(term)),
+    );
+});
+
+const displayedCustomerVisits = computed(() => {
+    const term = search.value.trim().toLowerCase();
+    if (!term) return props.customerVisits;
+    return props.customerVisits.filter((cv) =>
+        [
+            cv.reference_code,
+            cv.customer_name,
+            cv.customer_cid ?? '',
+            cv.customer_alamat,
+            cv.customer_type,
+            cv.customer_bts ?? '',
+            cv.assigned_technician?.name ?? '',
+            ...(cv.team_technicians ?? []).map((m) => m.name),
+            cv.notes ?? '',
+            cv.result_summary ?? '',
+        ].some((val) => String(val).toLowerCase().includes(term)),
+    );
+});
+
+const displayedInfraSchedules = computed(() => {
+    const term = search.value.trim().toLowerCase();
+    if (!term) return props.infraSchedules;
+    return props.infraSchedules.filter((inf) =>
+        [
+            inf.reference_code,
+            inf.segmen_id,
+            inf.nama_segmen,
+            inf.area_kota ?? '',
+            inf.klasifikasi,
+            inf.assigned_technician?.name ?? '',
+            ...(inf.team_technicians ?? []).map((m) => m.name),
+            inf.notes ?? '',
+            inf.result_summary ?? '',
+        ].some((val) => String(val).toLowerCase().includes(term)),
+    );
+});
+
 // Infra Preventive Schedule & Report Modals
 const showInfraScheduleModal = ref(false);
 const showInfraCompleteModal = ref(false);
@@ -534,6 +605,10 @@ function selectWeek(weekVal: string) {
 }
 
 function applyFilters() {
+    if (searchDebounceTimer) {
+        clearTimeout(searchDebounceTimer);
+        searchDebounceTimer = null;
+    }
     router.get(
         '/work-orders/reguler-activity',
         {
@@ -1016,7 +1091,7 @@ function formatMonthLabel(ym: string): string {
             <!-- Daftar Jadwal Preventive BTS/BSC -->
             <div class="grid gap-3">
                 <div
-                    v-for="s in schedules"
+                    v-for="s in displayedBtsSchedules"
                     :key="s.id"
                     class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all hover:border-[#fb4f00]/30"
                     :class="s.is_carry_over ? 'border-amber-500/40 bg-amber-500/[0.02]' : ''"
@@ -1152,7 +1227,7 @@ function formatMonthLabel(ym: string): string {
                 </div>
 
                 <div
-                    v-if="schedules.length === 0"
+                    v-if="displayedBtsSchedules.length === 0"
                     class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
                 >
                     <CalendarCheck2 class="mx-auto mb-2 size-8 text-muted-foreground/40" />
@@ -1307,7 +1382,7 @@ function formatMonthLabel(ym: string): string {
             <!-- Daftar Jadwal Regular Visit Pelanggan -->
             <div class="grid gap-3">
                 <div
-                    v-for="cv in customerVisits"
+                    v-for="cv in displayedCustomerVisits"
                     :key="cv.id"
                     class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all hover:border-[#fb4f00]/30"
                     :class="cv.is_carry_over ? 'border-amber-500/40 bg-amber-500/[0.02]' : ''"
@@ -1443,7 +1518,7 @@ function formatMonthLabel(ym: string): string {
                 </div>
 
                 <div
-                    v-if="customerVisits.length === 0"
+                    v-if="displayedCustomerVisits.length === 0"
                     class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
                 >
                     <Building2 class="mx-auto mb-2 size-8 text-muted-foreground/40" />
@@ -1582,7 +1657,7 @@ function formatMonthLabel(ym: string): string {
             <!-- Daftar Jadwal Preventive Infra -->
             <div class="grid gap-3">
                 <div
-                    v-for="inf in infraSchedules"
+                    v-for="inf in displayedInfraSchedules"
                     :key="inf.id"
                     class="rounded-2xl border border-border/80 bg-card p-4 shadow-2xs transition-all hover:border-[#fb4f00]/30"
                     :class="inf.is_carry_over ? 'border-amber-500/40 bg-amber-500/[0.02]' : ''"
@@ -1703,7 +1778,7 @@ function formatMonthLabel(ym: string): string {
                 </div>
 
                 <div
-                    v-if="infraSchedules.length === 0"
+                    v-if="displayedInfraSchedules.length === 0"
                     class="rounded-2xl border border-border bg-card p-10 text-center text-xs text-muted-foreground"
                 >
                     <Cable class="mx-auto mb-2 size-8 text-muted-foreground/40" />
