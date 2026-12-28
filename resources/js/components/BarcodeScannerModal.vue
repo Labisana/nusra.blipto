@@ -12,7 +12,20 @@ import {
     X,
 } from '@lucide/vue';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
+import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+
+let zxingPrepared = false;
+function ensureZXingPrepared() {
+    if (zxingPrepared) return;
+    zxingPrepared = true;
+    prepareZXingModule({
+        overrides: {
+            locateFile: (path: string) =>
+                path.endsWith('.wasm') ? '/wasm/zxing_reader.wasm' : path,
+        },
+    });
+}
 
 const props = withDefaults(
     defineProps<{
@@ -42,6 +55,7 @@ const isDecodingFile = ref(false);
 const liveCameraUnsupported = ref(false);
 const errorMessage = ref<string | null>(null);
 const fileDecodeError = ref<string | null>(null);
+const detectedCandidates = ref<Array<{ text: string; format: string }>>([]);
 const manualCode = ref('');
 const soundEnabled = ref(true);
 const torchEnabled = ref(false);
@@ -73,6 +87,67 @@ function ensureScannerInstance(): Html5Qrcode {
     return scannerInstance;
 }
 
+function pickCandidate(code: string) {
+    detectedCandidates.value = [];
+    handleScanSuccess(code);
+}
+
+async function decodeWithZxing(file: File): Promise<Array<{ text: string; format: string }>> {
+    ensureZXingPrepared();
+    const opts = {
+        tryHarder: true,
+        tryRotate: true,
+        tryInvert: true,
+        tryDownscale: true,
+        maxNumberOfSymbols: 6,
+    };
+
+    // Pass 1: Full original photo (paling akurat untuk foto HD dari kamera HP)
+    const fullRes = await readBarcodes(file, opts);
+    const seen = new Set<string>();
+    const collectUnique = (list: typeof fullRes) => {
+        const out: Array<{ text: string; format: string }> = [];
+        for (const r of list) {
+            const text = (r.text || '').trim();
+            if (!text || seen.has(text)) continue;
+            seen.add(text);
+            out.push({ text, format: r.format || 'Barcode' });
+        }
+        return out;
+    };
+
+    const pass1 = collectUnique(fullRes);
+    if (pass1.length > 0) return pass1;
+
+    // Pass 2: Center crop 70% + contrast boost untuk barcode kecil di tengah foto
+    try {
+        const bitmap = await createImageBitmap(file);
+        const cw = Math.round(bitmap.width * 0.7);
+        const ch = Math.round(bitmap.height * 0.7);
+        const sx = Math.round((bitmap.width - cw) / 2);
+        const sy = Math.round((bitmap.height - ch) / 2);
+
+        const canvas = document.createElement('canvas');
+        const scale = Math.min(1800 / Math.max(cw, ch), 1);
+        canvas.width = Math.max(1, Math.round(cw * scale));
+        canvas.height = Math.max(1, Math.round(ch * scale));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+            ctx.filter = 'contrast(1.35) grayscale(1)';
+            ctx.drawImage(bitmap, sx, sy, cw, ch, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const pass2Res = await readBarcodes(imgData, opts);
+            bitmap.close();
+            return collectUnique(pass2Res);
+        }
+        bitmap.close();
+    } catch {
+        // Abaikan jika canvas gagal
+    }
+
+    return [];
+}
+
 async function onBarcodePhotoPicked(event: Event) {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
@@ -80,9 +155,27 @@ async function onBarcodePhotoPicked(event: Event) {
     if (!file) return;
 
     fileDecodeError.value = null;
+    detectedCandidates.value = [];
     isDecodingFile.value = true;
     try {
-        // 1. Coba native BarcodeDetector API (sangat cepat & akurat di Chrome Android)
+        // 1. Primary: ZXing-C++ WebAssembly (sangat akurat untuk barcode 1D Code128 router/ONT dengan bayangan)
+        try {
+            const hits = await decodeWithZxing(file);
+            if (hits.length === 1) {
+                handleScanSuccess(hits[0].text);
+                return;
+            }
+            if (hits.length > 1) {
+                detectedCandidates.value = hits;
+                playBeep();
+                triggerHaptic();
+                return;
+            }
+        } catch (err) {
+            console.warn('ZXing WASM decode failed, trying fallbacks:', err);
+        }
+
+        // 2. Fallback: native BarcodeDetector API
         const NativeDetector = (window as any).BarcodeDetector;
         if (NativeDetector) {
             try {
@@ -113,7 +206,7 @@ async function onBarcodePhotoPicked(event: Event) {
             }
         }
 
-        // 2. Fallback: Html5Qrcode.scanFile (mendukung semua browser & HTTP)
+        // 3. Fallback: Html5Qrcode.scanFile
         const inst = ensureScannerInstance();
         if (inst.isScanning) {
             await inst.stop();
@@ -427,6 +520,30 @@ onBeforeUnmount(() => {
                         <p v-if="fileDecodeError" class="max-w-xs text-[11px] font-medium text-amber-300">
                             {{ fileDecodeError }}
                         </p>
+
+                        <!-- Jika terdeteksi lebih dari 1 barcode pada stiker (mis. SN + MAC), pilih yang diinginkan -->
+                        <div
+                            v-if="detectedCandidates.length > 0"
+                            class="w-full max-w-sm rounded-xl border border-emerald-500/40 bg-emerald-950/70 p-3 text-left space-y-2"
+                        >
+                            <p class="text-[11px] font-bold text-emerald-300">
+                                Terdeteksi {{ detectedCandidates.length }} barcode — ketuk untuk memilih:
+                            </p>
+                            <div class="flex flex-wrap gap-1.5">
+                                <button
+                                    v-for="cand in detectedCandidates"
+                                    :key="cand.text"
+                                    type="button"
+                                    class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 font-mono text-xs font-bold text-white hover:bg-emerald-500"
+                                    @click="pickCandidate(cand.text)"
+                                >
+                                    <span>{{ cand.text }}</span>
+                                    <span class="rounded bg-black/25 px-1 py-0.2 font-sans text-[9px]">
+                                        {{ cand.format }}
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Loading Indicator -->
