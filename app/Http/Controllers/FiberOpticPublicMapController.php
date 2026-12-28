@@ -194,7 +194,8 @@ class FiberOpticPublicMapController extends Controller
     }
 
     /**
-     * Hitung estimasi tarikan kabel mengikuti jalan raya via OSRM (OpenStreetMap),
+     * Hitung estimasi tarikan kabel menggunakan jalur terdekat (jalan & gang,
+     * mengabaikan aturan lalu lintas satu arah / one-way kendaraan) via OSRM Foot Profile,
      * dengan fallback otomatis ke garis lurus (Haversine) apabila layanan routing tidak tersedia.
      *
      * @return array{method: string, distance_meters: float, straight_distance_meters: float, geometry: array<int, array{0: float, 1: float}>}
@@ -213,7 +214,7 @@ class FiberOpticPublicMapController extends Controller
         ];
 
         $cacheKey = sprintf(
-            'osrm_route_v1_%s_%s_%s_%s',
+            'osrm_foot_route_v2_%s_%s_%s_%s',
             number_format($fromLat, 5, '.', ''),
             number_format($fromLng, 5, '.', ''),
             number_format($toLat, 5, '.', ''),
@@ -225,24 +226,88 @@ class FiberOpticPublicMapController extends Controller
             return $cached;
         }
 
+        // 1. Primary: OSM Foot routing (jalur terpendek mengikuti jalan/gang tanpa aturan satu arah kendaraan)
+        $result = $this->fetchOsrmRoute(
+            'https://routing.openstreetmap.de/routed-foot/route/v1/foot',
+            $fromLat,
+            $fromLng,
+            $toLat,
+            $toLng,
+            $straightDistance,
+        );
+
+        // 2. Fallback: OSRM demo server (uji 2 arah dan ambil rute terpendek)
+        if ($result === null) {
+            $forward = $this->fetchOsrmRoute(
+                'https://router.project-osrm.org/route/v1/driving',
+                $fromLat,
+                $fromLng,
+                $toLat,
+                $toLng,
+                $straightDistance,
+            );
+            $reverse = $this->fetchOsrmRoute(
+                'https://router.project-osrm.org/route/v1/driving',
+                $toLat,
+                $toLng,
+                $fromLat,
+                $fromLng,
+                $straightDistance,
+            );
+            if ($reverse !== null) {
+                $reverse['geometry'] = array_reverse($reverse['geometry']);
+            }
+            if ($forward !== null && $reverse !== null) {
+                $result = $reverse['distance_meters'] < $forward['distance_meters'] ? $reverse : $forward;
+            } else {
+                $result = $forward ?? $reverse;
+            }
+        }
+
+        if ($result === null) {
+            return $fallback;
+        }
+
+        Cache::put($cacheKey, $result, 900);
+
+        return $result;
+    }
+
+    /**
+     * @return array{method: string, distance_meters: float, straight_distance_meters: float, geometry: array<int, array{0: float, 1: float}>}|null
+     */
+    private function fetchOsrmRoute(
+        string $baseUrl,
+        float $fromLat,
+        float $fromLng,
+        float $toLat,
+        float $toLng,
+        float $straightDistance,
+    ): ?array {
         try {
             $url = sprintf(
-                'https://router.project-osrm.org/route/v1/driving/%F,%F;%F,%F',
+                '%s/%F,%F;%F,%F',
+                rtrim($baseUrl, '/'),
                 $fromLng,
                 $fromLat,
                 $toLng,
                 $toLat,
             );
 
-            $response = Http::timeout(5)
-                ->withHeaders(['User-Agent' => 'BLiP-Nusra-FO-Map/1.1'])
-                ->get($url, [
-                    'overview' => 'full',
-                    'geometries' => 'geojson',
-                ]);
+            $client = Http::timeout(6)
+                ->withHeaders(['User-Agent' => 'BLiP-Nusra-FO-Map/1.1']);
+
+            if (PHP_OS_FAMILY === 'Windows') {
+                $client = $client->withoutVerifying();
+            }
+
+            $response = $client->get($url, [
+                'overview' => 'full',
+                'geometries' => 'geojson',
+            ]);
 
             if (! $response->successful()) {
-                return $fallback;
+                return null;
             }
 
             $data = $response->json();
@@ -250,7 +315,7 @@ class FiberOpticPublicMapController extends Controller
             $rawCoords = $route['geometry']['coordinates'] ?? null;
 
             if (! is_array($route) || ! is_array($rawCoords) || count($rawCoords) < 2) {
-                return $fallback;
+                return null;
             }
 
             // Konversi GeoJSON [lng, lat] -> Leaflet [lat, lng]
@@ -262,10 +327,10 @@ class FiberOpticPublicMapController extends Controller
             }
 
             if (count($geometry) < 2) {
-                return $fallback;
+                return null;
             }
 
-            // Tambahkan jarak drop-in dari titik ODP aktual ke ruas jalan awal & dari ruas jalan akhir ke titik pelanggan
+            // Tambahkan jarak drop-in dari titik ODP/Slack aktual ke ruas jalan awal & dari ruas jalan akhir ke titik pelanggan
             $startDrop = $this->haversineMeters($fromLat, $fromLng, $geometry[0][0], $geometry[0][1]);
             $lastPt = $geometry[count($geometry) - 1];
             $endDrop = $this->haversineMeters($lastPt[0], $lastPt[1], $toLat, $toLng);
@@ -278,21 +343,17 @@ class FiberOpticPublicMapController extends Controller
             }
 
             $roadDistance = (float) ($route['distance'] ?? 0) + $startDrop + $endDrop;
-            // Pastikan jarak jalan tidak lebih kecil dari garis lurus akibat pembulatan
+            // Pastikan jarak tidak lebih kecil dari garis lurus akibat pembulatan
             $totalDistance = max($roadDistance, $straightDistance);
 
-            $result = [
+            return [
                 'method' => 'road',
                 'distance_meters' => round($totalDistance, 2),
                 'straight_distance_meters' => $straightDistance,
                 'geometry' => $geometry,
             ];
-
-            Cache::put($cacheKey, $result, 900);
-
-            return $result;
         } catch (Throwable) {
-            return $fallback;
+            return null;
         }
     }
 

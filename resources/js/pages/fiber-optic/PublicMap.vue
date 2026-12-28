@@ -584,8 +584,8 @@ function renderPreviewMarker() {
             opacity: 0.95,
         });
         const labelText = roadRouteLoading.value
-            ? `Menghitung jalur jalan raya... (±${analysis.straightDistance.toLocaleString('id-ID')} m lurus)`
-            : `±${analysis.distance.toLocaleString('id-ID')} m (${isRoad ? 'via jalan raya' : 'garis lurus'}) ke ${analysis.odpName ?? analysis.segmentName ?? 'Jalur FO'}`;
+            ? `Menghitung jalur terdekat... (±${analysis.straightDistance.toLocaleString('id-ID')} m lurus)`
+            : `±${analysis.distance.toLocaleString('id-ID')} m (${isRoad ? 'jalur terdekat' : 'garis lurus'}) ke ${analysis.odpName ?? analysis.segmentName ?? 'Jalur FO'}`;
         line.bindTooltip(labelText, { permanent: true, direction: 'center', className: 'text-xs font-bold' });
         line.addTo(previewLayerGroup);
     }
@@ -613,7 +613,7 @@ function renderSelectedProspectRoute(p: CustomerProspectRow | null) {
     });
     const distLabel = p.distance_to_odp_meters != null ? formatMeters(p.distance_to_odp_meters) : '-';
     line.bindTooltip(
-        `Tarikan kabel: ${distLabel} (${isRoad ? 'via jalan raya' : 'garis lurus'}) ke ${p.nearest_odp_name ?? 'Jalur FO'}`,
+        `Tarikan kabel: ${distLabel} (${isRoad ? 'jalur terdekat' : 'garis lurus'}) ke ${p.nearest_odp_name ?? 'Jalur FO'}`,
         { direction: 'center' },
     );
     line.addTo(selectedProspectRouteLayer);
@@ -652,7 +652,7 @@ function buildProspectPopupHtml(p: CustomerProspectRow): string {
             <table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:6px;">
                 <tr><td style="color:#64748b;padding:2px 0;">Estimasi Coverage</td><td style="text-align:right;font-weight:700;color:${cov.color};">${cov.label}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">ODP Terdekat</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.nearest_odp_name ?? '-')}</td></tr>
-                <tr><td style="color:#64748b;padding:2px 0;">Tarikan Kabel</td><td style="text-align:right;font-weight:700;">${p.distance_to_odp_meters != null ? `${formatMeters(p.distance_to_odp_meters)} ${p.routing_method === 'road' ? '(jalan raya)' : '(lurus)'}` : '-'}</td></tr>
+                <tr><td style="color:#64748b;padding:2px 0;">Tarikan Kabel</td><td style="text-align:right;font-weight:700;">${p.distance_to_odp_meters != null ? `${formatMeters(p.distance_to_odp_meters)} ${p.routing_method === 'road' ? '(jalur terdekat)' : '(lurus)'}` : '-'}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Bandwidth</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.kebutuhan_bandwidth ?? '-')}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Kontak</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.kontak ?? '-')}</td></tr>
                 <tr><td style="color:#64748b;padding:2px 0;">Sales / Penginput</td><td style="text-align:right;font-weight:600;">${escapeHtml(p.pic_sales ?? '-')}</td></tr>
@@ -1348,12 +1348,12 @@ onBeforeUnmount(() => {
                                 * Belum ada titik node Slack pada peta, otomatis memakai titik jalur FO terdekat.
                             </div>
                             <div v-if="roadRouteLoading" class="font-semibold italic">
-                                Menghitung rute tarikan kabel mengikuti jalan raya...
+                                Menghitung rute tarikan kabel jalur terdekat...
                             </div>
                             <template v-else>
                                 <div>
                                     Estimasi tarikan kabel
-                                    <span class="font-semibold">({{ nearestAnalysis.method === 'road' ? 'via jalan raya' : 'garis lurus' }})</span>:
+                                    <span class="font-semibold">({{ nearestAnalysis.method === 'road' ? 'jalur terdekat' : 'garis lurus' }})</span>:
                                     <strong class="text-xs">±{{ formatMeters(nearestAnalysis.distance) }}</strong>
                                 </div>
                                 <div class="text-[10px] opacity-85">
