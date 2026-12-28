@@ -142,6 +142,12 @@ class CustomerController extends Controller
 
     public function requestDismantle(Request $request, Customer $customer, WorkOrderService $workOrderService): RedirectResponse
     {
+        abort_if(
+            $request->user()->isCoordinatorTs(),
+            403,
+            'Coordinator tidak memiliki akses pengajuan berhenti / dismantle pelanggan.',
+        );
+
         $validated = $request->validate([
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
@@ -164,7 +170,7 @@ class CustomerController extends Controller
         if (! $request->user()->can('delete', $customer)) {
             return back()->with('toast', [
                 'type' => 'error',
-                'message' => $request->user()->canManage()
+                'message' => $request->user()->canManage() && ! $request->user()->isCoordinatorTs()
                     ? 'Pelanggan tidak dapat dihapus karena sudah memiliki transaksi.'
                     : 'Anda tidak memiliki akses untuk menghapus pelanggan.',
             ]);

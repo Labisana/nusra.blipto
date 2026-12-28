@@ -161,7 +161,7 @@ const props = withDefaults(
     },
 );
 
-const { roleLabel, canManage, isTeknisi } = useRole();
+const { roleLabel, canManage, isTeknisi, isCoordinatorTs } = useRole();
 const expanded = ref<number | null>(null);
 const showForm = ref(false);
 const editingId = ref<number | null>(null);
@@ -1292,7 +1292,7 @@ function submitDismantle() {
 
                             <!-- Tombol Ajukan Berhenti / Dismantle -->
                             <button
-                                v-if="c.status === 'Aktif' || c.status === 'Suspend'"
+                                v-if="!isCoordinatorTs && (c.status === 'Aktif' || c.status === 'Suspend')"
                                 class="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 transition-colors hover:bg-rose-500/20 disabled:opacity-40"
                                 :disabled="!canManage"
                                 @click.stop="openDismantleModal(c)"
@@ -1308,6 +1308,7 @@ function submitDismantle() {
                             </Link>
 
                             <button
+                                v-if="!isCoordinatorTs"
                                 class="inline-flex items-center gap-1 rounded-xl border border-destructive/20 bg-background px-3 py-1.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
                                 :disabled="!canManage"
                                 @click.stop="destroy(c)"

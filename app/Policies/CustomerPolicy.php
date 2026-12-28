@@ -29,6 +29,6 @@ class CustomerPolicy
 
     public function delete(User $user, Customer $customer): bool
     {
-        return $user->canManage() && ! $customer->stockTransactions()->exists();
+        return $user->canManage() && ! $user->isCoordinatorTs() && ! $customer->stockTransactions()->exists();
     }
 }
