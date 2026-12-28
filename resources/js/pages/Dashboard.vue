@@ -388,54 +388,6 @@ function woStatusBadge(status: string) {
                         Pusat kendali terintegrasi instalasi pelanggan, jadwal teknisi lapangan, alur perangkat aktif/pasif, dan inventaris gudang BLiP Nusra.
                     </p>
                 </div>
-
-                <!-- Quick Action Buttons -->
-                <div class="flex flex-wrap items-center gap-2">
-                    <Link
-                        v-if="canManage"
-                        href="/work-orders"
-                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
-                    >
-                        <ClipboardList class="size-4" />
-                        <span>Work Order</span>
-                    </Link>
-                    <Link
-                        href="/barang-masuk"
-                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all hover:brightness-105 active:scale-95"
-                    >
-                        <ArrowDownToLine class="size-4" />
-                        <span>Barang Masuk</span>
-                    </Link>
-                    <Link
-                        href="/barang-keluar"
-                        class="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#fb4f00] to-[#ff6b26] px-3.5 py-2 text-xs font-bold text-white shadow-xs shadow-[#fb4f00]/20 transition-all hover:brightness-105 active:scale-95"
-                    >
-                        <ArrowUpFromLine class="size-4" />
-                        <span>Barang Keluar</span>
-                    </Link>
-                    <Link
-                        href="/stok"
-                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground transition-all hover:border-[#fb4f00]/40 hover:bg-[#fb4f00]/5 active:scale-95"
-                    >
-                        <Boxes class="size-4 text-[#fb4f00]" />
-                        <span>Stok</span>
-                    </Link>
-                    <Link
-                        href="/pelanggan"
-                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground transition-all hover:border-[#fb4f00]/40 hover:bg-[#fb4f00]/5 active:scale-95"
-                    >
-                        <Users class="size-4 text-purple-500" />
-                        <span>Pelanggan</span>
-                    </Link>
-                    <Link
-                        v-if="canViewReports"
-                        href="/laporan"
-                        class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-muted-foreground transition-all hover:border-foreground/30 hover:text-foreground active:scale-95"
-                    >
-                        <FileSpreadsheet class="size-4" />
-                        <span>Laporan</span>
-                    </Link>
-                </div>
             </div>
         </div>
 
