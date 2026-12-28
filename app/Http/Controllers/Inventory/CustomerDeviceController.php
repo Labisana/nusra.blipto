@@ -216,7 +216,7 @@ class CustomerDeviceController extends Controller
     }
 
     /**
-     * Tambah perangkat baru untuk pelanggan.
+     * Tambah satu atau beberapa perangkat baru untuk pelanggan.
      */
     public function store(Request $request, Customer $customer): RedirectResponse
     {
@@ -228,45 +228,113 @@ class CustomerDeviceController extends Controller
             'Input data perangkat untuk pelanggan baru wajib mengikuti alur penyelesaian Work Order instalasi oleh teknisi lapangan.',
         );
 
-        $validated = $request->validate([
-            'category' => ['required', 'in:aktif,pasif'],
-            'jenis_perangkat' => ['required', 'string', 'max:100'],
-            'merk' => ['nullable', 'string', 'max:100'],
-            'tipe_model' => ['nullable', 'string', 'max:150'],
-            'serial_number' => ['nullable', 'string', 'max:100'],
-            'mac_address' => ['nullable', 'string', 'max:50'],
-            'spesifikasi' => ['nullable', 'string', 'max:255'],
-            'jumlah' => ['required', 'numeric', 'min:0.01'],
-            'satuan' => ['required', 'string', 'max:30'],
-            'tahun_pasang' => ['nullable', 'integer', 'min:2000', 'max:2099'],
-            'tanggal_pasang' => ['nullable', 'date'],
-            'kondisi' => ['required', 'string', 'max:50'],
-            'status' => ['required', 'string', 'max:50'],
-            'lokasi_titik' => ['nullable', 'string', 'max:150'],
-            'keterangan' => ['nullable', 'string'],
-        ]);
+        $isBatch = is_array($request->input('devices'));
 
-        if (filled($validated['tanggal_pasang'] ?? null)) {
-            $validated['tahun_pasang'] = (int) \Carbon\Carbon::parse($validated['tanggal_pasang'])->format('Y');
-        } elseif (empty($validated['tahun_pasang'] ?? null)) {
-            $validated['tahun_pasang'] = (int) date('Y');
+        if ($isBatch) {
+            $validatedBatch = $request->validate([
+                'devices' => ['required', 'array', 'min:1', 'max:50'],
+                'devices.*.category' => ['required', 'in:aktif,pasif'],
+                'devices.*.jenis_perangkat' => ['required', 'string', 'max:100'],
+                'devices.*.merk' => ['nullable', 'string', 'max:100'],
+                'devices.*.tipe_model' => ['nullable', 'string', 'max:150'],
+                'devices.*.serial_number' => ['nullable', 'string', 'max:100'],
+                'devices.*.mac_address' => ['nullable', 'string', 'max:50'],
+                'devices.*.spesifikasi' => ['nullable', 'string', 'max:255'],
+                'devices.*.jumlah' => ['nullable', 'numeric', 'min:0.01'],
+                'devices.*.satuan' => ['nullable', 'string', 'max:30'],
+                'devices.*.tahun_pasang' => ['nullable', 'integer', 'min:2000', 'max:2099'],
+                'devices.*.tanggal_pasang' => ['nullable', 'date'],
+                'devices.*.kondisi' => ['required', 'string', 'max:50'],
+                'devices.*.status' => ['required', 'string', 'max:50'],
+                'devices.*.lokasi_titik' => ['nullable', 'string', 'max:150'],
+                'devices.*.keterangan' => ['nullable', 'string'],
+            ]);
+            $rows = $validatedBatch['devices'];
+        } else {
+            $validated = $request->validate([
+                'category' => ['required', 'in:aktif,pasif'],
+                'jenis_perangkat' => ['required', 'string', 'max:100'],
+                'merk' => ['nullable', 'string', 'max:100'],
+                'tipe_model' => ['nullable', 'string', 'max:150'],
+                'serial_number' => ['nullable', 'string', 'max:100'],
+                'mac_address' => ['nullable', 'string', 'max:50'],
+                'spesifikasi' => ['nullable', 'string', 'max:255'],
+                'jumlah' => ['nullable', 'numeric', 'min:0.01'],
+                'satuan' => ['nullable', 'string', 'max:30'],
+                'tahun_pasang' => ['nullable', 'integer', 'min:2000', 'max:2099'],
+                'tanggal_pasang' => ['nullable', 'date'],
+                'kondisi' => ['required', 'string', 'max:50'],
+                'status' => ['required', 'string', 'max:50'],
+                'lokasi_titik' => ['nullable', 'string', 'max:150'],
+                'keterangan' => ['nullable', 'string'],
+            ]);
+            $rows = [$validated];
         }
 
-        $device = $customer->devices()->create($validated);
+        $createdDevices = [];
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($rows, $customer, &$createdDevices): void {
+            foreach ($rows as $row) {
+                $isAktif = ($row['category'] ?? 'aktif') === 'aktif';
+                $hasSn = filled($row['serial_number'] ?? null);
+
+                // Perangkat aktif / perangkat ber-SN selalu dihitung 1 Unit per SN
+                if ($isAktif || $hasSn) {
+                    $row['jumlah'] = 1;
+                    $row['satuan'] = filled($row['satuan'] ?? null) ? $row['satuan'] : 'Unit';
+                } else {
+                    $row['jumlah'] = isset($row['jumlah']) && (float) $row['jumlah'] > 0 ? (float) $row['jumlah'] : 1;
+                    $row['satuan'] = filled($row['satuan'] ?? null) ? $row['satuan'] : 'Meter';
+                }
+
+                if (filled($row['tanggal_pasang'] ?? null)) {
+                    $row['tahun_pasang'] = (int) \Carbon\Carbon::parse($row['tanggal_pasang'])->format('Y');
+                } elseif (empty($row['tahun_pasang'] ?? null)) {
+                    $row['tahun_pasang'] = (int) date('Y');
+                }
+
+                $createdDevices[] = $customer->devices()->create($row);
+            }
+        });
+
+        $count = count($createdDevices);
+        $firstDevice = $createdDevices[0];
+
+        if ($count === 1) {
+            ActivityLogger::log(
+                'CREATE',
+                'pelanggan',
+                "Menambahkan perangkat {$firstDevice->category} ({$firstDevice->jenis_perangkat}" . ($firstDevice->serial_number ? " SN: {$firstDevice->serial_number}" : '') . ") ke pelanggan {$customer->nama_pelanggan}",
+                $firstDevice,
+                $customer->cid ?? (string) $customer->id,
+                $rows[0],
+                $request->user(),
+            );
+
+            return back()->with('toast', [
+                'type' => 'success',
+                'message' => "Perangkat {$firstDevice->jenis_perangkat} berhasil ditambahkan.",
+            ]);
+        }
+
+        $summaryNames = collect($createdDevices)
+            ->map(fn (CustomerDevice $d) => $d->jenis_perangkat . ($d->serial_number ? " ({$d->serial_number})" : ''))
+            ->take(4)
+            ->implode(', ');
 
         ActivityLogger::log(
             'CREATE',
             'pelanggan',
-            "Menambahkan perangkat {$device->category} ({$device->jenis_perangkat} " . ($device->serial_number ? "SN: {$device->serial_number}" : "") . ") ke pelanggan {$customer->nama_pelanggan}",
-            $device,
+            "Menambahkan {$count} perangkat sekaligus ({$summaryNames}" . ($count > 4 ? ', dll.' : '') . ") ke pelanggan {$customer->nama_pelanggan}",
+            $firstDevice,
             $customer->cid ?? (string) $customer->id,
-            $validated,
+            ['count' => $count],
             $request->user(),
         );
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => "Perangkat {$device->jenis_perangkat} berhasil ditambahkan.",
+            'message' => "{$count} perangkat berhasil ditambahkan ke {$customer->nama_pelanggan}.",
         ]);
     }
 

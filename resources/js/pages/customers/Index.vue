@@ -670,36 +670,88 @@ const showDeviceModal = ref(false);
 const deviceEditingId = ref<number | null>(null);
 const targetCustomer = ref<CustomerRow | null>(null);
 
-const deviceForm = useForm({
-    category: 'aktif',
-    jenis_perangkat: '',
-    merk: '',
-    tipe_model: '',
-    serial_number: '',
-    mac_address: '',
-    spesifikasi: '',
-    jumlah: 1,
-    satuan: 'Unit',
-    tahun_pasang: new Date().getFullYear(),
-    tanggal_pasang: new Date().toISOString().slice(0, 10),
-    kondisi: 'Baik',
-    status: 'Terpasang',
-    lokasi_titik: '',
-    keterangan: '',
-});
+type DeviceDraftRow = {
+    uid: string;
+    category: 'aktif' | 'pasif';
+    jenis_perangkat: string;
+    merk: string;
+    tipe_model: string;
+    serial_number: string;
+    mac_address: string;
+    spesifikasi: string;
+    jumlah: number;
+    satuan: string;
+    tahun_pasang: number;
+    tanggal_pasang: string;
+    kondisi: string;
+    status: string;
+    lokasi_titik: string;
+    keterangan: string;
+};
 
-// Otomatis mengekstrak tahun pasang ketika tanggal pasang dipilih/diubah
-watch(
-    () => deviceForm.tanggal_pasang,
-    (newDate) => {
-        if (newDate) {
-            const yr = new Date(newDate).getFullYear();
-            if (!isNaN(yr) && yr >= 2000) {
-                deviceForm.tahun_pasang = yr;
-            }
+function makeEmptyDeviceRow(category: 'aktif' | 'pasif' = 'aktif'): DeviceDraftRow {
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+        uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        category,
+        jenis_perangkat: '',
+        merk: '',
+        tipe_model: '',
+        serial_number: '',
+        mac_address: '',
+        spesifikasi: '',
+        jumlah: 1,
+        satuan: category === 'aktif' ? 'Unit' : 'Meter',
+        tahun_pasang: new Date().getFullYear(),
+        tanggal_pasang: today,
+        kondisi: 'Baik',
+        status: 'Terpasang',
+        lokasi_titik: '',
+        keterangan: '',
+    };
+}
+
+const deviceRows = ref<DeviceDraftRow[]>([makeEmptyDeviceRow('aktif')]);
+const deviceSubmitting = ref(false);
+const deviceErrorMsg = ref('');
+
+function onDeviceRowDateChange(row: DeviceDraftRow) {
+    if (row.tanggal_pasang) {
+        const yr = new Date(row.tanggal_pasang).getFullYear();
+        if (!isNaN(yr) && yr >= 2000) {
+            row.tahun_pasang = yr;
         }
-    },
-);
+    }
+}
+
+function onDeviceRowCategoryChange(row: DeviceDraftRow, cat: 'aktif' | 'pasif') {
+    row.category = cat;
+    if (cat === 'aktif') {
+        row.jumlah = 1;
+        row.satuan = 'Unit';
+    } else {
+        row.satuan = row.satuan === 'Unit' || !row.satuan ? 'Meter' : row.satuan;
+    }
+}
+
+function addAnotherDeviceRow() {
+    deviceRows.value.push(makeEmptyDeviceRow('aktif'));
+}
+
+function duplicateDeviceRow(row: DeviceDraftRow) {
+    deviceRows.value.push({
+        ...row,
+        uid: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        serial_number: '',
+        mac_address: '',
+        lokasi_titik: '',
+    });
+}
+
+function removeDeviceRow(uid: string) {
+    if (deviceRows.value.length <= 1) return;
+    deviceRows.value = deviceRows.value.filter((r) => r.uid !== uid);
+}
 
 function openAddDevice(customer: CustomerRow) {
     if (!canManage.value) return;
@@ -711,15 +763,8 @@ function openAddDevice(customer: CustomerRow) {
 
     targetCustomer.value = customer;
     deviceEditingId.value = null;
-    deviceForm.reset();
-    deviceForm.clearErrors();
-    deviceForm.category = 'aktif';
-    deviceForm.satuan = 'Unit';
-    deviceForm.jumlah = 1;
-    deviceForm.tahun_pasang = new Date().getFullYear();
-    deviceForm.tanggal_pasang = new Date().toISOString().slice(0, 10);
-    deviceForm.kondisi = 'Baik';
-    deviceForm.status = 'Terpasang';
+    deviceErrorMsg.value = '';
+    deviceRows.value = [makeEmptyDeviceRow('aktif')];
     showDeviceModal.value = true;
 }
 
@@ -727,22 +772,27 @@ function openEditDevice(customer: CustomerRow, device: CustomerDeviceItem) {
     if (!canManage.value) return;
     targetCustomer.value = customer;
     deviceEditingId.value = device.id;
-    deviceForm.clearErrors();
-    deviceForm.category = device.category;
-    deviceForm.jenis_perangkat = device.jenis_perangkat;
-    deviceForm.merk = device.merk ?? '';
-    deviceForm.tipe_model = device.tipe_model ?? '';
-    deviceForm.serial_number = device.serial_number ?? '';
-    deviceForm.mac_address = device.mac_address ?? '';
-    deviceForm.spesifikasi = device.spesifikasi ?? '';
-    deviceForm.jumlah = device.jumlah;
-    deviceForm.satuan = device.satuan;
-    deviceForm.tahun_pasang = device.tahun_pasang;
-    deviceForm.tanggal_pasang = device.tanggal_pasang ?? '';
-    deviceForm.kondisi = device.kondisi;
-    deviceForm.status = device.status;
-    deviceForm.lokasi_titik = device.lokasi_titik ?? '';
-    deviceForm.keterangan = device.keterangan ?? '';
+    deviceErrorMsg.value = '';
+    deviceRows.value = [
+        {
+            uid: `edit_${device.id}`,
+            category: device.category === 'pasif' ? 'pasif' : 'aktif',
+            jenis_perangkat: device.jenis_perangkat,
+            merk: device.merk ?? '',
+            tipe_model: device.tipe_model ?? '',
+            serial_number: device.serial_number ?? '',
+            mac_address: device.mac_address ?? '',
+            spesifikasi: device.spesifikasi ?? '',
+            jumlah: device.category === 'aktif' ? 1 : device.jumlah,
+            satuan: device.satuan || (device.category === 'aktif' ? 'Unit' : 'Meter'),
+            tahun_pasang: device.tahun_pasang,
+            tanggal_pasang: device.tanggal_pasang ?? '',
+            kondisi: device.kondisi,
+            status: device.status,
+            lokasi_titik: device.lokasi_titik ?? '',
+            keterangan: device.keterangan ?? '',
+        },
+    ];
     showDeviceModal.value = true;
 }
 
@@ -750,25 +800,51 @@ function closeDeviceModal() {
     showDeviceModal.value = false;
     deviceEditingId.value = null;
     targetCustomer.value = null;
+    deviceErrorMsg.value = '';
 }
 
 function submitDevice() {
-    if (!targetCustomer.value) return;
+    if (!targetCustomer.value || deviceSubmitting.value) return;
+    deviceErrorMsg.value = '';
 
     const customerId = targetCustomer.value.id;
+    const normalized = deviceRows.value.map((r) => ({
+        category: r.category,
+        jenis_perangkat: r.jenis_perangkat,
+        merk: r.merk || null,
+        tipe_model: r.tipe_model || null,
+        serial_number: r.serial_number || null,
+        mac_address: r.category === 'aktif' ? (r.mac_address || null) : null,
+        spesifikasi: r.spesifikasi || null,
+        jumlah: r.category === 'aktif' || r.serial_number.trim() !== '' ? 1 : r.jumlah,
+        satuan: r.category === 'aktif' ? 'Unit' : (r.satuan || 'Meter'),
+        tahun_pasang: r.tahun_pasang,
+        tanggal_pasang: r.tanggal_pasang || null,
+        kondisi: r.kondisi,
+        status: r.status,
+        lokasi_titik: r.lokasi_titik || null,
+        keterangan: r.keterangan || null,
+    }));
+
+    deviceSubmitting.value = true;
     const options = {
         preserveScroll: true,
         onSuccess: () => {
+            deviceSubmitting.value = false;
             closeDeviceModal();
+        },
+        onError: (errors: Record<string, string>) => {
+            deviceSubmitting.value = false;
+            deviceErrorMsg.value = Object.values(errors)[0] || 'Gagal menyimpan data perangkat.';
         },
     };
 
     if (deviceEditingId.value) {
-        deviceForm.put(`/pelanggan/${customerId}/perangkat/${deviceEditingId.value}`, options);
+        router.put(`/pelanggan/${customerId}/perangkat/${deviceEditingId.value}`, normalized[0], options);
         return;
     }
 
-    deviceForm.post(`/pelanggan/${customerId}/perangkat`, options);
+    router.post(`/pelanggan/${customerId}/perangkat`, { devices: normalized }, options);
 }
 
 function destroyDevice(customer: CustomerRow, device: CustomerDeviceItem) {
@@ -2134,219 +2210,266 @@ function submitDismantle() {
 
                 <!-- Modal Body Form -->
                 <form class="overflow-y-auto p-5 space-y-4 text-xs" @submit.prevent="submitDevice">
-                    <!-- Kategori Switch -->
-                    <div class="grid gap-1.5">
-                        <label class="font-bold text-foreground">Kategori Perangkat <span class="text-destructive">*</span></label>
-                        <div class="grid grid-cols-2 gap-2">
-                            <label
-                                class="flex items-center justify-center gap-2 rounded-xl border p-2.5 font-bold cursor-pointer transition-all"
-                                :class="
-                                    deviceForm.category === 'aktif'
-                                        ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500'
-                                        : 'border-border bg-background text-muted-foreground hover:bg-muted'
-                                "
-                            >
-                                <input
-                                    v-model="deviceForm.category"
-                                    type="radio"
-                                    value="aktif"
-                                    class="hidden"
-                                    @change="deviceForm.satuan = 'Unit'"
-                                />
-                                <Activity class="size-4 text-emerald-600" />
-                                <span>Perangkat Aktif (ONT, Router, AP)</span>
-                            </label>
-
-                            <label
-                                class="flex items-center justify-center gap-2 rounded-xl border p-2.5 font-bold cursor-pointer transition-all"
-                                :class="
-                                    deviceForm.category === 'pasif'
-                                        ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-1 ring-sky-500'
-                                        : 'border-border bg-background text-muted-foreground hover:bg-muted'
-                                "
-                            >
-                                <input
-                                    v-model="deviceForm.category"
-                                    type="radio"
-                                    value="pasif"
-                                    class="hidden"
-                                    @change="deviceForm.satuan = 'Meter'"
-                                />
-                                <Layers class="size-4 text-sky-600" />
-                                <span>Perangkat Pasif (Kabel FO, Roset, Patch Cord)</span>
-                            </label>
-                        </div>
+                    <div
+                        v-if="deviceErrorMsg"
+                        class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                    >
+                        {{ deviceErrorMsg }}
                     </div>
 
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <!-- Jenis Perangkat -->
-                        <div class="grid gap-1">
-                            <label class="font-medium text-muted-foreground">Jenis Perangkat / Material <span class="text-destructive">*</span></label>
-                            <input
-                                v-model="deviceForm.jenis_perangkat"
-                                type="text"
-                                required
-                                :placeholder="deviceForm.category === 'aktif' ? 'Contoh: ONT/ONU, Router, Access Point' : 'Contoh: Drop Core Fiber Optik, Roset FO, Patch Cord'"
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            />
-                        </div>
-
-                        <!-- Merk / Brand -->
-                        <div class="grid gap-1">
-                            <label class="font-medium text-muted-foreground">Merk / Brand</label>
-                            <input
-                                v-model="deviceForm.merk"
-                                type="text"
-                                placeholder="Contoh: ZTE, Mikrotik, Ruijie, Belden"
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            />
-                        </div>
-
-                        <!-- Tipe / Model -->
-                        <div class="grid gap-1">
-                            <label class="font-medium text-muted-foreground">Tipe / Model</label>
-                            <input
-                                v-model="deviceForm.tipe_model"
-                                type="text"
-                                placeholder="Contoh: F609 V9, RB750Gr3, RG-RAP2200"
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            />
-                        </div>
-
-                        <!-- Serial Number (SN) -->
-                        <div class="grid gap-1">
-                            <label class="font-medium text-muted-foreground">
-                                Serial Number (SN)
-                                <span v-if="deviceForm.category === 'aktif'" class="text-[10px] text-emerald-600 font-semibold">(Disarankan untuk unit aktif)</span>
-                            </label>
-                            <input
-                                v-model="deviceForm.serial_number"
-                                type="text"
-                                placeholder="Nomor seri perangkat..."
-                                class="rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            />
-                        </div>
-
-                        <!-- MAC Address -->
-                        <div v-if="deviceForm.category === 'aktif'" class="grid gap-1">
-                            <label class="font-medium text-muted-foreground">MAC Address</label>
-                            <input
-                                v-model="deviceForm.mac_address"
-                                type="text"
-                                placeholder="Contoh: 74:B5:7E:AA:BB:CC"
-                                class="rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            />
-                        </div>
-
-                        <!-- Spesifikasi Teknis -->
-                        <div class="grid gap-1" :class="deviceForm.category === 'pasif' ? 'sm:col-span-2' : ''">
-                            <label class="font-medium text-muted-foreground">Spesifikasi Singkat</label>
-                            <input
-                                v-model="deviceForm.spesifikasi"
-                                type="text"
-                                placeholder="Contoh: 1 Core G.657A Outdoor, Dual Band WiFi, Gigabit"
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            />
-                        </div>
-
-                        <!-- Kuantitas & Satuan -->
-                        <div class="grid grid-cols-2 gap-2">
-                            <div class="grid gap-1">
-                                <label class="font-medium text-muted-foreground">Jumlah (Qty) <span class="text-destructive">*</span></label>
-                                <input
-                                    v-model="deviceForm.jumlah"
-                                    type="number"
-                                    step="0.01"
-                                    min="0.01"
-                                    required
-                                    class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                                />
+                    <div
+                        v-for="(row, idx) in deviceRows"
+                        :key="row.uid"
+                        class="rounded-2xl border border-border/80 bg-muted/15 p-4 space-y-3.5"
+                    >
+                        <!-- Card Header (tampil saat mode tambah multi-perangkat) -->
+                        <div
+                            v-if="!deviceEditingId"
+                            class="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5"
+                        >
+                            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                                <span class="flex size-5 items-center justify-center rounded-full bg-[#fb4f00] text-[10px] font-extrabold text-white">
+                                    {{ idx + 1 }}
+                                </span>
+                                <span>Perangkat #{{ idx + 1 }}</span>
+                            </span>
+                            <div class="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
+                                    title="Duplikat merk/model untuk input SN berikutnya"
+                                    @click="duplicateDeviceRow(row)"
+                                >
+                                    <Plus class="size-3 text-[#fb4f00]" />
+                                    <span>Duplikat</span>
+                                </button>
+                                <button
+                                    v-if="deviceRows.length > 1"
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-600 hover:text-white"
+                                    @click="removeDeviceRow(row.uid)"
+                                >
+                                    <Trash2 class="size-3" />
+                                    <span>Hapus</span>
+                                </button>
                             </div>
+                        </div>
+
+                        <!-- Kategori Switch -->
+                        <div class="grid gap-1.5">
+                            <label class="font-bold text-foreground">Kategori Perangkat <span class="text-destructive">*</span></label>
+                            <div class="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    class="flex items-center justify-center gap-2 rounded-xl border p-2.5 font-bold cursor-pointer transition-all"
+                                    :class="
+                                        row.category === 'aktif'
+                                            ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                                    "
+                                    @click="onDeviceRowCategoryChange(row, 'aktif')"
+                                >
+                                    <Activity class="size-4 text-emerald-600" />
+                                    <span>Perangkat Aktif (SN / Unit)</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    class="flex items-center justify-center gap-2 rounded-xl border p-2.5 font-bold cursor-pointer transition-all"
+                                    :class="
+                                        row.category === 'pasif'
+                                            ? 'border-sky-500 bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-1 ring-sky-500'
+                                            : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                                    "
+                                    @click="onDeviceRowCategoryChange(row, 'pasif')"
+                                >
+                                    <Layers class="size-4 text-sky-600" />
+                                    <span>Perangkat Pasif (Qty / Material)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <!-- Jenis Perangkat -->
                             <div class="grid gap-1">
-                                <label class="font-medium text-muted-foreground">Satuan <span class="text-destructive">*</span></label>
+                                <label class="font-medium text-muted-foreground">Jenis Perangkat / Material <span class="text-destructive">*</span></label>
                                 <input
-                                    v-model="deviceForm.satuan"
+                                    v-model="row.jenis_perangkat"
                                     type="text"
                                     required
-                                    placeholder="Unit / Meter / Pcs / Roll"
+                                    :placeholder="row.category === 'aktif' ? 'Contoh: ONT/ONU, Router, Access Point' : 'Contoh: Drop Core Fiber Optik, Roset FO, Patch Cord'"
                                     class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
                                 />
                             </div>
-                        </div>
 
-                        <!-- Parameter Rekap Tahunan: Tanggal Pasang & Tahun Pasang (Otomatis) -->
-                        <div class="grid grid-cols-2 gap-2">
+                            <!-- Merk / Brand -->
                             <div class="grid gap-1">
-                                <label class="font-bold text-[#fb4f00]">Tanggal Pasang <span class="text-destructive">*</span></label>
+                                <label class="font-medium text-muted-foreground">Merk / Brand</label>
                                 <input
-                                    v-model="deviceForm.tanggal_pasang"
-                                    type="date"
-                                    required
+                                    v-model="row.merk"
+                                    type="text"
+                                    placeholder="Contoh: ZTE, Mikrotik, Ruijie, Belden"
                                     class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
                                 />
                             </div>
+
+                            <!-- Tipe / Model -->
                             <div class="grid gap-1">
-                                <label class="font-medium text-muted-foreground flex items-center justify-between">
-                                    <span>Tahun Pasang</span>
-                                    <span class="text-[10px] text-emerald-600 font-semibold">(Otomatis)</span>
+                                <label class="font-medium text-muted-foreground">Tipe / Model</label>
+                                <input
+                                    v-model="row.tipe_model"
+                                    type="text"
+                                    placeholder="Contoh: F609 V9, RB750Gr3, RG-RAP2200"
+                                    class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                />
+                            </div>
+
+                            <!-- MAC Address (hanya untuk Perangkat Aktif) -->
+                            <div v-if="row.category === 'aktif'" class="grid gap-1">
+                                <label class="font-medium text-muted-foreground">MAC Address</label>
+                                <input
+                                    v-model="row.mac_address"
+                                    type="text"
+                                    placeholder="Contoh: 74:B5:7E:AA:BB:CC"
+                                    class="rounded-xl border border-input bg-background px-3 py-2 font-mono text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                />
+                            </div>
+
+                            <!-- Spesifikasi Teknis -->
+                            <div class="grid gap-1" :class="row.category === 'aktif' ? 'sm:col-span-2' : ''">
+                                <label class="font-medium text-muted-foreground">Spesifikasi Singkat</label>
+                                <input
+                                    v-model="row.spesifikasi"
+                                    type="text"
+                                    placeholder="Contoh: 1 Core G.657A Outdoor, Dual Band WiFi, Gigabit"
+                                    class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                />
+                            </div>
+
+                            <!-- Untuk Perangkat Aktif: Qty diganti Serial Number (SN) (1 SN = 1 Unit) -->
+                            <div v-if="row.category === 'aktif'" class="grid gap-1">
+                                <label class="font-bold text-emerald-700 dark:text-emerald-300">
+                                    Serial Number (SN) <span class="text-[10px] font-semibold text-muted-foreground">(1 SN = 1 Unit)</span>
                                 </label>
                                 <input
-                                    :value="deviceForm.tahun_pasang"
-                                    type="number"
-                                    readonly
-                                    class="rounded-xl border border-border bg-muted/50 px-3 py-2 font-bold text-xs text-foreground cursor-not-allowed"
+                                    v-model="row.serial_number"
+                                    type="text"
+                                    placeholder="Masukkan nomor seri (SN) perangkat..."
+                                    class="rounded-xl border border-emerald-500/40 bg-background px-3 py-2 font-mono text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
                                 />
                             </div>
-                        </div>
 
-                        <!-- Kondisi -->
-                        <div class="grid gap-1">
-                            <label class="font-medium text-muted-foreground">Kondisi Perangkat <span class="text-destructive">*</span></label>
-                            <select
-                                v-model="deviceForm.kondisi"
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            >
-                                <option value="Baik">Baik (Normal Operasional)</option>
-                                <option value="Rusak">Rusak</option>
-                                <option value="Perlu Penggantian">Perlu Penggantian Segera</option>
-                            </select>
-                        </div>
+                            <!-- Untuk Perangkat Pasif: tetap menggunakan Jumlah (Qty) & Satuan -->
+                            <div v-else class="grid grid-cols-2 gap-2">
+                                <div class="grid gap-1">
+                                    <label class="font-medium text-muted-foreground">Jumlah (Qty) <span class="text-destructive">*</span></label>
+                                    <input
+                                        v-model.number="row.jumlah"
+                                        type="number"
+                                        step="0.01"
+                                        min="0.01"
+                                        required
+                                        class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="font-medium text-muted-foreground">Satuan <span class="text-destructive">*</span></label>
+                                    <input
+                                        v-model="row.satuan"
+                                        type="text"
+                                        required
+                                        placeholder="Meter / Pcs / Roll"
+                                        class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                            </div>
 
-                        <!-- Status Operasional -->
-                        <div class="grid gap-1">
-                            <label class="font-medium text-muted-foreground">Status Pemasangan <span class="text-destructive">*</span></label>
-                            <select
-                                v-model="deviceForm.status"
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            >
-                                <option value="Terpasang">Terpasang (Aktif di Site)</option>
-                                <option value="Standby">Standby (Backup)</option>
-                                <option value="Dismantle">Dismantle (Dicabut)</option>
-                            </select>
-                        </div>
+                            <!-- Parameter Rekap Tahunan: Tanggal Pasang & Tahun Pasang (Otomatis) -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <div class="grid gap-1">
+                                    <label class="font-bold text-[#fb4f00]">Tanggal Pasang <span class="text-destructive">*</span></label>
+                                    <input
+                                        v-model="row.tanggal_pasang"
+                                        type="date"
+                                        required
+                                        class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                        @change="onDeviceRowDateChange(row)"
+                                    />
+                                </div>
+                                <div class="grid gap-1">
+                                    <label class="font-medium text-muted-foreground flex items-center justify-between">
+                                        <span>Tahun Pasang</span>
+                                        <span class="text-[10px] text-emerald-600 font-semibold">(Otomatis)</span>
+                                    </label>
+                                    <input
+                                        :value="row.tahun_pasang"
+                                        type="number"
+                                        readonly
+                                        class="rounded-xl border border-border bg-muted/50 px-3 py-2 font-bold text-xs text-foreground cursor-not-allowed"
+                                    />
+                                </div>
+                            </div>
 
-                        <!-- Lokasi Titik Pasang -->
-                        <div class="grid gap-1 sm:col-span-2">
-                            <label class="font-medium text-muted-foreground">Lokasi Titik Pasang di Lokasi</label>
-                            <input
-                                v-model="deviceForm.lokasi_titik"
-                                type="text"
-                                placeholder="Contoh: Ruang Server Lt. 1, Meja Kasir, Plafon Ruang Rapat"
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            />
-                        </div>
+                            <!-- Kondisi -->
+                            <div class="grid gap-1">
+                                <label class="font-medium text-muted-foreground">Kondisi Perangkat <span class="text-destructive">*</span></label>
+                                <select
+                                    v-model="row.kondisi"
+                                    class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                >
+                                    <option value="Baik">Baik (Normal Operasional)</option>
+                                    <option value="Rusak">Rusak</option>
+                                    <option value="Perlu Penggantian">Perlu Penggantian Segera</option>
+                                </select>
+                            </div>
 
-                        <!-- Keterangan Tambahan -->
-                        <div class="grid gap-1 sm:col-span-2">
-                            <label class="font-medium text-muted-foreground">Keterangan / Catatan Teknis</label>
-                            <textarea
-                                v-model="deviceForm.keterangan"
-                                rows="2"
-                                placeholder="Catatan teknis, redaman optik dBm, dsb..."
-                                class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
-                            ></textarea>
+                            <!-- Status Operasional -->
+                            <div class="grid gap-1">
+                                <label class="font-medium text-muted-foreground">Status Pemasangan <span class="text-destructive">*</span></label>
+                                <select
+                                    v-model="row.status"
+                                    class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                >
+                                    <option value="Terpasang">Terpasang (Aktif di Site)</option>
+                                    <option value="Standby">Standby (Backup)</option>
+                                    <option value="Dismantle">Dismantle (Dicabut)</option>
+                                </select>
+                            </div>
+
+                            <!-- Lokasi Titik Pasang -->
+                            <div class="grid gap-1 sm:col-span-2">
+                                <label class="font-medium text-muted-foreground">Lokasi Titik Pasang di Lokasi</label>
+                                <input
+                                    v-model="row.lokasi_titik"
+                                    type="text"
+                                    placeholder="Contoh: Ruang Server Lt. 1, Meja Kasir, Plafon Ruang Rapat"
+                                    class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                />
+                            </div>
+
+                            <!-- Keterangan Tambahan -->
+                            <div class="grid gap-1 sm:col-span-2">
+                                <label class="font-medium text-muted-foreground">Keterangan / Catatan Teknis</label>
+                                <textarea
+                                    v-model="row.keterangan"
+                                    rows="2"
+                                    placeholder="Catatan teknis, redaman optik dBm, dsb..."
+                                    class="rounded-xl border border-input bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:ring-1 focus:ring-[#fb4f00] focus:outline-none"
+                                ></textarea>
+                            </div>
                         </div>
                     </div>
+
+                    <!-- Tombol Tambah Perangkat Lain (khusus mode tambah baru) -->
+                    <button
+                        v-if="!deviceEditingId"
+                        type="button"
+                        class="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#fb4f00]/40 bg-[#fb4f00]/[0.04] px-4 py-2.5 text-xs font-bold text-[#fb4f00] transition-colors hover:border-[#fb4f00] hover:bg-[#fb4f00]/10"
+                        @click="addAnotherDeviceRow"
+                    >
+                        <Plus class="size-4" />
+                        <span>Tambah Perangkat Lain ({{ deviceRows.length }} perangkat dalam antrean)</span>
+                    </button>
 
                     <!-- Modal Actions -->
                     <div class="flex items-center justify-end gap-2 border-t border-border pt-4">
@@ -2359,10 +2482,18 @@ function submitDismantle() {
                         </button>
                         <button
                             type="submit"
-                            :disabled="deviceForm.processing"
+                            :disabled="deviceSubmitting"
                             class="inline-flex items-center gap-1.5 rounded-xl bg-[#fb4f00] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#e04600] active:scale-95 disabled:opacity-50"
                         >
-                            {{ deviceForm.processing ? 'Menyimpan...' : (deviceEditingId ? 'Simpan Perubahan' : 'Tambah Perangkat') }}
+                            {{
+                                deviceSubmitting
+                                    ? 'Menyimpan...'
+                                    : deviceEditingId
+                                        ? 'Simpan Perubahan'
+                                        : deviceRows.length > 1
+                                            ? `Simpan ${deviceRows.length} Perangkat`
+                                            : 'Tambah Perangkat'
+                            }}
                         </button>
                     </div>
                 </form>
