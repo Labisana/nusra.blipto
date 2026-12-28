@@ -14,14 +14,26 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
-use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 use Throwable;
 
 class FiberOpticPublicMapController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request): HttpResponse
     {
-        $infra = Cache::remember('public_fo_map_infra_v1', 120, function (): array {
+        $segSig = FiberOpticSegment::query()
+            ->selectRaw('COUNT(*) as cnt, MAX(updated_at) as max_updated')
+            ->first();
+        $custSig = Customer::query()
+            ->selectRaw('COUNT(*) as cnt, MAX(updated_at) as max_updated')
+            ->first();
+
+        $cacheKey = 'public_fo_map_infra_v2_' . md5(
+            ($segSig->cnt ?? 0) . '|' . ($segSig->max_updated ?? '') . '|' .
+            ($custSig->cnt ?? 0) . '|' . ($custSig->max_updated ?? '')
+        );
+
+        $infra = Cache::remember($cacheKey, 300, function (): array {
             $segments = FiberOpticSegment::query()
                 ->orderByRaw('CASE WHEN no IS NULL THEN 1 ELSE 0 END, no ASC')
                 ->orderBy('id')
@@ -104,7 +116,9 @@ class FiberOpticPublicMapController extends Controller
             'stats' => $stats,
             'odpCustomerCounts' => $infra['odpCustomerCounts'],
             'prospects' => $prospects,
-        ]);
+        ])
+            ->toResponse($request)
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     public function routeEstimate(Request $request): JsonResponse
