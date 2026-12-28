@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { Pencil, Plus, Search, Trash2, X } from '@lucide/vue';
+import { Pencil, Plus, ScanBarcode, Search, Trash2, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import BarcodeScannerModal from '@/components/BarcodeScannerModal.vue';
 import GudangTabs from '@/components/inventory/GudangTabs.vue';
 import { useRole } from '@/composables/useRole';
 import type { ItemOption, SelectOption, SerialRow } from '@/types/inventory';
@@ -122,6 +123,34 @@ function addItemDraft() {
 function removeItemDraft(uid: string) {
     if (itemDrafts.value.length <= 1) return;
     itemDrafts.value = itemDrafts.value.filter((r) => r.uid !== uid);
+}
+
+// Barcode Scanner HP untuk input Serial Number cepat
+const showBarcodeScanner = ref(false);
+const barcodeTargetDraftUid = ref<string | null>(null);
+
+function openBarcodeScannerForDraft(draft: ItemDraftRow) {
+    barcodeTargetDraftUid.value = draft.uid;
+    showBarcodeScanner.value = true;
+}
+
+function onBarcodeScanned(code: string) {
+    const clean = code.trim();
+    if (!clean) return;
+    const draft = itemDrafts.value.find((d) => d.uid === barcodeTargetDraftUid.value);
+    if (!draft) return;
+
+    const exists = draft.serial_numbers.some(
+        (s) => s.trim().toLowerCase() === clean.toLowerCase(),
+    );
+    if (exists) return;
+
+    const emptyIdx = draft.serial_numbers.findIndex((s) => s.trim() === '');
+    if (emptyIdx >= 0) {
+        draft.serial_numbers[emptyIdx] = clean;
+    } else {
+        draft.serial_numbers.push(clean);
+    }
 }
 
 const filtered = computed(() => {
@@ -1030,14 +1059,24 @@ function statusLabel(item: ItemOption): string {
                                             {{ draft.serial_numbers.filter((s) => s.trim() !== '').length }} SN
                                         </span>
                                     </div>
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#e04600]"
-                                        @click="addSerialToDraft(draft)"
-                                    >
-                                        <Plus class="size-3" />
-                                        <span>Tambah SN</span>
-                                    </button>
+                                    <div class="flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded-lg border border-[#fb4f00]/40 bg-background px-2.5 py-1 text-[11px] font-bold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white transition-colors"
+                                            @click="openBarcodeScannerForDraft(draft)"
+                                        >
+                                            <ScanBarcode class="size-3.5" />
+                                            <span>Scan Barcode HP</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#e04600]"
+                                            @click="addSerialToDraft(draft)"
+                                        >
+                                            <Plus class="size-3" />
+                                            <span>Tambah SN</span>
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1113,4 +1152,12 @@ function statusLabel(item: ItemOption): string {
             </div>
         </div>
     </Teleport>
+
+    <BarcodeScannerModal
+        v-model="showBarcodeScanner"
+        title="Scan Barcode Serial Number (SN)"
+        description="Scan barcode / QR Code pada perangkat atau dus menggunakan kamera HP"
+        :continuous="true"
+        @scan="onBarcodeScanned"
+    />
 </template>

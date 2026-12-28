@@ -3,12 +3,13 @@ import {
     Camera,
     Check,
     Flashlight,
+    Image as ImageIcon,
     RefreshCw,
     ScanBarcode,
+    Smartphone,
     Volume2,
     VolumeX,
     X,
-    Zap,
 } from '@lucide/vue';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -37,7 +38,10 @@ let scannerInstance: Html5Qrcode | null = null;
 
 const isStarting = ref(false);
 const isScanning = ref(false);
+const isDecodingFile = ref(false);
+const liveCameraUnsupported = ref(false);
 const errorMessage = ref<string | null>(null);
+const fileDecodeError = ref<string | null>(null);
 const manualCode = ref('');
 const soundEnabled = ref(true);
 const torchEnabled = ref(false);
@@ -45,6 +49,88 @@ const hasTorch = ref(false);
 const lastScanned = ref<string | null>(null);
 const scanCount = ref(0);
 const continuousMode = ref(props.continuous);
+
+const SUPPORTED_FORMATS = [
+    Html5QrcodeSupportedFormats.QR_CODE,
+    Html5QrcodeSupportedFormats.CODE_128,
+    Html5QrcodeSupportedFormats.CODE_39,
+    Html5QrcodeSupportedFormats.EAN_13,
+    Html5QrcodeSupportedFormats.EAN_8,
+    Html5QrcodeSupportedFormats.UPC_A,
+    Html5QrcodeSupportedFormats.UPC_E,
+    Html5QrcodeSupportedFormats.ITF,
+    Html5QrcodeSupportedFormats.DATA_MATRIX,
+    Html5QrcodeSupportedFormats.CODABAR,
+];
+
+function ensureScannerInstance(): Html5Qrcode {
+    if (!scannerInstance) {
+        scannerInstance = new Html5Qrcode(readerId, {
+            formatsToSupport: SUPPORTED_FORMATS,
+            verbose: false,
+        });
+    }
+    return scannerInstance;
+}
+
+async function onBarcodePhotoPicked(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    fileDecodeError.value = null;
+    isDecodingFile.value = true;
+    try {
+        // 1. Coba native BarcodeDetector API (sangat cepat & akurat di Chrome Android)
+        const NativeDetector = (window as any).BarcodeDetector;
+        if (NativeDetector) {
+            try {
+                const detector = new NativeDetector({
+                    formats: [
+                        'code_128',
+                        'code_39',
+                        'ean_13',
+                        'ean_8',
+                        'upc_a',
+                        'upc_e',
+                        'itf',
+                        'codabar',
+                        'qr_code',
+                        'data_matrix',
+                    ],
+                });
+                const bitmap = await createImageBitmap(file);
+                const results = await detector.detect(bitmap);
+                bitmap.close();
+                const firstVal = results?.[0]?.rawValue?.trim();
+                if (firstVal) {
+                    handleScanSuccess(firstVal);
+                    return;
+                }
+            } catch {
+                // Lanjut ke Html5Qrcode fallback
+            }
+        }
+
+        // 2. Fallback: Html5Qrcode.scanFile (mendukung semua browser & HTTP)
+        const inst = ensureScannerInstance();
+        if (inst.isScanning) {
+            await inst.stop();
+            isScanning.value = false;
+        }
+        const decoded = await inst.scanFile(file, false);
+        if (decoded && decoded.trim()) {
+            handleScanSuccess(decoded.trim());
+        } else {
+            fileDecodeError.value = 'Barcode tidak terbaca dari foto. Pastikan foto fokus, terang, dan barcode terlihat jelas.';
+        }
+    } catch {
+        fileDecodeError.value = 'Barcode tidak terdeteksi di foto tersebut. Coba foto lebih dekat & fokus, atau ketik manual di bawah.';
+    } finally {
+        isDecodingFile.value = false;
+    }
+}
 
 // Audio Beep menggunakan Web Audio API (offline & instant)
 function playBeep() {
@@ -111,14 +197,15 @@ function handleScanSuccess(decodedText: string) {
 
 async function startScanner() {
     errorMessage.value = null;
+    fileDecodeError.value = null;
+    liveCameraUnsupported.value = false;
     isStarting.value = true;
 
     await nextTick();
 
     try {
         if (!navigator?.mediaDevices?.getUserMedia) {
-            errorMessage.value =
-                'Akses kamera tidak didukung di browser ini. Pastikan menggunakan browser modern dan akses melalui HTTPS jika menggunakan HP.';
+            liveCameraUnsupported.value = true;
             isStarting.value = false;
             return;
         }
@@ -132,21 +219,11 @@ async function startScanner() {
             } catch {
                 // Ignore cleanup error
             }
+            scannerInstance = null;
         }
 
         scannerInstance = new Html5Qrcode(readerId, {
-            formatsToSupport: [
-                Html5QrcodeSupportedFormats.QR_CODE,
-                Html5QrcodeSupportedFormats.CODE_128,
-                Html5QrcodeSupportedFormats.CODE_39,
-                Html5QrcodeSupportedFormats.EAN_13,
-                Html5QrcodeSupportedFormats.EAN_8,
-                Html5QrcodeSupportedFormats.UPC_A,
-                Html5QrcodeSupportedFormats.UPC_E,
-                Html5QrcodeSupportedFormats.ITF,
-                Html5QrcodeSupportedFormats.DATA_MATRIX,
-                Html5QrcodeSupportedFormats.CODABAR,
-            ],
+            formatsToSupport: SUPPORTED_FORMATS,
             verbose: false,
         });
 
@@ -266,7 +343,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
         <div
             v-if="modelValue"
-            class="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-2 backdrop-blur-xs sm:p-4"
+            class="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-2 backdrop-blur-xs sm:p-4"
         >
             <div
                 class="relative flex max-h-[96vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xl transition-all"
@@ -292,13 +369,65 @@ onBeforeUnmount(() => {
                     </button>
                 </div>
 
-                <!-- Camera Viewport / Error State -->
-                <div class="relative flex flex-col items-center justify-center bg-black p-2 min-h-[300px]">
+                <!-- Camera Viewport / Native Phone Camera Mode -->
+                <div
+                    class="relative flex flex-col items-center justify-center bg-black p-2"
+                    :class="liveCameraUnsupported ? 'min-h-[210px]' : 'min-h-[300px]'"
+                >
                     <!-- Viewfinder element -->
                     <div
                         :id="readerId"
                         class="w-full max-w-[420px] overflow-hidden rounded-xl"
+                        :class="liveCameraUnsupported ? 'hidden' : ''"
                     ></div>
+
+                    <!-- Mode Kamera HP (HTTP / Tanpa Live Stream) -->
+                    <div
+                        v-if="liveCameraUnsupported"
+                        class="flex w-full flex-col items-center justify-center gap-3 p-4 text-center text-white"
+                    >
+                        <div class="flex size-12 items-center justify-center rounded-2xl bg-[#fb4f00]/20 text-[#fb4f00]">
+                            <ScanBarcode class="size-6" />
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-xs font-bold text-white">Scan Barcode via Kamera HP</p>
+                            <p class="max-w-xs text-[11px] text-slate-300">
+                                Foto barcode / QR Code pada perangkat atau dus menggunakan kamera HP, sistem akan membaca SN secara otomatis.
+                            </p>
+                        </div>
+                        <div class="flex w-full max-w-xs flex-col gap-2 sm:flex-row">
+                            <label
+                                class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#fb4f00] px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#e04600]"
+                                :class="isDecodingFile ? 'pointer-events-none opacity-60' : ''"
+                            >
+                                <Smartphone class="size-4" />
+                                <span>{{ isDecodingFile ? 'Membaca Barcode...' : 'Buka Kamera HP' }}</span>
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    class="hidden"
+                                    @change="onBarcodePhotoPicked"
+                                />
+                            </label>
+                            <label
+                                class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white hover:bg-white/20"
+                                :class="isDecodingFile ? 'pointer-events-none opacity-60' : ''"
+                            >
+                                <ImageIcon class="size-4" />
+                                <span>Galeri</span>
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    class="hidden"
+                                    @change="onBarcodePhotoPicked"
+                                />
+                            </label>
+                        </div>
+                        <p v-if="fileDecodeError" class="max-w-xs text-[11px] font-medium text-amber-300">
+                            {{ fileDecodeError }}
+                        </p>
+                    </div>
 
                     <!-- Loading Indicator -->
                     <div
@@ -382,17 +511,36 @@ onBeforeUnmount(() => {
                 <!-- Footer with Mode Toggle & Manual Input -->
                 <div class="flex flex-col gap-3 border-t border-border/70 bg-card p-3.5">
                     <!-- Mode switch: Scan Beruntun -->
-                    <div class="flex items-center justify-between text-xs">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <label class="flex items-center gap-2 cursor-pointer select-none">
                             <input
                                 v-model="continuousMode"
                                 type="checkbox"
                                 class="rounded border-border text-[#fb4f00] focus:ring-[#fb4f00]"
                             />
-                            <span class="font-medium text-foreground">Mode Scan Beruntun (Cepat tanpa tutup kamera)</span>
+                            <span class="font-medium text-foreground">Mode Scan Beruntun (tanpa tutup)</span>
                         </label>
-                        <span class="text-[11px] text-muted-foreground">{{ scanCount }} berhasil</span>
+                        <div class="flex items-center gap-2">
+                            <label
+                                v-if="!liveCameraUnsupported"
+                                class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-background px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-muted"
+                            >
+                                <Smartphone class="size-3 text-[#fb4f00]" />
+                                <span>{{ isDecodingFile ? 'Membaca...' : 'Foto Barcode' }}</span>
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    class="hidden"
+                                    @change="onBarcodePhotoPicked"
+                                />
+                            </label>
+                            <span class="text-[11px] text-muted-foreground">{{ scanCount }} berhasil</span>
+                        </div>
                     </div>
+                    <p v-if="!liveCameraUnsupported && fileDecodeError" class="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                        {{ fileDecodeError }}
+                    </p>
 
                     <!-- Manual Input Row (if barcode is dirty / damaged) -->
                     <form class="flex items-center gap-2" @submit.prevent="submitManual">
