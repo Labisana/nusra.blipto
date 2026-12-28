@@ -155,7 +155,7 @@ class DashboardController extends Controller
             ->get();
 
         $technicians = User::query()
-            ->whereIn('role', [Role::Teknisi, Role::TsRepresentative, Role::TsArea])
+            ->whereIn('role', [Role::CoordinatorTs, Role::Teknisi, Role::TsRepresentative, Role::TsArea])
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'role']);
 
