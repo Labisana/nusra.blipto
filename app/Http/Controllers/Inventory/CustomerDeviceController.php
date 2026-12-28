@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Inventory;
 
+use App\Enums\CustomerStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerDevice;
@@ -22,22 +23,33 @@ class CustomerDeviceController extends Controller
     {
         abort_if($request->user()->isTeknisi(), 403, 'Akses menu rekap perangkat tidak diizinkan untuk teknisi.');
 
-        $year = $request->input('year', date('Y'));
+        $year = $request->input('year', 'semua');
         $category = $request->input('category', 'semua');
         $status = $request->input('status', 'semua');
         $kondisi = $request->input('kondisi', 'semua');
         $cabang = $request->input('cabang', 'semua');
         $q = $request->string('q')->toString();
 
-        $query = CustomerDevice::query()
+        // Sinkron dengan Data Pelanggan: hanya perangkat dari pelanggan aktif (tidak terhapus & bukan Non-Aktif)
+        $activeCustomerFilter = static function ($customerQuery): void {
+            $customerQuery->whereNull('deleted_at')
+                ->where('status', '!=', CustomerStatus::NonAktif);
+        };
+
+        $baseActiveDevices = CustomerDevice::query()->whereHas('customer', $activeCustomerFilter);
+
+        $query = (clone $baseActiveDevices)
             ->with(['customer.btsBsc'])
             ->year($year)
             ->category($category)
             ->status($status)
             ->condition($kondisi)
             ->search($q)
-            ->when($cabang !== 'semua' && filled($cabang), function ($query) use ($cabang) {
-                $query->whereHas('customer', fn ($q) => $q->where('cabang', $cabang));
+            ->when($cabang !== 'semua' && filled($cabang), function ($query) use ($cabang, $activeCustomerFilter) {
+                $query->whereHas('customer', function ($q) use ($cabang, $activeCustomerFilter) {
+                    $activeCustomerFilter($q);
+                    $q->where('cabang', $cabang);
+                });
             })
             ->orderBy('tahun_pasang', 'desc')
             ->orderBy('customer_id')
@@ -67,23 +79,21 @@ class CustomerDeviceController extends Controller
             'keterangan' => $d->keterangan,
         ]);
 
-        // Ringkasan KPI Statistik
-        $allDevicesQuery = CustomerDevice::query();
-
+        // Ringkasan KPI Statistik (sinkron 100% dengan pelanggan aktif di Data Pelanggan)
         $stats = [
-            'total_perangkat' => CustomerDevice::query()->count(),
-            'total_aktif' => CustomerDevice::query()->where('category', 'aktif')->count(),
-            'total_pasif' => CustomerDevice::query()->where('category', 'pasif')->count(),
-            'total_pelanggan_berperangkat' => CustomerDevice::query()->distinct('customer_id')->count('customer_id'),
+            'total_perangkat' => (clone $baseActiveDevices)->count(),
+            'total_aktif' => (clone $baseActiveDevices)->where('category', 'aktif')->count(),
+            'total_pasif' => (clone $baseActiveDevices)->where('category', 'pasif')->count(),
+            'total_pelanggan_berperangkat' => (clone $baseActiveDevices)->distinct('customer_id')->count('customer_id'),
             'tahun_terpilih' => $year === 'semua' ? 'Semua Tahun' : (string) $year,
-            'tahun_aktif_count' => CustomerDevice::query()->year($year)->where('category', 'aktif')->count(),
-            'tahun_pasif_count' => CustomerDevice::query()->year($year)->where('category', 'pasif')->count(),
-            'kondisi_baik' => CustomerDevice::query()->year($year)->where('kondisi', 'Baik')->count(),
-            'kondisi_perlu_ganti' => CustomerDevice::query()->year($year)->whereIn('kondisi', ['Rusak', 'Perlu Penggantian'])->count(),
+            'tahun_aktif_count' => (clone $baseActiveDevices)->year($year)->where('category', 'aktif')->count(),
+            'tahun_pasif_count' => (clone $baseActiveDevices)->year($year)->where('category', 'pasif')->count(),
+            'kondisi_baik' => (clone $baseActiveDevices)->year($year)->where('kondisi', 'Baik')->count(),
+            'kondisi_perlu_ganti' => (clone $baseActiveDevices)->year($year)->whereIn('kondisi', ['Rusak', 'Perlu Penggantian'])->count(),
         ];
 
         // Daftar tahun yang ada di database untuk filter
-        $availableYears = CustomerDevice::query()
+        $availableYears = (clone $baseActiveDevices)
             ->select('tahun_pasang')
             ->distinct()
             ->orderBy('tahun_pasang', 'desc')
@@ -94,15 +104,16 @@ class CustomerDeviceController extends Controller
             array_unshift($availableYears, (int) date('Y'));
         }
 
-        // Daftar cabang
+        // Daftar cabang (hanya pelanggan aktif)
         $availableCabangs = Customer::query()
+            ->where('status', '!=', CustomerStatus::NonAktif)
             ->whereNotNull('cabang')
             ->distinct()
             ->pluck('cabang')
             ->toArray();
 
         // Breakdown per tahun (untuk tren grafik/rekap tahunan)
-        $rekapPerTahun = CustomerDevice::query()
+        $rekapPerTahun = (clone $baseActiveDevices)
             ->select('tahun_pasang', 'category', DB::raw('count(*) as count'), DB::raw('sum(jumlah) as total_qty'))
             ->groupBy('tahun_pasang', 'category')
             ->orderBy('tahun_pasang', 'desc')
@@ -132,18 +143,27 @@ class CustomerDeviceController extends Controller
     {
         abort_if($request->user()->isTeknisi(), 403, 'Akses menu rekap perangkat tidak diizinkan untuk teknisi.');
 
-        $year = $request->input('year', date('Y'));
+        $year = $request->input('year', 'semua');
         $category = $request->input('category', 'semua');
         $cabang = $request->input('cabang', 'semua');
         $q = $request->string('q')->toString();
 
+        $activeCustomerFilter = static function ($customerQuery): void {
+            $customerQuery->whereNull('deleted_at')
+                ->where('status', '!=', CustomerStatus::NonAktif);
+        };
+
         $devices = CustomerDevice::query()
+            ->whereHas('customer', $activeCustomerFilter)
             ->with(['customer'])
             ->year($year)
             ->category($category)
             ->search($q)
-            ->when($cabang !== 'semua' && filled($cabang), function ($query) use ($cabang) {
-                $query->whereHas('customer', fn ($q) => $q->where('cabang', $cabang));
+            ->when($cabang !== 'semua' && filled($cabang), function ($query) use ($cabang, $activeCustomerFilter) {
+                $query->whereHas('customer', function ($q) use ($cabang, $activeCustomerFilter) {
+                    $activeCustomerFilter($q);
+                    $q->where('cabang', $cabang);
+                });
             })
             ->orderBy('tahun_pasang', 'desc')
             ->orderBy('customer_id')
