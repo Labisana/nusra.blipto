@@ -226,9 +226,8 @@ class TechnicianActivityController extends Controller
         $avgDurationMinutes = $durations->count() > 0 ? (int) round($durations->avg()) : 0;
         $totalHours = (float) round($durations->sum() / 60, 1);
 
-        // Performa per teknisi
-        $allTechnicians = User::query()
-            ->whereIn('role', Role::technicianRoles())
+        // Performa per teknisi / coordinator yang dijadwalkan
+        $allTechnicians = User::techniciansForScheduler($request->user())
             ->when($deptTechIds !== null, fn ($q) => $q->whereIn('id', $deptTechIds))
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
@@ -537,10 +536,13 @@ class TechnicianActivityController extends Controller
             $query->where('division', $user->division);
             $label = $user->division;
         } else {
-            return [[], 'Departemen belum diatur'];
+            return [[(int) $user->id], 'Departemen belum diatur'];
         }
 
         $ids = $query->pluck('id')->map(fn ($id) => (int) $id)->all();
+        if (! in_array((int) $user->id, $ids, true)) {
+            $ids[] = (int) $user->id;
+        }
 
         return [$ids, $label];
     }

@@ -147,29 +147,43 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
-     * Daftar teknisi yang dapat dipilih saat menjadwalkan tugas.
-     * Untuk Coordinator Technical Support, otomatis dibatasi ke departemen / sub bagian yang sama.
+     * Daftar personel yang dapat dipilih saat menjadwalkan tugas:
+     * - SPV / Manager: seluruh teknisi + Coordinator Technical Support.
+     * - Coordinator Technical Support: dirinya sendiri + teknisi pada departemen / sub bagian yang sama.
+     * - Role lain: seluruh teknisi.
      *
      * @return Builder<self>
      */
     public static function techniciansForScheduler(?self $scheduler): Builder
     {
-        $query = static::query()->whereIn('role', Role::technicianRoles());
-
         if ($scheduler && $scheduler->isCoordinatorTs()) {
-            if (filled($scheduler->sub_division)) {
-                $query->where('sub_division', $scheduler->sub_division);
-                if (filled($scheduler->division)) {
-                    $query->where('division', $scheduler->division);
+            return static::query()->where(function (Builder $q) use ($scheduler): void {
+                // Coordinator selalu dapat memilih dirinya sendiri untuk penjadwalan
+                $q->where('id', $scheduler->id);
+
+                if (filled($scheduler->sub_division)) {
+                    $q->orWhere(function (Builder $sub) use ($scheduler): void {
+                        $sub->whereIn('role', Role::technicianRoles())
+                            ->where('sub_division', $scheduler->sub_division);
+                        if (filled($scheduler->division)) {
+                            $sub->where('division', $scheduler->division);
+                        }
+                    });
+                } elseif (filled($scheduler->division)) {
+                    $q->orWhere(function (Builder $sub) use ($scheduler): void {
+                        $sub->whereIn('role', Role::technicianRoles())
+                            ->where('division', $scheduler->division);
+                    });
                 }
-            } elseif (filled($scheduler->division)) {
-                $query->where('division', $scheduler->division);
-            } else {
-                $query->whereRaw('1 = 0');
-            }
+            });
         }
 
-        return $query;
+        $roles = Role::technicianRoles();
+        if ($scheduler && ($scheduler->isSpv() || $scheduler->isManager())) {
+            $roles[] = Role::CoordinatorTs;
+        }
+
+        return static::query()->whereIn('role', $roles);
     }
 
     /**
