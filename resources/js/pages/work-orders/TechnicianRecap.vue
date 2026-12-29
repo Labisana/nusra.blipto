@@ -87,6 +87,11 @@ type InstallationReport = {
 
 type ActivityItem = {
     id: number;
+    uid: string;
+    activity_type: string;
+    activity_type_label: string;
+    activity_type_badge: string;
+    detail_kegiatan: string;
     wo_number: string;
     status: string;
     status_label: string;
@@ -134,6 +139,7 @@ const props = defineProps<{
         date_to: string | null;
         technician_id: number | null;
         status: string;
+        activity_type?: string;
         q: string;
     };
 }>();
@@ -144,6 +150,7 @@ const dateFrom = ref(props.filters.date_from ?? '');
 const dateTo = ref(props.filters.date_to ?? '');
 const selectedTech = ref(props.filters.technician_id ? String(props.filters.technician_id) : '');
 const selectedStatus = ref(props.filters.status ?? 'semua');
+const selectedActivityType = ref(props.filters.activity_type ?? 'semua');
 const searchQuery = ref(props.filters.q ?? '');
 
 function applyFilters() {
@@ -155,6 +162,7 @@ function applyFilters() {
             date_to: period.value === 'custom' ? dateTo.value || undefined : undefined,
             technician_id: selectedTech.value || undefined,
             status: selectedStatus.value !== 'semua' ? selectedStatus.value : undefined,
+            activity_type: selectedActivityType.value !== 'semua' ? selectedActivityType.value : undefined,
             q: searchQuery.value || undefined,
         },
         { preserveState: true, preserveScroll: true },
@@ -181,6 +189,7 @@ function resetFilters() {
     dateTo.value = '';
     selectedTech.value = '';
     selectedStatus.value = 'semua';
+    selectedActivityType.value = 'semua';
     searchQuery.value = '';
     applyFilters();
 }
@@ -192,6 +201,7 @@ function exportCsv() {
     if (period.value === 'custom' && dateTo.value) params.append('date_to', dateTo.value);
     if (selectedTech.value) params.append('technician_id', selectedTech.value);
     if (selectedStatus.value && selectedStatus.value !== 'semua') params.append('status', selectedStatus.value);
+    if (selectedActivityType.value && selectedActivityType.value !== 'semua') params.append('activity_type', selectedActivityType.value);
     if (searchQuery.value) params.append('q', searchQuery.value);
 
     window.location.href = `/work-orders/rekap-kegiatan/export?${params.toString()}`;
@@ -231,6 +241,15 @@ const statusOptions = [
     { value: 'COMPLETED', label: 'Selesai' },
     { value: 'CANCELLED', label: 'Dibatalkan' },
 ];
+
+const activityTypeOptions = [
+    { value: 'semua', label: 'Semua Jenis Kegiatan' },
+    { value: 'WORK_ORDER', label: 'Work Order (Instalasi / Dismantle)' },
+    { value: 'PREVENTIVE_BTS', label: 'Preventive BTS/BSC' },
+    { value: 'REGULER_VISIT', label: 'Reguler Visit Pelanggan' },
+    { value: 'PREVENTIVE_INFRA', label: 'Preventive Infra FO' },
+    { value: 'MAINTENANCE', label: 'Maintenance' },
+];
 </script>
 
 <template>
@@ -250,12 +269,12 @@ const statusOptions = [
                     </span>
                 </div>
                 <p class="text-xs text-muted-foreground sm:text-sm">
-                    Monitoring produktivitas, jadwal tugas, durasi pengerjaan, dan material instalasi
+                    Monitoring seluruh kegiatan Work Order, Preventive BTS/BSC, Reguler Visit, Preventive Infra FO, dan Maintenance
                     <template v-if="departmentScope">
                         departemen <span class="font-semibold text-foreground">{{ departmentScope }}</span>.
                     </template>
                     <template v-else>
-                        seluruh teknisi.
+                        seluruh tim teknis.
                     </template>
                 </p>
             </div>
@@ -306,7 +325,7 @@ const statusOptions = [
                     <CheckCircle2 class="size-4" />
                 </div>
                 <p class="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">{{ kpi.completed }}</p>
-                <span class="text-[10px] text-emerald-600/80">Instalasi sukses</span>
+                <span class="text-[10px] text-emerald-600/80">Kegiatan selesai</span>
             </div>
 
             <div class="rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-4 shadow-2xs">
@@ -414,17 +433,30 @@ const statusOptions = [
             </div>
 
             <!-- Custom date range & filters row -->
-            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
                 <!-- Search Box -->
                 <div class="relative lg:col-span-2">
                     <Search class="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                     <input
                         v-model="searchQuery"
                         type="text"
-                        placeholder="Cari No. WO, nama pelanggan, CID, alamat..."
+                        placeholder="Cari No. WO/Tiket, pelanggan, BTS, segmen FO..."
                         class="h-10 w-full rounded-xl border border-border bg-background pr-4 pl-9 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:border-[#fb4f00] focus:outline-none"
                         @keydown.enter="applyFilters"
                     />
+                </div>
+
+                <!-- Jenis Kegiatan Filter -->
+                <div>
+                    <select
+                        v-model="selectedActivityType"
+                        class="h-10 w-full rounded-xl border border-border bg-background px-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
+                        @change="applyFilters"
+                    >
+                        <option v-for="at in activityTypeOptions" :key="at.value" :value="at.value">
+                            {{ at.label }}
+                        </option>
+                    </select>
                 </div>
 
                 <!-- Teknisi Filter -->
@@ -571,46 +603,58 @@ const statusOptions = [
                 <table class="w-full text-left text-xs">
                     <thead class="border-b border-border/80 bg-muted/40 font-bold text-muted-foreground uppercase text-[10px] tracking-wider">
                         <tr>
-                            <th class="px-4 py-3">No. WO & Jadwal</th>
-                            <th class="px-4 py-3">Pelanggan</th>
+                            <th class="px-4 py-3">Jenis Kegiatan & Ref</th>
+                            <th class="px-4 py-3">Pelanggan / Lokasi</th>
+                            <th class="px-4 py-3">Detail Kegiatan</th>
                             <th class="px-4 py-3">Teknisi Pelaksana</th>
                             <th class="px-4 py-3">Status & Durasi</th>
-                            <th class="px-4 py-3">Hasil Instalasi</th>
+                            <th class="px-4 py-3">Hasil Kegiatan</th>
                             <th class="px-4 py-3 text-right">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-border/60">
                         <tr
                             v-for="act in activities"
-                            :key="act.id"
+                            :key="act.uid"
                             class="hover:bg-muted/30 transition-colors"
                         >
-                            <!-- No. WO & Jadwal -->
-                            <td class="px-4 py-3.5">
-                                <span class="font-mono font-bold text-foreground block">{{ act.wo_number }}</span>
+                            <!-- Jenis Kegiatan & Ref -->
+                            <td class="px-4 py-3.5 align-top">
+                                <span
+                                    class="inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide"
+                                    :class="act.activity_type_badge"
+                                >
+                                    {{ act.activity_type_label }}
+                                </span>
+                                <span class="font-mono font-bold text-foreground block mt-1">{{ act.wo_number }}</span>
                                 <span class="text-[11px] text-muted-foreground block mt-0.5">
                                     Jadwal: {{ formatDateTime(act.scheduled_at) }}
                                 </span>
                             </td>
 
-                            <!-- Pelanggan & Lastmile -->
-                            <td class="px-4 py-3.5">
+                            <!-- Pelanggan / Lokasi -->
+                            <td class="px-4 py-3.5 align-top">
                                 <div class="font-bold text-foreground">{{ act.customer?.nama_pelanggan ?? '-' }}</div>
-                                <div class="flex items-center gap-1.5 mt-0.5">
+                                <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
                                     <span v-if="act.customer?.cid" class="font-mono text-[10px] text-muted-foreground">
-                                        CID: {{ act.customer.cid }}
+                                        {{ act.customer.cid }}
                                     </span>
                                     <span
+                                        v-if="act.customer?.lastmile"
                                         class="rounded px-1.5 py-0.2 text-[9px] font-extrabold uppercase"
                                         :class="
-                                            act.customer?.lastmile === 'PREVENTIVE BTS'
+                                            act.activity_type === 'PREVENTIVE_BTS'
                                                 ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                                                : act.customer?.lastmile === 'WIRELESS'
-                                                  ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                                                  : 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30'
+                                                : act.activity_type === 'PREVENTIVE_INFRA'
+                                                  ? 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/30'
+                                                  : act.activity_type === 'MAINTENANCE'
+                                                    ? 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/30'
+                                                    : act.customer?.lastmile === 'WIRELESS'
+                                                      ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                                      : 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30'
                                         "
                                     >
-                                        {{ act.customer?.lastmile ?? 'FO' }}
+                                        {{ act.customer.lastmile }}
                                     </span>
                                 </div>
                                 <p v-if="act.customer?.alamat" class="text-[11px] text-muted-foreground line-clamp-1 mt-0.5 max-w-xs">
@@ -618,8 +662,15 @@ const statusOptions = [
                                 </p>
                             </td>
 
+                            <!-- Detail Kegiatan -->
+                            <td class="px-4 py-3.5 align-top max-w-xs">
+                                <p class="text-xs font-medium text-foreground line-clamp-2 leading-relaxed">
+                                    {{ act.detail_kegiatan || '-' }}
+                                </p>
+                            </td>
+
                             <!-- Teknisi (Lead + Tim) -->
-                            <td class="px-4 py-3.5">
+                            <td class="px-4 py-3.5 align-top">
                                 <div v-if="act.assigned_technician" class="flex items-center gap-1 font-bold text-foreground">
                                     <User class="size-3 text-[#fb4f00]" />
                                     <span>{{ act.assigned_technician.name }}</span>
@@ -715,7 +766,13 @@ const statusOptions = [
                         <div class="flex items-center gap-2.5">
                             <CalendarClock class="size-6 text-[#fb4f00]" />
                             <div>
-                                <div class="flex items-center gap-2">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span
+                                        class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase"
+                                        :class="selectedActivity.activity_type_badge"
+                                    >
+                                        {{ selectedActivity.activity_type_label }}
+                                    </span>
                                     <h3 class="text-lg font-black text-foreground">{{ selectedActivity.wo_number }}</h3>
                                     <span
                                         class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase"
@@ -724,8 +781,8 @@ const statusOptions = [
                                         {{ selectedActivity.status_label }}
                                     </span>
                                 </div>
-                                <p class="text-xs text-muted-foreground">
-                                    Pelanggan: {{ selectedActivity.customer?.nama_pelanggan }} (CID: {{ selectedActivity.customer?.cid ?? '-' }})
+                                <p class="text-xs text-muted-foreground mt-0.5">
+                                    {{ selectedActivity.customer?.nama_pelanggan }} ({{ selectedActivity.customer?.cid ?? '-' }})
                                 </p>
                             </div>
                         </div>
@@ -739,6 +796,16 @@ const statusOptions = [
                     </div>
 
                     <div class="mt-5 space-y-6">
+                        <!-- Ringkasan Detail Kegiatan -->
+                        <div class="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-1.5 text-xs">
+                            <h4 class="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                                <Activity class="size-4 text-[#fb4f00]" />
+                                Detail Kegiatan
+                            </h4>
+                            <p class="text-xs font-medium text-foreground leading-relaxed">
+                                {{ selectedActivity.detail_kegiatan || '-' }}
+                            </p>
+                        </div>
                         <!-- Tim Teknisi & Timeline Grid -->
                         <div class="grid gap-4 sm:grid-cols-2">
                             <!-- Detail Teknisi -->
@@ -797,7 +864,7 @@ const statusOptions = [
                         <div class="rounded-2xl border border-border/70 bg-background/50 p-4 space-y-2 text-xs">
                             <h4 class="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
                                 <MapPin class="size-4 text-emerald-600" />
-                                Lokasi & Kontak Pelanggan
+                                Lokasi & Objek Kegiatan
                             </h4>
                             <div class="grid gap-2 sm:grid-cols-2 pt-1">
                                 <div>
@@ -822,7 +889,7 @@ const statusOptions = [
                             <div class="flex items-center justify-between border-b border-border/60 pb-3">
                                 <div class="flex items-center gap-2">
                                     <CheckCircle2 class="size-5 text-emerald-600" />
-                                    <h4 class="text-sm font-bold text-foreground">Laporan Hasil Instalasi</h4>
+                                    <h4 class="text-sm font-bold text-foreground">Laporan Hasil Kegiatan</h4>
                                 </div>
                                 <span
                                     class="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase"
