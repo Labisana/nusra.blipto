@@ -18,6 +18,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRole } from '@/composables/useRole';
+import { parseCoordinates } from '@/lib/parseCoordinates';
 
 defineOptions({
     layout: {
@@ -1066,18 +1067,7 @@ function submitImport() {
 // Input Item Infrastruktur dengan Koordinat (Dalam Form & Standalone)
 // -------------------------------------------------------------
 function parseLatLngString(raw: string): { lat: number; lng: number } | null {
-    const cleaned = raw.trim().replace(/[()]/g, '');
-    if (!cleaned) return null;
-    const parts = cleaned.split(/[\s,;]+/).filter(Boolean);
-    if (parts.length < 2) return null;
-    const lat = Number(parts[0]);
-    const lng = Number(parts[1]);
-    if (Number.isNaN(lat) || Number.isNaN(lng)) return null;
-    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
-    return {
-        lat: Math.round(lat * 1000000) / 1000000,
-        lng: Math.round(lng * 1000000) / 1000000,
-    };
+    return parseCoordinates(raw);
 }
 
 // A. Input koordinat di dalam modal Tambah / Edit Segmen
@@ -1090,7 +1080,7 @@ function addManualNodeByCoord() {
     manualNodeError.value = null;
     const parsed = parseLatLngString(manualNodeCoord.value);
     if (!parsed) {
-        manualNodeError.value = 'Format koordinat tidak valid. Gunakan format: -8.583300, 116.116700';
+        manualNodeError.value = 'Format koordinat tidak valid. Contoh: -8.583300, 116.116700 atau 8°37\'51.31"S 116° 9\'0.10"E';
         return;
     }
 
@@ -1151,7 +1141,7 @@ function submitCoordNode() {
     if (coordStringInput.value.trim() && (coordNodeForm.lat === '' || coordNodeForm.lng === '')) {
         const parsed = parseLatLngString(coordStringInput.value);
         if (!parsed) {
-            coordParseError.value = 'Format koordinat tidak valid. Contoh: -8.583300, 116.116700';
+            coordParseError.value = 'Format koordinat tidak valid. Contoh: -8.583300, 116.116700 atau 8°37\'51.31"S 116° 9\'0.10"E';
             return;
         }
         coordNodeForm.lat = parsed.lat;
@@ -1799,7 +1789,7 @@ function submitCoordNode() {
                             <input
                                 v-model="manualNodeCoord"
                                 type="text"
-                                placeholder="Lat, Lng (contoh: -8.5833, 116.1167)"
+                                placeholder="Contoh: -8.5833, 116.1167 atau 8°37'51.31&quot;S 116° 9'0.10&quot;E"
                                 class="h-7 flex-1 min-w-[190px] rounded-lg border border-border bg-background px-2 font-mono text-[11px] focus:border-[#fb4f00] focus:outline-none"
                             />
                             <button
@@ -2028,15 +2018,15 @@ function submitCoordNode() {
                     </div>
 
                     <div>
-                        <label class="text-xs font-semibold text-foreground">Tempel Koordinat (Lat, Lng)</label>
+                        <label class="text-xs font-semibold text-foreground">Tempel Koordinat (Desimal / DMS)</label>
                         <input
                             v-model="coordStringInput"
                             type="text"
-                            placeholder="Contoh: -8.583300, 116.116700"
+                            placeholder="Contoh: -8.583300, 116.116700 atau 8°37'51.31&quot;S 116° 9'0.10&quot;E"
                             class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 font-mono text-xs focus:border-[#fb4f00] focus:outline-none"
                             @input="onCoordStringInput"
                         />
-                        <p class="mt-0.5 text-[10px] text-muted-foreground">Tempel dari Google Maps untuk mengisi Latitude &amp; Longitude otomatis.</p>
+                        <p class="mt-0.5 text-[10px] text-muted-foreground">Mendukung format desimal Google Maps maupun DMS (Derajat Menit Detik) untuk mengisi Latitude &amp; Longitude otomatis.</p>
                     </div>
 
                     <div class="grid grid-cols-2 gap-3">

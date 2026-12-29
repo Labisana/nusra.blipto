@@ -21,6 +21,7 @@ import {
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { parseCoordinates } from '@/lib/parseCoordinates';
 
 type CoordPoint = [number, number];
 type MapNodeType = 'Tiang' | 'Slack' | 'ODC' | 'JB' | 'ODP';
@@ -500,24 +501,22 @@ function initMap() {
     renderAllLayers(true);
 }
 
-function setProspectCoords(lat: number, lng: number) {
+function setProspectCoords(lat: number, lng: number, updatePasteInput = true) {
     prospectForm.latitude = Number(lat.toFixed(7));
     prospectForm.longitude = Number(lng.toFixed(7));
-    coordPasteInput.value = `${prospectForm.latitude}, ${prospectForm.longitude}`;
+    if (updatePasteInput) {
+        coordPasteInput.value = `${prospectForm.latitude}, ${prospectForm.longitude}`;
+    }
     renderPreviewMarker();
 }
 
-function parsePastedCoords() {
+function parsePastedCoords(updatePasteInput = false) {
     const raw = coordPasteInput.value.trim();
     if (!raw) return;
-    const match = raw.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
-    if (!match) return;
-    const lat = parseFloat(match[1]);
-    const lng = parseFloat(match[2]);
-    if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-        setProspectCoords(lat, lng);
-        mainMap?.flyTo([lat, lng], Math.max(mainMap.getZoom(), 16), { duration: 0.6 });
-    }
+    const parsed = parseCoordinates(raw);
+    if (!parsed) return;
+    setProspectCoords(parsed.lat, parsed.lng, updatePasteInput);
+    mainMap?.flyTo([parsed.lat, parsed.lng], Math.max(mainMap.getZoom(), 16), { duration: 0.6 });
 }
 
 function useMyGps() {
@@ -1237,10 +1236,11 @@ onBeforeUnmount(() => {
                         <input
                             v-model="coordPasteInput"
                             type="text"
-                            placeholder="Tempel koordinat Google Maps, mis: -8.5833, 116.1167"
+                            placeholder="Tempel koordinat: -8.5833, 116.1167 atau 8°37'51.31&quot;S 116° 9'0.10&quot;E"
                             class="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs focus:border-[#fb4f00] focus:outline-none"
-                            @change="parsePastedCoords"
-                            @blur="parsePastedCoords"
+                            @input="parsePastedCoords(false)"
+                            @change="parsePastedCoords(false)"
+                            @blur="parsePastedCoords(false)"
                         />
 
                         <div class="grid grid-cols-2 gap-2">
