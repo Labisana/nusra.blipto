@@ -605,11 +605,14 @@ class RegularActivityController extends Controller
             })
             ->values();
 
+        $isMaintenanceInProgress = static fn (array $t): bool => str_contains(strtolower(trim((string) ($t['status_name'] ?? ''))), 'progress');
+        $isMaintenanceClosed = static fn (array $t): bool => in_array(strtolower(trim((string) ($t['status_name'] ?? ''))), ['resolved', 'closed', 'close', 'done'], true);
+
         $maintenanceSummary = [
             'total' => $allMaintenanceTickets->count(),
-            'open' => $allMaintenanceTickets->filter(fn (array $t) => in_array(strtolower($t['status_name']), ['open', 'new', 'pending'], true))->count(),
-            'in_progress' => $allMaintenanceTickets->filter(fn (array $t) => str_contains(strtolower($t['status_name']), 'progress'))->count(),
-            'resolved' => $allMaintenanceTickets->filter(fn (array $t) => in_array(strtolower($t['status_name']), ['resolved', 'closed', 'done'], true))->count(),
+            'open' => $allMaintenanceTickets->filter(fn (array $t) => ! $isMaintenanceInProgress($t) && ! $isMaintenanceClosed($t))->count(),
+            'in_progress' => $allMaintenanceTickets->filter($isMaintenanceInProgress)->count(),
+            'resolved' => $allMaintenanceTickets->filter($isMaintenanceClosed)->count(),
             'scheduled_local' => $allMaintenanceTickets->filter(fn (array $t) => filled($t['local_id']))->count(),
             'synced_at' => $portegoResult['synced_at'] ?? null,
             'error' => $portegoResult['error'] ?? null,
