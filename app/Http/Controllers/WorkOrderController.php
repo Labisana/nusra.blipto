@@ -29,7 +29,7 @@ class WorkOrderController extends Controller
 
         $query = WorkOrder::query()
             ->with([
-                'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,kontak,status,bts_bsc_id,odp,pon_port,radio_station,ap_sektor,jenis_router,onu_ont',
+                'customer:id,nama_pelanggan,cid,tipe_pelanggan,lastmile,alamat,koordinat,kontak,status,bts_bsc_id,odp,pon_port,radio_station,ap_sektor,jenis_router,onu_ont',
                 'assignedTechnician:id,name,email',
                 'creator:id,name',
                 'continuationAcknowledgedBy:id,name',
@@ -220,7 +220,7 @@ class WorkOrderController extends Controller
         $validated = $request->validate([
             'actual_finished_at' => ['nullable', 'date'],
             'technical_summary' => ['required', 'string', 'max:2000'],
-            'attachments' => ['required', 'array', 'min:1'],
+            'attachments' => $workOrder->isRequestVisit() ? ['nullable', 'array'] : ['required', 'array', 'min:1'],
             'attachments.*' => ['required', 'string'],
             'materials' => $workOrder->isRequestVisit() ? ['nullable', 'array'] : ['required', 'array', 'min:1'],
             'materials.*.item_id' => ['required', 'integer', 'exists:items,id'],
@@ -238,6 +238,7 @@ class WorkOrderController extends Controller
             'network_details.jumlah_ap' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'network_details.merk_ap' => ['nullable', 'string', 'max:100'],
             'network_details.tipe_ap' => ['nullable', 'string', 'max:100'],
+            'network_details.request_visit' => ['nullable', 'array'],
         ], [
             'attachments.required' => 'Dokumentasi foto wajib diunggah minimal 1 foto.',
             'attachments.min' => 'Dokumentasi foto wajib diunggah minimal 1 foto.',

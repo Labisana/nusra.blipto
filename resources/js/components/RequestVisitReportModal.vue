@@ -1,0 +1,1015 @@
+<script setup lang="ts">
+import { router } from '@inertiajs/vue3';
+import {
+    Camera,
+    CheckCircle2,
+    ChevronLeft,
+    ChevronRight,
+    FileDown,
+    FileText,
+    Plus,
+    Trash2,
+    UserCheck,
+    Wrench,
+    X,
+} from '@lucide/vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
+import {
+    generateRequestVisitWordDoc,
+    type RequestVisitDeviceRow,
+    type RequestVisitPhotoItem,
+} from '@/lib/requestVisitWordDoc';
+
+export type RequestVisitWorkOrder = {
+    id: number;
+    wo_number: string;
+    notes: string | null;
+    started_at: string | null;
+    customer: {
+        id: number;
+        nama_pelanggan: string;
+        cid: string | null;
+        alamat: string | null;
+        koordinat?: string | null;
+        lastmile?: string | null;
+        kontak?: string | null;
+    } | null;
+    assigned_technician?: { id: number; name: string; email: string } | null;
+    team_technicians?: { id: number; name: string; email: string }[];
+    latest_installation_report?: {
+        actual_finished_at?: string | null;
+        technical_summary?: string | null;
+        network_details?: Record<string, any> | null;
+    } | null;
+};
+
+const props = defineProps<{
+    open: boolean;
+    workOrder: RequestVisitWorkOrder | null;
+}>();
+
+const emit = defineEmits<{
+    (e: 'close'): void;
+    (e: 'submitted'): void;
+}>();
+
+const activeStep = ref<1 | 2 | 3 | 4>(1);
+const isGeneratingDoc = ref(false);
+const isSubmitting = ref(false);
+const errorMessage = ref('');
+const hasDownloadedDoc = ref(false);
+
+function toLocalDatetimeInput(raw?: string | null): string {
+    const d = raw ? new Date(raw) : new Date();
+    const valid = Number.isNaN(d.getTime()) ? new Date() : d;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${valid.getFullYear()}-${pad(valid.getMonth() + 1)}-${pad(valid.getDate())}T${pad(valid.getHours())}:${pad(valid.getMinutes())}`;
+}
+
+function emptyDeviceRow(): RequestVisitDeviceRow {
+    return {
+        nama_perangkat: '',
+        brand: '',
+        lokasi: '',
+        ip: '',
+        mac_address: '',
+        serial_number: '',
+        keterangan: '',
+        status: 'Terpasang',
+    };
+}
+
+const form = reactive({
+    // I. Supervisi BLiP
+    supervisiPerusahaan: 'PT Blip Integrator Provider',
+    supervisiNama: '',
+    supervisiJabatan: 'Technical Support',
+    // II. Vendor Pelaksana (opsional)
+    hasVendor: false,
+    vendorPerusahaan: '',
+    vendorNama: '',
+    vendorJabatan: '',
+    vendorEmail: '',
+    vendorNoTelp: '',
+    // Data Site & Pekerjaan
+    namaSite: '',
+    alamatSite: '',
+    koordinatSite: '',
+    ket: '',
+    kegiatan: '',
+    tanggalMulai: '',
+    tanggalSelesai: '',
+    lastmile: '',
+    // Form Visit Customer
+    permasalahan: '',
+    indikasi: '',
+    penyelesaian: '',
+    perubahanKonfigurasi: '',
+    // Penggantian Perangkat
+    hasDeviceReplacement: false,
+    replacedDevices: [] as RequestVisitDeviceRow[],
+});
+
+// Foto Dokumentasi (hanya di memori -> masuk Word .docx, tidak disimpan ke DB)
+type PhotoEntry = RequestVisitPhotoItem & { previewUrl: string | null };
+const visitPhotos = ref<PhotoEntry[]>([]);
+const captureKonfigurasiFile = ref<File | null>(null);
+const captureKonfigurasiPreview = ref<string | null>(null);
+const captureKonfigurasiCaption = ref('Capture Konfigurasi');
+
+const titikPenempatanApFile = ref<File | null>(null);
+const titikPenempatanApPreview = ref<string | null>(null);
+const titikPenempatanApCaption = ref('Titik Penempatan AP');
+
+// Camera modal state
+const cameraOpen = ref(false);
+const cameraTarget = ref<{ kind: 'visit'; index: number } | { kind: 'konfig' } | { kind: 'ap' } | null>(null);
+const cameraTitle = ref('');
+
+function revokeAllPreviews() {
+    for (const p of visitPhotos.value) {
+        if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    }
+    if (captureKonfigurasiPreview.value) URL.revokeObjectURL(captureKonfigurasiPreview.value);
+    if (titikPenempatanApPreview.value) URL.revokeObjectURL(titikPenempatanApPreview.value);
+}
+
+onBeforeUnmount(() => revokeAllPreviews());
+
+watch(
+    () => [props.open, props.workOrder?.id],
+    ([isOpen]) => {
+        if (!isOpen || !props.workOrder) return;
+        const wo = props.workOrder;
+        const saved = wo.latest_installation_report?.network_details?.request_visit ?? null;
+
+        activeStep.value = 1;
+        errorMessage.value = '';
+        hasDownloadedDoc.value = false;
+
+        // Sinkron nama teknisi (Lead + Tim Pendamping)
+        const techNames: string[] = [];
+        if (wo.assigned_technician?.name) techNames.push(wo.assigned_technician.name);
+        if (Array.isArray(wo.team_technicians)) {
+            for (const t of wo.team_technicians) {
+                if (t.name && !techNames.includes(t.name)) techNames.push(t.name);
+            }
+        }
+
+        form.supervisiPerusahaan = saved?.supervisiPerusahaan || 'PT Blip Integrator Provider';
+        form.supervisiNama = saved?.supervisiNama || techNames.join(', ');
+        form.supervisiJabatan = saved?.supervisiJabatan || 'Technical Support';
+
+        form.hasVendor = Boolean(saved?.hasVendor ?? false);
+        form.vendorPerusahaan = saved?.vendorPerusahaan || '';
+        form.vendorNama = saved?.vendorNama || '';
+        form.vendorJabatan = saved?.vendorJabatan || '';
+        form.vendorEmail = saved?.vendorEmail || '';
+        form.vendorNoTelp = saved?.vendorNoTelp || '';
+
+        form.namaSite = saved?.namaSite || wo.customer?.nama_pelanggan || '';
+        form.alamatSite = saved?.alamatSite || wo.customer?.alamat || '';
+        form.koordinatSite = saved?.koordinatSite || wo.customer?.koordinat || '';
+        form.lastmile = saved?.lastmile || wo.customer?.lastmile || 'FO';
+        form.ket = saved?.ket || '';
+        form.kegiatan = saved?.kegiatan || wo.notes || '';
+        form.tanggalMulai = saved?.tanggalMulai || toLocalDatetimeInput(wo.started_at);
+        form.tanggalSelesai = saved?.tanggalSelesai || toLocalDatetimeInput(wo.latest_installation_report?.actual_finished_at);
+
+        form.permasalahan = saved?.permasalahan || '';
+        form.indikasi = saved?.indikasi || '';
+        form.penyelesaian = saved?.penyelesaian || '';
+        form.perubahanKonfigurasi = saved?.perubahanKonfigurasi || '';
+
+        form.hasDeviceReplacement = Boolean(saved?.hasDeviceReplacement ?? false);
+        form.replacedDevices = Array.isArray(saved?.replacedDevices) && saved.replacedDevices.length > 0
+            ? saved.replacedDevices.map((r: any) => ({ ...emptyDeviceRow(), ...r }))
+            : [];
+
+        revokeAllPreviews();
+        visitPhotos.value = [
+            { id: `vp-${Date.now()}-1`, caption: 'Dokumentasi Visit 1', file: null, previewUrl: null },
+            { id: `vp-${Date.now()}-2`, caption: 'Dokumentasi Visit 2', file: null, previewUrl: null },
+        ];
+        captureKonfigurasiFile.value = null;
+        captureKonfigurasiPreview.value = null;
+        captureKonfigurasiCaption.value = 'Capture Konfigurasi';
+        titikPenempatanApFile.value = null;
+        titikPenempatanApPreview.value = null;
+        titikPenempatanApCaption.value = 'Titik Penempatan AP';
+    },
+    { immediate: true },
+);
+
+function addVisitPhotoSlot() {
+    const idx = visitPhotos.value.length + 1;
+    visitPhotos.value.push({
+        id: `vp-${Date.now()}-${idx}`,
+        caption: `Dokumentasi Visit ${idx}`,
+        file: null,
+        previewUrl: null,
+    });
+}
+
+function removeVisitPhotoSlot(index: number) {
+    const item = visitPhotos.value[index];
+    if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    visitPhotos.value.splice(index, 1);
+}
+
+function openCameraForVisit(index: number) {
+    cameraTarget.value = { kind: 'visit', index };
+    cameraTitle.value = visitPhotos.value[index]?.caption || `Dokumentasi Visit ${index + 1}`;
+    cameraOpen.value = true;
+}
+
+function openCameraForKonfig() {
+    cameraTarget.value = { kind: 'konfig' };
+    cameraTitle.value = captureKonfigurasiCaption.value || 'Capture Konfigurasi';
+    cameraOpen.value = true;
+}
+
+function openCameraForAp() {
+    cameraTarget.value = { kind: 'ap' };
+    cameraTitle.value = titikPenempatanApCaption.value || 'Titik Penempatan AP';
+    cameraOpen.value = true;
+}
+
+function handleCameraCaptured(file: File) {
+    const target = cameraTarget.value;
+    if (!target) return;
+
+    if (target.kind === 'visit') {
+        const slot = visitPhotos.value[target.index];
+        if (slot) {
+            if (slot.previewUrl) URL.revokeObjectURL(slot.previewUrl);
+            slot.file = file;
+            slot.previewUrl = URL.createObjectURL(file);
+        }
+    } else if (target.kind === 'konfig') {
+        if (captureKonfigurasiPreview.value) URL.revokeObjectURL(captureKonfigurasiPreview.value);
+        captureKonfigurasiFile.value = file;
+        captureKonfigurasiPreview.value = URL.createObjectURL(file);
+    } else if (target.kind === 'ap') {
+        if (titikPenempatanApPreview.value) URL.revokeObjectURL(titikPenempatanApPreview.value);
+        titikPenempatanApFile.value = file;
+        titikPenempatanApPreview.value = URL.createObjectURL(file);
+    }
+    cameraOpen.value = false;
+}
+
+function addDeviceRow() {
+    form.replacedDevices.push(emptyDeviceRow());
+}
+
+function removeDeviceRow(idx: number) {
+    form.replacedDevices.splice(idx, 1);
+}
+
+watch(
+    () => form.hasDeviceReplacement,
+    (enabled) => {
+        if (enabled && form.replacedDevices.length === 0) {
+            form.replacedDevices.push(emptyDeviceRow());
+        }
+    },
+);
+
+const totalUploadedPhotos = computed(() => {
+    let count = visitPhotos.value.filter((p) => p.file !== null).length;
+    if (captureKonfigurasiFile.value) count++;
+    if (titikPenempatanApFile.value) count++;
+    return count;
+});
+
+function buildDocPayload() {
+    return {
+        woNumber: props.workOrder?.wo_number || '',
+        supervisiPerusahaan: form.supervisiPerusahaan,
+        supervisiNama: form.supervisiNama,
+        supervisiJabatan: form.supervisiJabatan,
+        hasVendor: form.hasVendor,
+        vendorPerusahaan: form.vendorPerusahaan,
+        vendorNama: form.vendorNama,
+        vendorJabatan: form.vendorJabatan,
+        vendorEmail: form.vendorEmail,
+        vendorNoTelp: form.vendorNoTelp,
+        namaSite: form.namaSite,
+        alamatSite: form.alamatSite,
+        koordinatSite: form.koordinatSite,
+        ket: form.ket,
+        kegiatan: form.kegiatan,
+        tanggalMulai: form.tanggalMulai,
+        tanggalSelesai: form.tanggalSelesai,
+        lastmile: form.lastmile,
+        permasalahan: form.permasalahan,
+        indikasi: form.indikasi,
+        penyelesaian: form.penyelesaian,
+        perubahanKonfigurasi: form.perubahanKonfigurasi,
+        visitPhotos: visitPhotos.value.map((p) => ({ id: p.id, caption: p.caption, file: p.file })),
+        captureKonfigurasiFile: captureKonfigurasiFile.value,
+        captureKonfigurasiCaption: captureKonfigurasiCaption.value,
+        titikPenempatanApFile: titikPenempatanApFile.value,
+        titikPenempatanApCaption: titikPenempatanApCaption.value,
+        hasDeviceReplacement: form.hasDeviceReplacement,
+        replacedDevices: form.replacedDevices,
+    };
+}
+
+async function downloadWordDoc() {
+    errorMessage.value = '';
+    isGeneratingDoc.value = true;
+    try {
+        await generateRequestVisitWordDoc(buildDocPayload());
+        hasDownloadedDoc.value = true;
+    } catch (err: any) {
+        errorMessage.value = err?.message || 'Gagal membuat dokumen Word Request Visit.';
+    } finally {
+        isGeneratingDoc.value = false;
+    }
+}
+
+function submitReport() {
+    if (!props.workOrder) return;
+    errorMessage.value = '';
+
+    if (!form.kegiatan.trim()) {
+        errorMessage.value = 'Field Kegiatan pada Berita Acara wajib diisi.';
+        activeStep.value = 1;
+        return;
+    }
+    if (!form.penyelesaian.trim() && !form.permasalahan.trim()) {
+        errorMessage.value = 'Minimal isi Permasalahan atau Penyelesaian pada Form Visit Customer.';
+        activeStep.value = 2;
+        return;
+    }
+
+    const summaryParts = [
+        `Kegiatan: ${form.kegiatan.trim()}`,
+        form.permasalahan.trim() ? `Permasalahan: ${form.permasalahan.trim()}` : '',
+        form.indikasi.trim() ? `Indikasi: ${form.indikasi.trim()}` : '',
+        form.penyelesaian.trim() ? `Penyelesaian: ${form.penyelesaian.trim()}` : '',
+        form.perubahanKonfigurasi.trim() ? `Perubahan/Ket: ${form.perubahanKonfigurasi.trim()}` : '',
+    ].filter(Boolean);
+
+    isSubmitting.value = true;
+    router.post(
+        `/work-orders/${props.workOrder.id}/report`,
+        {
+            actual_finished_at: form.tanggalSelesai || toLocalDatetimeInput(),
+            technical_summary: summaryParts.join(' | ').slice(0, 1950),
+            attachments: [], // Foto hanya masuk ke dokumen Word (.docx), tidak disimpan ke DB
+            materials: [],
+            network_details: {
+                request_visit: {
+                    supervisiPerusahaan: form.supervisiPerusahaan,
+                    supervisiNama: form.supervisiNama,
+                    supervisiJabatan: form.supervisiJabatan,
+                    hasVendor: form.hasVendor,
+                    vendorPerusahaan: form.hasVendor ? form.vendorPerusahaan : null,
+                    vendorNama: form.hasVendor ? form.vendorNama : null,
+                    vendorJabatan: form.hasVendor ? form.vendorJabatan : null,
+                    vendorEmail: form.hasVendor ? form.vendorEmail : null,
+                    vendorNoTelp: form.hasVendor ? form.vendorNoTelp : null,
+                    namaSite: form.namaSite,
+                    alamatSite: form.alamatSite,
+                    koordinatSite: form.koordinatSite,
+                    ket: form.ket,
+                    kegiatan: form.kegiatan,
+                    tanggalMulai: form.tanggalMulai,
+                    tanggalSelesai: form.tanggalSelesai,
+                    lastmile: form.lastmile,
+                    permasalahan: form.permasalahan,
+                    indikasi: form.indikasi,
+                    penyelesaian: form.penyelesaian,
+                    perubahanKonfigurasi: form.perubahanKonfigurasi,
+                    hasDeviceReplacement: form.hasDeviceReplacement,
+                    replacedDevices: form.hasDeviceReplacement ? form.replacedDevices : [],
+                },
+            },
+        },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                isSubmitting.value = false;
+                emit('submitted');
+                emit('close');
+            },
+            onError: (errors) => {
+                isSubmitting.value = false;
+                const firstErr = Object.values(errors)[0];
+                errorMessage.value = typeof firstErr === 'string' ? firstErr : 'Gagal mengirim laporan Request Visit.';
+            },
+        },
+    );
+}
+</script>
+
+<template>
+    <Teleport to="body">
+        <div
+            v-if="open && workOrder"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs"
+        >
+            <div class="relative flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-border/80 bg-card shadow-2xl">
+                <!-- Header -->
+                <div class="flex items-center justify-between border-b border-border/70 px-5 py-4">
+                    <div class="flex items-center gap-2.5">
+                        <div class="flex size-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                            <UserCheck class="size-5" />
+                        </div>
+                        <div>
+                            <h3 class="text-base font-extrabold text-foreground">
+                                Berita Acara & Dokumentasi Request Visit
+                            </h3>
+                            <p class="text-xs text-muted-foreground">
+                                {{ workOrder.wo_number }} · {{ workOrder.customer?.nama_pelanggan }}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-xl p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        @click="emit('close')"
+                    >
+                        <X class="size-5" />
+                    </button>
+                </div>
+
+                <!-- Step Indicator -->
+                <div class="flex flex-wrap items-center gap-1.5 border-b border-border/60 bg-muted/30 px-5 py-2.5 text-[11px] font-bold">
+                    <button
+                        type="button"
+                        class="rounded-xl px-3 py-1.5 transition-all"
+                        :class="activeStep === 1 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
+                        @click="activeStep = 1"
+                    >
+                        1. Berita Acara & Site
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded-xl px-3 py-1.5 transition-all"
+                        :class="activeStep === 2 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
+                        @click="activeStep = 2"
+                    >
+                        2. Form Visit Customer
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded-xl px-3 py-1.5 transition-all"
+                        :class="activeStep === 3 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
+                        @click="activeStep = 3"
+                    >
+                        3. Dokumentasi & Perangkat
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded-xl px-3 py-1.5 transition-all"
+                        :class="activeStep === 4 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
+                        @click="activeStep = 4"
+                    >
+                        4. Unduh Word & Kirim
+                    </button>
+                </div>
+
+                <!-- Body -->
+                <div class="flex-1 overflow-y-auto px-5 py-4 space-y-4 text-xs">
+                    <div
+                        v-if="errorMessage"
+                        class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                    >
+                        {{ errorMessage }}
+                    </div>
+
+                    <!-- STEP 1: BERITA ACARA & DATA SITE -->
+                    <div v-if="activeStep === 1" class="space-y-4">
+                        <!-- I. Supervisi BLiP -->
+                        <div class="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-3">
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                                I. Supervisi BLiP
+                            </h4>
+                            <div class="grid gap-3 sm:grid-cols-3">
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Perusahaan</label>
+                                    <input
+                                        v-model="form.supervisiPerusahaan"
+                                        type="text"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Nama Teknisi (Sinkron)</label>
+                                    <input
+                                        v-model="form.supervisiNama"
+                                        type="text"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs font-semibold focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Jabatan</label>
+                                    <input
+                                        v-model="form.supervisiJabatan"
+                                        type="text"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- II. Vendor Pelaksana (Opsional) -->
+                        <div class="rounded-2xl border border-border/70 bg-muted/20 p-4 space-y-3">
+                            <label class="flex cursor-pointer items-center justify-between">
+                                <span class="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                                    II. Vendor Pelaksana (Opsional)
+                                </span>
+                                <span class="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+                                    <input
+                                        v-model="form.hasVendor"
+                                        type="checkbox"
+                                        class="size-4 rounded border-border accent-[#fb4f00]"
+                                    />
+                                    <span>Ada Vendor Pelaksana</span>
+                                </span>
+                            </label>
+
+                            <div v-if="form.hasVendor" class="grid gap-3 sm:grid-cols-2 pt-1">
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Perusahaan Vendor</label>
+                                    <input
+                                        v-model="form.vendorPerusahaan"
+                                        type="text"
+                                        placeholder="Nama perusahaan vendor..."
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Nama</label>
+                                    <input
+                                        v-model="form.vendorNama"
+                                        type="text"
+                                        placeholder="Nama PIC vendor..."
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Jabatan</label>
+                                    <input
+                                        v-model="form.vendorJabatan"
+                                        type="text"
+                                        placeholder="Jabatan..."
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Email</label>
+                                    <input
+                                        v-model="form.vendorEmail"
+                                        type="email"
+                                        placeholder="email@vendor.com"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="text-[11px] font-semibold text-muted-foreground">No Telp</label>
+                                    <input
+                                        v-model="form.vendorNoTelp"
+                                        type="text"
+                                        placeholder="08xxxxxxxxxx"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Data Site & Pekerjaan -->
+                        <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                                Informasi Site & Pekerjaan
+                            </h4>
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Nama Site (Sinkron Pelanggan)</label>
+                                    <input
+                                        v-model="form.namaSite"
+                                        type="text"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-muted/30 px-3 text-xs font-semibold focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Lastmile (Sinkron Pelanggan)</label>
+                                    <input
+                                        v-model="form.lastmile"
+                                        type="text"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-muted/30 px-3 text-xs font-semibold focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Alamat Site (Sinkron Pelanggan)</label>
+                                    <input
+                                        v-model="form.alamatSite"
+                                        type="text"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-muted/30 px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Koordinat Site (Sinkron Pelanggan)</label>
+                                    <input
+                                        v-model="form.koordinatSite"
+                                        type="text"
+                                        placeholder="-8.5833, 116.1167"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-muted/30 px-3 font-mono text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Ket (Input Manual)</label>
+                                    <input
+                                        v-model="form.ket"
+                                        type="text"
+                                        placeholder="Keterangan singkat..."
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div class="sm:col-span-2">
+                                    <label class="text-[11px] font-bold text-foreground">
+                                        Kegiatan * <span class="font-normal text-muted-foreground">(otomatis dicetak tebal / bold di Berita Acara)</span>
+                                    </label>
+                                    <input
+                                        v-model="form.kegiatan"
+                                        type="text"
+                                        placeholder="Contoh: Request Visit Rekonfigurasi Jaringan & Penambahan Access Point"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs font-bold focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Tanggal Mulai Pekerjaan (s/d Jam & Menit)</label>
+                                    <input
+                                        v-model="form.tanggalMulai"
+                                        type="datetime-local"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Tanggal Selesai Pekerjaan (s/d Jam & Menit)</label>
+                                    <input
+                                        v-model="form.tanggalSelesai"
+                                        type="datetime-local"
+                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- STEP 2: FORM VISIT CUSTOMER -->
+                    <div v-if="activeStep === 2" class="space-y-4">
+                        <div class="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs">
+                            <p class="font-extrabold text-amber-800 dark:text-amber-300">DATA PELAKSANA MAINTENANCE (Otomatis Sinkron)</p>
+                            <div class="mt-1.5 grid gap-1 sm:grid-cols-3 text-[11px] text-muted-foreground">
+                                <span>Pelaksana: <strong class="text-foreground">{{ form.supervisiNama || '-' }}</strong></span>
+                                <span>Mulai: <strong class="text-foreground">{{ form.tanggalMulai.replace('T', ' ') || '-' }}</strong></span>
+                                <span>Selesai: <strong class="text-foreground">{{ form.tanggalSelesai.replace('T', ' ') || '-' }}</strong></span>
+                            </div>
+                        </div>
+
+                        <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                                Kegiatan Maintenance / Visit
+                            </h4>
+                            <div>
+                                <label class="text-[11px] font-bold text-foreground">Permasalahan *</label>
+                                <textarea
+                                    v-model="form.permasalahan"
+                                    rows="2"
+                                    placeholder="Jelaskan permasalahan atau kebutuhan kunjungan dari pelanggan..."
+                                    class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                ></textarea>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-foreground">Indikasi</label>
+                                <textarea
+                                    v-model="form.indikasi"
+                                    rows="2"
+                                    placeholder="Hasil pengecekan awal / indikasi penyebab..."
+                                    class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                ></textarea>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-foreground">Penyelesaian *</label>
+                                <textarea
+                                    v-model="form.penyelesaian"
+                                    rows="3"
+                                    placeholder="Langkah penanganan dan hasil akhir pengujian..."
+                                    class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                ></textarea>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-foreground">Perubahan Konfigurasi / Keterangan Tambahan</label>
+                                <textarea
+                                    v-model="form.perubahanKonfigurasi"
+                                    rows="2"
+                                    placeholder="Catat perubahan IP, VLAN, SSID, routing, atau keterangan tambahan lainnya..."
+                                    class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                ></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- STEP 3: DOKUMENTASI VISIT & PENGGANTIAN PERANGKAT -->
+                    <div v-if="activeStep === 3" class="space-y-4">
+                        <!-- Grid Foto Dokumentasi Visit -->
+                        <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground">
+                                        Dokumentasi Visit (Masuk ke Word .docx)
+                                    </h4>
+                                    <p class="text-[11px] text-muted-foreground">
+                                        Foto otomatis ber-watermark Geo BLiP dan langsung disisipkan ke dokumen Word (tanpa membebani database).
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#e04700]"
+                                    @click="addVisitPhotoSlot"
+                                >
+                                    <Plus class="size-3.5" />
+                                    <span>Tambah Foto</span>
+                                </button>
+                            </div>
+
+                            <div class="grid gap-3 sm:grid-cols-2">
+                                <div
+                                    v-for="(slot, idx) in visitPhotos"
+                                    :key="slot.id"
+                                    class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2"
+                                >
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-bold text-muted-foreground">Foto #{{ idx + 1 }}</span>
+                                        <button
+                                            v-if="visitPhotos.length > 1"
+                                            type="button"
+                                            class="text-rose-500 hover:text-rose-600"
+                                            @click="removeVisitPhotoSlot(idx)"
+                                        >
+                                            <Trash2 class="size-3.5" />
+                                        </button>
+                                    </div>
+
+                                    <div
+                                        v-if="slot.previewUrl"
+                                        class="relative overflow-hidden rounded-lg border border-border bg-black/5"
+                                    >
+                                        <img :src="slot.previewUrl" alt="Preview" class="h-36 w-full object-cover" />
+                                        <button
+                                            type="button"
+                                            class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 text-[10px] font-bold text-white hover:bg-black"
+                                            @click="openCameraForVisit(idx)"
+                                        >
+                                            <Camera class="size-3" /> Ganti
+                                        </button>
+                                    </div>
+                                    <button
+                                        v-else
+                                        type="button"
+                                        class="flex h-28 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-background text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]"
+                                        @click="openCameraForVisit(idx)"
+                                    >
+                                        <Camera class="size-5" />
+                                        <span class="text-[11px] font-semibold">Ambil / Pilih Foto</span>
+                                    </button>
+
+                                    <input
+                                        v-model="slot.caption"
+                                        type="text"
+                                        placeholder="Keterangan Gambar..."
+                                        class="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                            </div>
+
+                            <!-- Capture Konfigurasi & Titik Penempatan AP -->
+                            <div class="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border/60">
+                                <div class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2">
+                                    <span class="text-[11px] font-bold text-foreground block">Capture Konfigurasi</span>
+                                    <div v-if="captureKonfigurasiPreview" class="relative overflow-hidden rounded-lg border border-border">
+                                        <img :src="captureKonfigurasiPreview" alt="Capture Konfigurasi" class="h-32 w-full object-cover" />
+                                        <button
+                                            type="button"
+                                            class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 text-[10px] font-bold text-white"
+                                            @click="openCameraForKonfig"
+                                        >
+                                            <Camera class="size-3" /> Ganti
+                                        </button>
+                                    </div>
+                                    <button
+                                        v-else
+                                        type="button"
+                                        class="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-background text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]"
+                                        @click="openCameraForKonfig"
+                                    >
+                                        <Camera class="size-5" />
+                                        <span class="text-[11px] font-semibold">Upload Capture Konfigurasi</span>
+                                    </button>
+                                    <input
+                                        v-model="captureKonfigurasiCaption"
+                                        type="text"
+                                        class="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+
+                                <div class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2">
+                                    <span class="text-[11px] font-bold text-foreground block">Titik Penempatan AP</span>
+                                    <div v-if="titikPenempatanApPreview" class="relative overflow-hidden rounded-lg border border-border">
+                                        <img :src="titikPenempatanApPreview" alt="Titik Penempatan AP" class="h-32 w-full object-cover" />
+                                        <button
+                                            type="button"
+                                            class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 text-[10px] font-bold text-white"
+                                            @click="openCameraForAp"
+                                        >
+                                            <Camera class="size-3" /> Ganti
+                                        </button>
+                                    </div>
+                                    <button
+                                        v-else
+                                        type="button"
+                                        class="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-background text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]"
+                                        @click="openCameraForAp"
+                                    >
+                                        <Camera class="size-5" />
+                                        <span class="text-[11px] font-semibold">Upload Titik Penempatan AP</span>
+                                    </button>
+                                    <input
+                                        v-model="titikPenempatanApCaption"
+                                        type="text"
+                                        class="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Penggantian Perangkat (Opsional) -->
+                        <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
+                            <label class="flex cursor-pointer items-center justify-between">
+                                <span class="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                                    <Wrench class="size-4 text-[#fb4f00]" />
+                                    Penggantian Perangkat (Opsional)
+                                </span>
+                                <span class="inline-flex items-center gap-2 text-xs font-semibold text-foreground">
+                                    <input
+                                        v-model="form.hasDeviceReplacement"
+                                        type="checkbox"
+                                        class="size-4 rounded border-border accent-[#fb4f00]"
+                                    />
+                                    <span>Ada Penggantian Perangkat</span>
+                                </span>
+                            </label>
+
+                            <div v-if="form.hasDeviceReplacement" class="space-y-3 pt-1">
+                                <div
+                                    v-for="(dev, dIdx) in form.replacedDevices"
+                                    :key="dIdx"
+                                    class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2"
+                                >
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-extrabold text-foreground">Perangkat #{{ dIdx + 1 }}</span>
+                                        <button
+                                            v-if="form.replacedDevices.length > 1"
+                                            type="button"
+                                            class="text-rose-500 hover:text-rose-600"
+                                            @click="removeDeviceRow(dIdx)"
+                                        >
+                                            <Trash2 class="size-3.5" />
+                                        </button>
+                                    </div>
+                                    <div class="grid gap-2 sm:grid-cols-4">
+                                        <input v-model="dev.nama_perangkat" type="text" placeholder="Nama Perangkat" class="h-8 rounded-lg border border-border bg-background px-2 text-xs" />
+                                        <input v-model="dev.brand" type="text" placeholder="Brand" class="h-8 rounded-lg border border-border bg-background px-2 text-xs" />
+                                        <input v-model="dev.lokasi" type="text" placeholder="Lokasi" class="h-8 rounded-lg border border-border bg-background px-2 text-xs" />
+                                        <input v-model="dev.ip" type="text" placeholder="IP Address" class="h-8 rounded-lg border border-border bg-background px-2 font-mono text-xs" />
+                                        <input v-model="dev.mac_address" type="text" placeholder="MAC Address" class="h-8 rounded-lg border border-border bg-background px-2 font-mono text-xs" />
+                                        <input v-model="dev.serial_number" type="text" placeholder="Serial Number" class="h-8 rounded-lg border border-border bg-background px-2 font-mono text-xs" />
+                                        <input v-model="dev.keterangan" type="text" placeholder="Keterangan" class="h-8 rounded-lg border border-border bg-background px-2 text-xs" />
+                                        <input v-model="dev.status" type="text" placeholder="Status (Terpasang/Rusak)" class="h-8 rounded-lg border border-border bg-background px-2 text-xs" />
+                                    </div>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-xl border border-dashed border-[#fb4f00] px-3 py-1.5 text-xs font-bold text-[#fb4f00] hover:bg-[#fb4f00]/5"
+                                    @click="addDeviceRow"
+                                >
+                                    <Plus class="size-3.5" />
+                                    <span>Tambah Baris Perangkat</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- STEP 4: UNDUH WORD & KIRIM LAPORAN -->
+                    <div v-if="activeStep === 4" class="space-y-4">
+                        <div class="rounded-2xl border border-border/80 bg-muted/20 p-4 space-y-2">
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                                <FileText class="size-4 text-[#fb4f00]" />
+                                Ringkasan Berita Acara Request Visit
+                            </h4>
+                            <div class="grid gap-1.5 sm:grid-cols-2 text-xs">
+                                <div><span class="text-muted-foreground">Nama Site:</span> <strong class="text-foreground">{{ form.namaSite || '-' }}</strong></div>
+                                <div><span class="text-muted-foreground">Teknisi:</span> <strong class="text-foreground">{{ form.supervisiNama || '-' }}</strong></div>
+                                <div><span class="text-muted-foreground">Lastmile:</span> <strong class="text-foreground">{{ form.lastmile || '-' }}</strong></div>
+                                <div><span class="text-muted-foreground">Vendor Pelaksana:</span> <strong class="text-foreground">{{ form.hasVendor ? (form.vendorPerusahaan || 'Ada') : 'Tidak Ada' }}</strong></div>
+                                <div class="sm:col-span-2"><span class="text-muted-foreground">Kegiatan:</span> <strong class="text-foreground">{{ form.kegiatan || '-' }}</strong></div>
+                                <div><span class="text-muted-foreground">Foto Dokumentasi:</span> <strong class="text-foreground">{{ totalUploadedPhotos }} foto siap masuk Word</strong></div>
+                                <div><span class="text-muted-foreground">Penggantian Perangkat:</span> <strong class="text-foreground">{{ form.hasDeviceReplacement ? `${form.replacedDevices.length} perangkat` : 'Tidak Ada' }}</strong></div>
+                            </div>
+                        </div>
+
+                        <div class="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <p class="text-xs font-extrabold text-sky-700 dark:text-sky-300">
+                                    1. Unduh Berita Acara Dokumentasi Request Visit (.docx)
+                                </p>
+                                <p class="text-[11px] text-muted-foreground mt-0.5">
+                                    Menggunakan template resmi header & footer BLiP beserta seluruh foto dokumentasi.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                :disabled="isGeneratingDoc"
+                                class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-sky-500 disabled:opacity-50"
+                                @click="downloadWordDoc"
+                            >
+                                <FileDown class="size-4" />
+                                <span>{{ isGeneratingDoc ? 'Membuat Word...' : hasDownloadedDoc ? 'Unduh Ulang Word (.docx)' : 'Unduh Word (.docx)' }}</span>
+                            </button>
+                        </div>
+
+                        <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+                            <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                                2. Kirim Laporan Penyelesaian ke Supervisor
+                            </p>
+                            <p class="text-[11px] text-muted-foreground mt-0.5">
+                                Data ringkasan kegiatan akan disimpan ke sistem untuk verifikasi SPV dan masuk ke Rekap Kegiatan Teknisi.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Footer Navigation (Previous / Next / Submit) -->
+                <div class="flex items-center justify-between gap-2 border-t border-border/70 bg-muted/20 px-5 py-3.5">
+                    <button
+                        v-if="activeStep > 1"
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                        @click="activeStep = (activeStep - 1) as 1 | 2 | 3 | 4"
+                    >
+                        <ChevronLeft class="size-4" />
+                        <span>Sebelumnya</span>
+                    </button>
+                    <button
+                        v-else
+                        type="button"
+                        class="rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                        @click="emit('close')"
+                    >
+                        Batal
+                    </button>
+
+                    <div class="flex items-center gap-2">
+                        <button
+                            v-if="activeStep < 4"
+                            type="button"
+                            class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#e04700]"
+                            @click="activeStep = (activeStep + 1) as 1 | 2 | 3 | 4"
+                        >
+                            <span>Selanjutnya</span>
+                            <ChevronRight class="size-4" />
+                        </button>
+                        <button
+                            v-else
+                            type="button"
+                            :disabled="isSubmitting"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-500 disabled:opacity-50"
+                            @click="submitReport"
+                        >
+                            <CheckCircle2 class="size-4" />
+                            <span>{{ isSubmitting ? 'Mengirim...' : 'Kirim Laporan Request Visit' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kamera Geo Otomatis BLiP -->
+        <ConotaCameraModal
+            :open="cameraOpen"
+            :site-name="form.namaSite || workOrder?.customer?.nama_pelanggan || ''"
+            :site-address="form.alamatSite || workOrder?.customer?.alamat || ''"
+            :item-label="cameraTitle"
+            :officers="form.supervisiNama || ''"
+            :reference-code="workOrder?.wo_number || ''"
+            @close="cameraOpen = false"
+            @captured="handleCameraCaptured"
+        />
+    </Teleport>
+</template>

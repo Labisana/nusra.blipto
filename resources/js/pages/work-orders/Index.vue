@@ -27,6 +27,7 @@ import {
     X,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import RequestVisitReportModal from '@/components/RequestVisitReportModal.vue';
 import { useRole } from '@/composables/useRole';
 
 defineOptions({
@@ -46,6 +47,7 @@ type Customer = {
     tipe_pelanggan: string;
     lastmile?: string | null;
     alamat: string | null;
+    koordinat?: string | null;
     kontak: string | null;
     status: string;
 };
@@ -375,9 +377,18 @@ function autoSyncAllWarehouseItems() {
 const showStockRequiredModal = ref(false);
 const activeWoForStockRequired = ref<WorkOrderRow | null>(null);
 
+const showRequestVisitModal = ref(false);
+const activeWoForRequestVisit = ref<WorkOrderRow | null>(null);
+
 function handleReportClick(wo: WorkOrderRow) {
     if (wo.status !== 'IN_PROGRESS' && wo.status !== 'REVISION_NEEDED') {
         alert('Pekerjaan harus dimulai terlebih dahulu (Mulai Eksekusi) sebelum mengirim laporan penyelesaian.');
+        return;
+    }
+
+    if (wo.is_request_visit || wo.type === 'REQUEST_VISIT') {
+        activeWoForRequestVisit.value = wo;
+        showRequestVisitModal.value = true;
         return;
     }
 
@@ -2301,5 +2312,12 @@ function statusBadge(status: string) {
                 </div>
             </div>
         </Teleport>
+        <!-- MODAL: Berita Acara & Dokumentasi Request Visit (Teknisi) -->
+        <RequestVisitReportModal
+            :open="showRequestVisitModal"
+            :work-order="activeWoForRequestVisit"
+            @close="showRequestVisitModal = false"
+            @submitted="showRequestVisitModal = false"
+        />
     </div>
 </template>
