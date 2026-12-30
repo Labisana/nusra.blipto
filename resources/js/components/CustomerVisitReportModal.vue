@@ -159,12 +159,7 @@ function makeInitialLastmileSlots(): PhotoSlot[] {
 }
 
 function makeInitialManageSlots(): PhotoSlot[] {
-    return [
-        { key: 'ap_1', label: 'AP-1', editable: true, file: null, preview: null },
-        { key: 'ap_2', label: 'AP-2', editable: true, file: null, preview: null },
-        { key: 'switch_1', label: 'Switch-1', editable: true, file: null, preview: null },
-        { key: 'manage_other', label: 'Perangkat Manage Service Lainnya', editable: true, file: null, preview: null },
-    ];
+    return [];
 }
 
 function makeInitialLampiranSlots(): PhotoSlot[] {
@@ -291,6 +286,27 @@ function addManageSlot() {
         file: null,
         preview: null,
     });
+}
+
+function onManageMultipleFilesPicked(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const files = input.files;
+    if (!files || files.length === 0) return;
+
+    const baseTime = Date.now();
+    Array.from(files).forEach((file, idx) => {
+        const nextNum = manageSlots.value.length + 1;
+        manageSlots.value.push({
+            key: `manage_multi_${baseTime}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            label: `Item Manage Service ${nextNum}`,
+            editable: true,
+            removable: true,
+            file,
+            preview: URL.createObjectURL(file),
+        });
+    });
+
+    input.value = '';
 }
 
 function removeManageSlot(key: string) {
@@ -847,6 +863,20 @@ function submitReport() {
                                 <input v-model="metaForm.hasManageService" type="checkbox" class="accent-[#fb4f00]" />
                                 <span>Ada Manage Service / Hotspot</span>
                             </label>
+                            <label
+                                v-if="metaForm.hasManageService"
+                                class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-sky-500"
+                            >
+                                <Upload class="size-3.5" />
+                                <span>Upload Multiple Foto</span>
+                                <input
+                                    type="file"
+                                    accept="image/*"
+                                    multiple
+                                    class="hidden"
+                                    @change="onManageMultipleFilesPicked($event)"
+                                />
+                            </label>
                             <button
                                 v-if="metaForm.hasManageService"
                                 type="button"
@@ -860,7 +890,37 @@ function submitReport() {
                     </div>
 
                     <template v-if="metaForm.hasManageService">
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div
+                            v-if="manageSlots.length === 0"
+                            class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/15 p-8 text-center"
+                        >
+                            <p class="text-xs text-muted-foreground">
+                                Belum ada dokumentasi Manage Service. Pilih banyak foto sekaligus atau tambahkan item satu per satu.
+                            </p>
+                            <div class="flex flex-wrap items-center justify-center gap-2">
+                                <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-500">
+                                    <Upload class="size-3.5" />
+                                    <span>Upload Multiple Foto</span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        class="hidden"
+                                        @change="onManageMultipleFilesPicked($event)"
+                                    />
+                                </label>
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                    @click="addManageSlot"
+                                >
+                                    <Plus class="size-3.5" />
+                                    <span>Tambahkan Item Manual</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div
                                 v-for="slot in manageSlots"
                                 :key="slot.key"
