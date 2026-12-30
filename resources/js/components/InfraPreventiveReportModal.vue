@@ -66,8 +66,9 @@ const emit = defineEmits<{
     (e: 'close'): void;
 }>();
 
-const STEPS = ['cable', 'nodes', 'summary', 'word', 'ttd'] as const;
+const STEPS = ['cable', 'odc', 'jb', 'odp', 'slack', 'summary', 'word', 'ttd'] as const;
 type InfraStep = (typeof STEPS)[number];
+type CheckSectionKey = 'cable' | 'odc' | 'jb' | 'odp' | 'slack';
 
 const activeTab = ref<InfraStep>('cable');
 const currentStepIndex = computed(() => STEPS.indexOf(activeTab.value));
@@ -89,12 +90,19 @@ const submitting = ref(false);
 const generatingWord = ref(false);
 const errorMessage = ref('');
 
+const hasOdc = ref(false);
 const cableChecks = ref<CheckRow[]>([]);
-const nodeChecks = ref<CheckRow[]>([]);
+const odcChecks = ref<CheckRow[]>([]);
+const jbChecks = ref<CheckRow[]>([]);
+const odpChecks = ref<CheckRow[]>([]);
+const slackChecks = ref<CheckRow[]>([]);
 
 const notesForm = reactive({
     cableNote: '',
-    nodeNote: '',
+    odcNote: '',
+    jbNote: '',
+    odpNote: '',
+    slackNote: '',
     resultSummary: '',
 });
 
@@ -109,26 +117,106 @@ function revokeChecks(list: CheckRow[]) {
     }
 }
 
+function getSectionList(section: CheckSectionKey): CheckRow[] {
+    switch (section) {
+        case 'cable':
+            return cableChecks.value;
+        case 'odc':
+            return odcChecks.value;
+        case 'jb':
+            return jbChecks.value;
+        case 'odp':
+            return odpChecks.value;
+        case 'slack':
+            return slackChecks.value;
+    }
+}
+
+const SECTION_META: Record<
+    CheckSectionKey,
+    { prefix: string; noteKey: keyof typeof notesForm; noteLabel: string; notePlaceholder: string; customLabelPrefix: string }
+> = {
+    cable: {
+        prefix: '1',
+        noteKey: 'cableNote',
+        noteLabel: '*Catatan Jalur & Kabel FO:',
+        notePlaceholder: 'Catatan kondisi jalur kabel, tiang, clamp, area rawan...',
+        customLabelPrefix: 'Titik Jalur / Tiang FO',
+    },
+    odc: {
+        prefix: '2',
+        noteKey: 'odcNote',
+        noteLabel: '*Catatan ODC:',
+        notePlaceholder: 'Catatan kondisi box ODC, splitter, pelabelan...',
+        customLabelPrefix: 'Titik ODC',
+    },
+    jb: {
+        prefix: '3',
+        noteKey: 'jbNote',
+        noteLabel: '*Catatan Joint Box (JB):',
+        notePlaceholder: 'Catatan kondisi Joint Box (JB) / closure, seal, tray splice...',
+        customLabelPrefix: 'Titik Joint Box (JB)',
+    },
+    odp: {
+        prefix: '4',
+        noteKey: 'odpNote',
+        noteLabel: '*Catatan ODP:',
+        notePlaceholder: 'Catatan kondisi box ODP, splitter, redaman core (dBm)...',
+        customLabelPrefix: 'Titik ODP',
+    },
+    slack: {
+        prefix: '5',
+        noteKey: 'slackNote',
+        noteLabel: '*Catatan Slack:',
+        notePlaceholder: 'Catatan kondisi slack / coil kabel FO, pengikat, gantungan...',
+        customLabelPrefix: 'Titik Slack',
+    },
+};
+
+function isCheckSection(tab: InfraStep): tab is CheckSectionKey {
+    return tab === 'cable' || tab === 'odc' || tab === 'jb' || tab === 'odp' || tab === 'slack';
+}
+
 function resetState() {
     revokeChecks(cableChecks.value);
-    revokeChecks(nodeChecks.value);
+    revokeChecks(odcChecks.value);
+    revokeChecks(jbChecks.value);
+    revokeChecks(odpChecks.value);
+    revokeChecks(slackChecks.value);
+
+    hasOdc.value = false;
 
     cableChecks.value = [
         { uid: '1.1', code: '1.1', baseCode: '1.1', label: 'Kondisi Jalur Kabel FO (Udara / Darat)', status: 'OK', keterangan: '', file: null, preview: null },
         { uid: '1.2', code: '1.2', baseCode: '1.2', label: 'Kondisi Tiang, Clamp & Aksesoris', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '1.3', code: '1.3', baseCode: '1.3', label: 'Kondisi Slack / Coil Kabel FO', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '1.4', code: '1.4', baseCode: '1.4', label: 'Kondisi Penyeberangan / Area Rawan', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '1.3', code: '1.3', baseCode: '1.3', label: 'Kondisi Penyeberangan / Area Rawan', status: 'OK', keterangan: '', file: null, preview: null },
     ];
 
-    nodeChecks.value = [
+    odcChecks.value = [
         { uid: '2.1', code: '2.1', baseCode: '2.1', label: 'Kondisi Box ODC & Pelabelan', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '2.2', code: '2.2', baseCode: '2.2', label: 'Kondisi Joint Box (JB) / Closure', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '2.3', code: '2.3', baseCode: '2.3', label: 'Kondisi Box ODP & Splitter', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '2.4', code: '2.4', baseCode: '2.4', label: 'Pengukuran Redaman / Core (dBm)', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '2.2', code: '2.2', baseCode: '2.2', label: 'Kondisi Splitter, Patch Cord & Kebersihan ODC', status: 'OK', keterangan: '', file: null, preview: null },
+    ];
+
+    jbChecks.value = [
+        { uid: '3.1', code: '3.1', baseCode: '3.1', label: 'Kondisi Joint Box (JB) / Closure', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '3.2', code: '3.2', baseCode: '3.2', label: 'Kondisi Seal, Tray Splice & Pelabelan JB', status: 'OK', keterangan: '', file: null, preview: null },
+    ];
+
+    odpChecks.value = [
+        { uid: '4.1', code: '4.1', baseCode: '4.1', label: 'Kondisi Box ODP & Splitter', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '4.2', code: '4.2', baseCode: '4.2', label: 'Pengukuran Redaman / Core ODP (dBm)', status: 'OK', keterangan: '', file: null, preview: null },
+    ];
+
+    slackChecks.value = [
+        { uid: '5.1', code: '5.1', baseCode: '5.1', label: 'Kondisi Slack / Coil Kabel FO', status: 'OK', keterangan: '', file: null, preview: null },
+        { uid: '5.2', code: '5.2', baseCode: '5.2', label: 'Kondisi Pengikat & Posisi Gantungan Slack', status: 'OK', keterangan: '', file: null, preview: null },
     ];
 
     notesForm.cableNote = '';
-    notesForm.nodeNote = '';
+    notesForm.odcNote = '';
+    notesForm.jbNote = '';
+    notesForm.odpNote = '';
+    notesForm.slackNote = '';
     notesForm.resultSummary = props.schedule?.result_summary || '';
     technicianSignature.value = null;
     technicianSignerName.value = officersText.value !== '-' ? officersText.value : '';
@@ -198,8 +286,8 @@ function removePhoto(row: CheckRow) {
     row.preview = null;
 }
 
-function duplicateCheckItem(section: 'cable' | 'nodes', row: CheckRow) {
-    const list = section === 'cable' ? cableChecks.value : nodeChecks.value;
+function duplicateCheckItem(section: CheckSectionKey, row: CheckRow) {
+    const list = getSectionList(section);
     const sameBase = list.filter((r) => r.baseCode === row.baseCode);
     const nextNum = sameBase.length + 1;
     const baseLabel = row.label.replace(/\s+#\d+$/, '');
@@ -227,15 +315,15 @@ function duplicateCheckItem(section: 'cable' | 'nodes', row: CheckRow) {
     });
 }
 
-function addCustomCheckItem(section: 'cable' | 'nodes') {
-    const list = section === 'cable' ? cableChecks.value : nodeChecks.value;
-    const prefix = section === 'cable' ? '1' : '2';
+function addCustomCheckItem(section: CheckSectionKey) {
+    const list = getSectionList(section);
+    const meta = SECTION_META[section];
     const nextIdx = list.length + 1;
     list.push({
-        uid: `custom_${prefix}_${Date.now()}`,
-        code: `${prefix}.${nextIdx}`,
-        baseCode: `${prefix}.${nextIdx}`,
-        label: section === 'cable' ? `Titik Jalur / Tiang / Slack #${nextIdx}` : `Titik ODC / JB / ODP #${nextIdx}`,
+        uid: `custom_${meta.prefix}_${Date.now()}`,
+        code: `${meta.prefix}.${nextIdx}`,
+        baseCode: `${meta.prefix}.${nextIdx}`,
+        label: `${meta.customLabelPrefix} #${nextIdx}`,
         editable: true,
         removable: true,
         status: 'OK',
@@ -245,8 +333,8 @@ function addCustomCheckItem(section: 'cable' | 'nodes') {
     });
 }
 
-function removeCheckItem(section: 'cable' | 'nodes', uid: string) {
-    const list = section === 'cable' ? cableChecks.value : nodeChecks.value;
+function removeCheckItem(section: CheckSectionKey, uid: string) {
+    const list = getSectionList(section);
     const idx = list.findIndex((r) => r.uid === uid);
     if (idx === -1) return;
     if (list[idx].preview) URL.revokeObjectURL(list[idx].preview!);
@@ -254,37 +342,65 @@ function removeCheckItem(section: 'cable' | 'nodes', uid: string) {
 }
 
 const totalPhotos = computed(() =>
-    [...cableChecks.value, ...nodeChecks.value].filter((r) => r.file !== null).length,
+    [
+        ...cableChecks.value,
+        ...(hasOdc.value ? odcChecks.value : []),
+        ...jbChecks.value,
+        ...odpChecks.value,
+        ...slackChecks.value,
+    ].filter((r) => r.file !== null).length,
 );
 
-const wordSections = computed<DocSectionInput[]>(() => [
-    {
-        title: '1. PENGECEKAN JALUR & KABEL FIBER OPTIK',
-        description: '*Pengecekan kondisi fisik kabel FO, tiang, clamp, slack, dan area rawan pada segmen infrastruktur.',
-        items: cableChecks.value.map(
-            (r): DocPhotoEntry => ({
-                caption: `${r.code} ${r.label}`,
-                detail: `Status: ${r.status}${r.keterangan ? ` · ${r.keterangan}` : ''}`,
-                file: r.file,
-                previewUrl: r.preview,
-            }),
-        ),
-        note: notesForm.cableNote,
-    },
-    {
-        title: '2. PENGECEKAN ODC, JOINT BOX (JB), ODP & REDAMAN',
-        description: '*Pengecekan kebersihan & keamanan box ODC, JB/Closure, ODP, serta pengukuran redaman core.',
-        items: nodeChecks.value.map(
-            (r): DocPhotoEntry => ({
-                caption: `${r.code} ${r.label}`,
-                detail: `Status: ${r.status}${r.keterangan ? ` · ${r.keterangan}` : ''}`,
-                file: r.file,
-                previewUrl: r.preview,
-            }),
-        ),
-        note: notesForm.nodeNote,
-    },
-]);
+const wordSections = computed<DocSectionInput[]>(() => {
+    const toEntries = (rows: CheckRow[]): DocPhotoEntry[] =>
+        rows.map((r) => ({
+            caption: `${r.code} ${r.label}`,
+            detail: `Status: ${r.status}${r.keterangan ? ` · ${r.keterangan}` : ''}`,
+            file: r.file,
+            previewUrl: r.preview,
+        }));
+
+    const sections: DocSectionInput[] = [
+        {
+            title: '1. PENGECEKAN JALUR & KABEL FIBER OPTIK',
+            description: '*Pengecekan kondisi fisik kabel FO, tiang, clamp, dan area rawan pada segmen infrastruktur.',
+            items: toEntries(cableChecks.value),
+            note: notesForm.cableNote,
+        },
+    ];
+
+    if (hasOdc.value) {
+        sections.push({
+            title: '2. PENGECEKAN ODC (OPTICAL DISTRIBUTION CABINET)',
+            description: '*Pengecekan kondisi box ODC, splitter, patch cord, pelabelan, dan kebersihan ODC.',
+            items: toEntries(odcChecks.value),
+            note: notesForm.odcNote,
+        });
+    }
+
+    sections.push(
+        {
+            title: `${hasOdc.value ? '3' : '2'}. PENGECEKAN JOINT BOX (JB) / CLOSURE`,
+            description: '*Pengecekan kondisi Joint Box (JB), seal, tray splice, dan pelabelan.',
+            items: toEntries(jbChecks.value),
+            note: notesForm.jbNote,
+        },
+        {
+            title: `${hasOdc.value ? '4' : '3'}. PENGECEKAN ODP & REDAMAN OPTIK`,
+            description: '*Pengecekan kondisi box ODP, splitter, dan pengukuran redaman core (dBm).',
+            items: toEntries(odpChecks.value),
+            note: notesForm.odpNote,
+        },
+        {
+            title: `${hasOdc.value ? '5' : '4'}. PENGECEKAN SLACK / COIL KABEL FO`,
+            description: '*Pengecekan kondisi slack / coil kabel FO, pengikat, dan posisi gantungan.',
+            items: toEntries(slackChecks.value),
+            note: notesForm.slackNote,
+        },
+    );
+
+    return sections;
+});
 
 async function downloadWord() {
     if (!props.schedule || generatingWord.value) return;
@@ -326,16 +442,26 @@ function submitReport() {
     errorMessage.value = '';
 
     if (!notesForm.resultSummary.trim()) {
-        errorMessage.value = 'Ringkasan hasil Preventive Infra wajib diisi (Tab 3).';
+        errorMessage.value = 'Ringkasan hasil Preventive Infra wajib diisi (Step 6).';
         activeTab.value = 'summary';
         return;
     }
 
+    const mapChecks = (rows: CheckRow[]) =>
+        rows.map((r) => ({ code: r.code, label: r.label, status: r.status, keterangan: r.keterangan }));
+
     const payload = {
-        cable_checks: cableChecks.value.map((r) => ({ code: r.code, label: r.label, status: r.status, keterangan: r.keterangan })),
-        node_checks: nodeChecks.value.map((r) => ({ code: r.code, label: r.label, status: r.status, keterangan: r.keterangan })),
+        has_odc: hasOdc.value,
+        cable_checks: mapChecks(cableChecks.value),
+        odc_checks: hasOdc.value ? mapChecks(odcChecks.value) : [],
+        jb_checks: mapChecks(jbChecks.value),
+        odp_checks: mapChecks(odpChecks.value),
+        slack_checks: mapChecks(slackChecks.value),
         cable_note: notesForm.cableNote,
-        node_note: notesForm.nodeNote,
+        odc_note: hasOdc.value ? notesForm.odcNote : '',
+        jb_note: notesForm.jbNote,
+        odp_note: notesForm.odpNote,
+        slack_note: notesForm.slackNote,
         photo_count_in_word: totalPhotos.value,
         signatures: {
             technician_name: technicianSignerName.value || officersText.value,
@@ -406,11 +532,38 @@ function submitReport() {
                 <button
                     type="button"
                     class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
-                    :class="activeTab === 'nodes' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
-                    @click="activeTab = 'nodes'"
+                    :class="activeTab === 'odc' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
+                    @click="activeTab = 'odc'"
                 >
                     <Network class="size-3.5" />
-                    <span>2. ODC, JB &amp; ODP</span>
+                    <span>2. ODC{{ hasOdc ? '' : ' (Opsional)' }}</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'jb' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
+                    @click="activeTab = 'jb'"
+                >
+                    <Network class="size-3.5" />
+                    <span>3. JB</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'odp' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
+                    @click="activeTab = 'odp'"
+                >
+                    <Network class="size-3.5" />
+                    <span>4. ODP</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'slack' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
+                    @click="activeTab = 'slack'"
+                >
+                    <Cable class="size-3.5" />
+                    <span>5. Slack</span>
                 </button>
                 <button
                     type="button"
@@ -419,7 +572,7 @@ function submitReport() {
                     @click="activeTab = 'summary'"
                 >
                     <FileText class="size-3.5" />
-                    <span>3. Ringkasan Hasil</span>
+                    <span>6. Ringkasan Hasil</span>
                 </button>
                 <button
                     type="button"
@@ -428,7 +581,7 @@ function submitReport() {
                     @click="activeTab = 'word'"
                 >
                     <FileText class="size-3.5" />
-                    <span>4. Preview Dokumen ({{ totalPhotos }} Foto)</span>
+                    <span>7. Preview Dokumen ({{ totalPhotos }} Foto)</span>
                 </button>
                 <button
                     type="button"
@@ -437,7 +590,7 @@ function submitReport() {
                     @click="activeTab = 'ttd'"
                 >
                     <PenTool class="size-3.5" />
-                    <span>5. Tanda Tangan</span>
+                    <span>8. Tanda Tangan</span>
                 </button>
             </div>
 
@@ -450,27 +603,52 @@ function submitReport() {
 
             <!-- Content -->
             <div class="flex-1 overflow-y-auto p-4 sm:p-5 text-xs space-y-4">
-                <template v-if="activeTab === 'cable' || activeTab === 'nodes'">
-                    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2">
-                        <span class="text-[11px] text-muted-foreground">
-                            Jika terdapat lebih dari 1 titik (mis. beberapa Tiang, Slack, ODC, JB, atau ODP), klik tombol <strong class="text-foreground">+ Tambah</strong> pada item terkait atau tambah item baru.
-                        </span>
-                        <button
-                            type="button"
-                            class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#fb4f00]/10 px-2.5 py-1 text-[11px] font-bold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white transition-colors"
-                            @click="addCustomCheckItem(activeTab)"
-                        >
-                            <Plus class="size-3.5" />
-                            <span>Tambah Item Baru</span>
-                        </button>
+                <template v-if="isCheckSection(activeTab)">
+                    <!-- Opsi Ada ODC (khusus tab 2. ODC) -->
+                    <div
+                        v-if="activeTab === 'odc'"
+                        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/20 p-3"
+                    >
+                        <div>
+                            <h3 class="font-bold text-foreground">2. PENGECEKAN ODC (OPSIONAL)</h3>
+                            <p class="text-[11px] text-muted-foreground">
+                                Centang jika pada segmen infrastruktur ini terdapat perangkat ODC. Jika tidak ada, bagian ODC otomatis dilewati dari dokumen Word.
+                            </p>
+                        </div>
+                        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 font-bold">
+                            <input v-model="hasOdc" type="checkbox" class="size-4 accent-[#fb4f00]" />
+                            <span>Ada ODC di Segmen Ini</span>
+                        </label>
                     </div>
 
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div
-                            v-for="row in activeTab === 'cable' ? cableChecks : nodeChecks"
-                            :key="row.uid"
-                            class="rounded-xl border border-border bg-background p-3 space-y-2"
-                        >
+                    <div
+                        v-if="activeTab === 'odc' && !hasOdc"
+                        class="rounded-xl border border-dashed border-border p-8 text-center text-muted-foreground"
+                    >
+                        Tidak ada ODC pada segmen ini (otomatis disembunyikan dari dokumen Word). Klik <strong>Next</strong> untuk melanjutkan ke <strong>3. JB</strong>.
+                    </div>
+
+                    <template v-else>
+                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2">
+                            <span class="text-[11px] text-muted-foreground">
+                                Jika terdapat lebih dari 1 titik pengecekan, klik tombol <strong class="text-foreground">+ Tambah</strong> pada item terkait atau tambah item baru.
+                            </span>
+                            <button
+                                type="button"
+                                class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#fb4f00]/10 px-2.5 py-1 text-[11px] font-bold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white transition-colors"
+                                @click="addCustomCheckItem(activeTab)"
+                            >
+                                <Plus class="size-3.5" />
+                                <span>Tambah Item Baru</span>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div
+                                v-for="row in getSectionList(activeTab)"
+                                :key="row.uid"
+                                class="rounded-xl border border-border bg-background p-3 space-y-2"
+                            >
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0 flex-1">
                                     <div v-if="row.editable" class="flex items-center gap-1.5">
@@ -561,25 +739,18 @@ function submitReport() {
                         </div>
                     </div>
 
-                    <div>
-                        <label class="font-semibold text-foreground">
-                            {{ activeTab === 'cable' ? '*Catatan Jalur & Kabel FO:' : '*Catatan ODC, JB & ODP:' }}
-                        </label>
-                        <textarea
-                            v-if="activeTab === 'cable'"
-                            v-model="notesForm.cableNote"
-                            rows="2"
-                            placeholder="Catatan kondisi jalur kabel, tiang, slack..."
-                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
-                        ></textarea>
-                        <textarea
-                            v-else
-                            v-model="notesForm.nodeNote"
-                            rows="2"
-                            placeholder="Catatan kondisi ODC, JB, ODP, redaman..."
-                            class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
-                        ></textarea>
-                    </div>
+                        <div>
+                            <label class="font-semibold text-foreground">
+                                {{ SECTION_META[activeTab].noteLabel }}
+                            </label>
+                            <textarea
+                                v-model="notesForm[SECTION_META[activeTab].noteKey]"
+                                rows="2"
+                                :placeholder="SECTION_META[activeTab].notePlaceholder"
+                                class="mt-1 w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                            ></textarea>
+                        </div>
+                    </template>
                 </template>
 
                 <template v-else-if="activeTab === 'summary'">
