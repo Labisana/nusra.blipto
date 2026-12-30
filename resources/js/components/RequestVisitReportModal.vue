@@ -1072,10 +1072,11 @@ function submitReport() {
 
                             <div class="space-y-4 rounded-2xl border border-border bg-muted/40 p-3 sm:p-4 max-h-[52vh] overflow-y-auto">
                                 <!-- PREVIEW HALAMAN 1 -->
-                                <div class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-slate-900 shadow-xs space-y-3 text-[11px] leading-relaxed">
-                                    <div class="flex items-center justify-between border-b-2 border-[#fb4f00] pb-2">
-                                        <span class="font-black tracking-tight text-[#fb4f00] text-sm">BLiP</span>
-                                        <span class="text-[10px] text-slate-400">Halaman 1 · Berita Acara</span>
+                                <div class="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-slate-900 shadow-xs space-y-3 text-[11px] leading-relaxed">
+                                    <img src="/images/docx-template/image2.png" alt="" class="pointer-events-none absolute top-0 right-0 h-16 object-contain opacity-90" />
+                                    <div class="relative flex items-center justify-between pb-2">
+                                        <img src="/images/docx-template/image1.png" alt="BLiP" class="h-8 object-contain" />
+                                        <span class="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Halaman 1 · Berita Acara</span>
                                     </div>
 
                                     <div class="text-center font-extrabold text-xs tracking-wide pt-1">
@@ -1144,13 +1145,22 @@ function submitReport() {
                                             <p class="font-bold">( {{ form.pelangganSignerName || '........................' }} )</p>
                                         </div>
                                     </div>
+                                    <!-- Footer Kop BLiP -->
+                                    <div class="relative pt-4 text-[9px] leading-tight">
+                                        <p class="font-bold text-[#66A825]">HEAD QUARTERS NTB</p>
+                                        <p class="text-slate-700">JL. Angsoka No.10, Mataram Barat, Kec. Selaparang, Kota Mataram, Provinsi Nusa Tenggara Barat 83126</p>
+                                        <p class="text-slate-700">
+                                            <strong class="text-[#66A825]">Phone</strong> +62370 7508629 | <strong class="text-[#66A825]">Email.</strong> <span class="text-[#0563C1] underline">domore@blip.co.id</span> | <strong class="text-[#66A825]">Website.</strong> Blip.net.id | <strong class="text-[#66A825]">Instagram</strong> @myblip.id
+                                        </p>
+                                    </div>
                                 </div>
 
                                 <!-- PREVIEW HALAMAN 2 -->
-                                <div class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-slate-900 shadow-xs space-y-3 text-[11px]">
-                                    <div class="flex items-center justify-between border-b-2 border-[#fb4f00] pb-2">
-                                        <span class="font-black tracking-tight text-[#fb4f00] text-sm">BLiP</span>
-                                        <span class="text-[10px] text-slate-400">Halaman 2 · Form Visit & Dokumentasi</span>
+                                <div class="relative overflow-hidden rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-slate-900 shadow-xs space-y-3 text-[11px]">
+                                    <img src="/images/docx-template/image2.png" alt="" class="pointer-events-none absolute top-0 right-0 h-16 object-contain opacity-90" />
+                                    <div class="relative flex items-center justify-between pb-2">
+                                        <img src="/images/docx-template/image1.png" alt="BLiP" class="h-8 object-contain" />
+                                        <span class="rounded bg-white/80 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Halaman 2 · Form Visit & Dokumentasi</span>
                                     </div>
 
                                     <p class="text-center font-extrabold text-xs">FORM VISIT CUSTOMER</p>

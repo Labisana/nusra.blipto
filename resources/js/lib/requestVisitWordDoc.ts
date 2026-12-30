@@ -384,7 +384,7 @@ function buildSignatureCell(
 }
 
 export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayload): Promise<void> {
-    const { header, footer } = await buildBlipDocxHeaderFooter();
+    const { headers, footers } = await buildBlipDocxHeaderFooter();
 
     const refDate = parseDateSafe(payload.tanggalSelesai || payload.tanggalMulai);
     const hariStr = HARI_ID[refDate.getDay()];
@@ -930,8 +930,8 @@ export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayloa
                 properties: {
                     page: { margin: BLIP_PAGE_MARGINS },
                 },
-                headers: { default: header },
-                footers: { default: footer },
+                headers,
+                footers,
                 children: [...page1Children, ...page2Children, ...page3Children],
             },
         ],
