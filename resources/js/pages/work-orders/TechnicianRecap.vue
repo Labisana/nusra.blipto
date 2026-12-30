@@ -102,6 +102,7 @@ type ActivityItem = {
     duration_minutes: number | null;
     duration_formatted: string;
     notes: string | null;
+    docx_url?: string | null;
     customer: Customer | null;
     assigned_technician: Technician | null;
     team_technicians: Technician[];
@@ -737,14 +738,25 @@ const activityTypeOptions = [
 
                             <!-- Aksi -->
                             <td class="px-4 py-3.5 text-right">
-                                <button
-                                    type="button"
-                                    class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted active:scale-95 transition-all"
-                                    @click="openDetail(act)"
-                                >
-                                    <Eye class="size-3.5" />
-                                    <span>Detail</span>
-                                </button>
+                                <div class="inline-flex items-center justify-end gap-1.5">
+                                    <a
+                                        v-if="act.docx_url"
+                                        :href="act.docx_url"
+                                        class="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                                        title="Unduh Dokumen Word (.docx)"
+                                    >
+                                        <Download class="size-3.5" />
+                                        <span>Word</span>
+                                    </a>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs font-bold text-foreground hover:bg-muted active:scale-95 transition-all"
+                                        @click="openDetail(act)"
+                                    >
+                                        <Eye class="size-3.5" />
+                                        <span>Detail</span>
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     </tbody>
@@ -1015,7 +1027,16 @@ const activityTypeOptions = [
                     </div>
 
                     <!-- Modal Actions -->
-                    <div class="mt-6 flex items-center justify-end border-t border-border/70 pt-4">
+                    <div class="mt-6 flex items-center justify-between gap-2 border-t border-border/70 pt-4">
+                        <a
+                            v-if="selectedActivity.docx_url"
+                            :href="selectedActivity.docx_url"
+                            class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-500"
+                        >
+                            <Download class="size-4" />
+                            <span>Unduh Word (.docx)</span>
+                        </a>
+                        <span v-else></span>
                         <button
                             type="button"
                             class="rounded-xl bg-[#fb4f00] px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#e04700]"

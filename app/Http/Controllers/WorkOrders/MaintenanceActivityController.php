@@ -10,6 +10,7 @@ use App\Models\CustomerDevice;
 use App\Models\Item;
 use App\Models\MaintenanceActivity;
 use App\Services\Inventory\StockTransactionService;
+use App\Support\ActivityDocxStorage;
 use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -144,6 +145,7 @@ class MaintenanceActivityController extends Controller
             'result_summary' => ['required', 'string', 'max:4000'],
             'report_data' => ['nullable', 'string'],
             'customer_id' => ['nullable', 'integer', 'exists:customers,id'],
+            'docx_file' => ['nullable', 'file', 'max:35840'],
         ]);
 
         $reportData = null;
@@ -159,12 +161,20 @@ class MaintenanceActivityController extends Controller
             ?? (! empty($validated['customer_id']) ? Customer::find((int) $validated['customer_id']) : null)
             ?? $maintenance->customer;
 
+        $docxPath = ActivityDocxStorage::store(
+            $request,
+            'maintenance',
+            'Dokumentasi_Maintenance_' . ($customer?->nama_pelanggan ?? $maintenance->customer_name ?? 'Pelanggan') . '_' . ($maintenance->ticket_number ?? $maintenance->id),
+            $maintenance->docx_path,
+        );
+
         $maintenance->update([
             'customer_id' => $customer?->id ?? $maintenance->customer_id,
             'customer_name' => $customer?->nama_pelanggan ?? $maintenance->customer_name,
             'status' => MaintenanceActivity::STATUS_COMPLETED,
             'result_summary' => $validated['result_summary'],
             'report_data' => $reportData,
+            'docx_path' => $docxPath,
             'completed_by' => $user->id,
             'completed_at' => now(),
         ]);
@@ -325,5 +335,13 @@ class MaintenanceActivityController extends Controller
             'type' => 'success',
             'message' => $toastMsg,
         ]);
+    }
+
+    public function downloadDocx(MaintenanceActivity $maintenance)
+    {
+        return ActivityDocxStorage::download(
+            $maintenance->docx_path,
+            'Dokumentasi_Maintenance_' . ($maintenance->customer_name ?? 'Pelanggan') . '_' . ($maintenance->ticket_number ?? $maintenance->id),
+        );
     }
 }

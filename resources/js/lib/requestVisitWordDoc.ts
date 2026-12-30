@@ -383,7 +383,7 @@ function buildSignatureCell(
     });
 }
 
-export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayload): Promise<void> {
+export async function generateRequestVisitWordBlob(payload: RequestVisitDocPayload): Promise<{ blob: Blob; filename: string }> {
     const { headers, footers } = await buildBlipDocxHeaderFooter();
 
     const refDate = parseDateSafe(payload.tanggalSelesai || payload.tanggalMulai);
@@ -943,6 +943,12 @@ export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayloa
         .replace(/^_+|_+$/g, '');
     const ymd = `${refDate.getFullYear()}${String(refDate.getMonth() + 1).padStart(2, '0')}${String(refDate.getDate()).padStart(2, '0')}`;
     const filename = `Berita_Acara_Request_Visit_${safeName}_${ymd}.docx`;
+
+    return { blob, filename };
+}
+
+export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayload): Promise<void> {
+    const { blob, filename } = await generateRequestVisitWordBlob(payload);
 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

@@ -76,6 +76,7 @@ class WorkOrder extends Model
         'has_incoming_stock',
         'is_dismantle',
         'is_request_visit',
+        'docx_url',
     ];
 
     public function customer(): BelongsTo
@@ -136,6 +137,15 @@ class WorkOrder extends Model
     public function getIsRequestVisitAttribute(): bool
     {
         return $this->isRequestVisit();
+    }
+
+    public function getDocxUrlAttribute(): ?string
+    {
+        $path = $this->relationLoaded('latestInstallationReport')
+            ? $this->latestInstallationReport?->docx_path
+            : null;
+
+        return filled($path) ? "/work-orders/{$this->id}/docx" : null;
     }
 
     public function scopeInstalasi(Builder $query): Builder

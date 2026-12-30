@@ -40,6 +40,7 @@ class InstallationReport extends Model
         'attachments',
         'materials',
         'network_details',
+        'docx_path',
         'verification_status',
         'verification_notes',
         'verified_by',

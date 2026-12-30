@@ -469,7 +469,7 @@ async function downloadWordDocument() {
     }
 }
 
-function submitReport() {
+async function submitReport() {
     if (!props.ticket?.local_id) return;
 
     if (!form.tindakanDilakukan.trim()) {
@@ -560,14 +560,27 @@ function submitReport() {
         ? Number(selectedCustomerId.value)
         : (props.ticket.matched_customer?.id ?? null);
 
+    let docxFile: File | null = null;
+    try {
+        const blob = await generateMaintenanceWordBlob(buildWordPayload());
+        const safeName = (form.namaPelanggan || 'Pelanggan').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        docxFile = new File([blob], `Dokumentasi_Maintenance_${safeName}_${form.tanggal || 'report'}.docx`, {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        });
+    } catch {
+        docxFile = null;
+    }
+
     router.post(
         `/work-orders/maintenance/${props.ticket.local_id}/complete`,
         {
             result_summary: summaryLines.join(' | '),
             report_data: JSON.stringify(reportPayload),
             customer_id: resolvedCustomerId,
+            docx_file: docxFile,
         },
         {
+            forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
                 submitting.value = false;

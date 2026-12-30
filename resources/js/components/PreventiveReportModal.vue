@@ -273,6 +273,7 @@ const activePlnItems = computed(() =>
 const form = useForm({
     result_summary: '',
     checklist_data: '',
+    docx_file: null as File | null,
 });
 
 watch(
@@ -516,7 +517,7 @@ async function downloadWordDocument() {
     }
 }
 
-function submit() {
+async function submit() {
     if (!props.schedule) return;
 
     const payloadChecklist = {
@@ -553,8 +554,36 @@ function submit() {
 
     form.checklist_data = JSON.stringify(payloadChecklist);
 
+    try {
+        const blob = await generatePreventiveWordBlob(
+            {
+                referenceCode: props.schedule.reference_code,
+                siteName: props.schedule.bts_nama,
+                siteAddress: props.schedule.bts_alamat || '-',
+                startedAt: props.schedule.started_at || todayFormatted.value,
+                finishedAt: todayFormatted.value,
+                officers: officersText.value,
+                summary: form.result_summary,
+                technicianSignatureDataUrl: technicianSignature.value,
+                technicianSignerName: technicianSignerName.value || officersText.value,
+                customerSignatureDataUrl: customerSignature.value,
+                customerSignerName: customerSignerName.value,
+            },
+            wordSections.value,
+        );
+        const safeSite = props.schedule.bts_nama.replace(/[^a-zA-Z0-9_-]+/g, '_');
+        form.docx_file = new File(
+            [blob],
+            `Berita_Acara_Preventive_${safeSite}_${props.schedule.reference_code}.docx`,
+            { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+        );
+    } catch {
+        form.docx_file = null;
+    }
+
     // Photo tidak dikirim/disimpan ke database (hanya masuk ke dokumen Word .docx)
     form.post(`/bts-bsc/preventive/${props.schedule.id}/complete`, {
+        forceFormData: true,
         preserveScroll: true,
         onSuccess: () => {
             emit('submitted');

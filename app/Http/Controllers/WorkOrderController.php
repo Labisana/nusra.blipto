@@ -11,6 +11,7 @@ use App\Models\Item;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Services\WorkOrderService;
+use App\Support\ActivityDocxStorage;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -239,11 +240,22 @@ class WorkOrderController extends Controller
             'network_details.merk_ap' => ['nullable', 'string', 'max:100'],
             'network_details.tipe_ap' => ['nullable', 'string', 'max:100'],
             'network_details.request_visit' => ['nullable', 'array'],
+            'docx_file' => ['nullable', 'file', 'max:35840'],
         ], [
             'attachments.required' => 'Dokumentasi foto wajib diunggah minimal 1 foto.',
             'attachments.min' => 'Dokumentasi foto wajib diunggah minimal 1 foto.',
             'materials.required' => 'Minimal 1 perangkat atau material terpasang wajib diisi.',
         ]);
+
+        $docxPath = ActivityDocxStorage::store(
+            $request,
+            'work-orders',
+            'Berita_Acara_' . ($workOrder->customer?->nama_pelanggan ?? 'Pelanggan') . '_' . $workOrder->wo_number,
+            $workOrder->latestInstallationReport?->docx_path,
+        );
+        if ($docxPath) {
+            $validated['docx_path'] = $docxPath;
+        }
 
         $service->submitInstallationReport($workOrder, $validated, $request->user());
 
@@ -331,5 +343,15 @@ class WorkOrderController extends Controller
             'type' => 'success',
             'message' => "Pelaksanaan Work Order {$workOrder->wo_number} dilanjutkan kembali (Status: Sedang Dikerjakan).",
         ]);
+    }
+
+    public function downloadDocx(WorkOrder $workOrder)
+    {
+        $report = $workOrder->latestInstallationReport;
+
+        return ActivityDocxStorage::download(
+            $report?->docx_path,
+            'Berita_Acara_' . ($workOrder->customer?->nama_pelanggan ?? 'Pelanggan') . '_' . $workOrder->wo_number,
+        );
     }
 }

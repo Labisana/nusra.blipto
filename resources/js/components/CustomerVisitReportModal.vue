@@ -23,6 +23,7 @@ import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
 import SignaturePad from '@/components/SignaturePad.vue';
 import {
     downloadCustomerVisitWordDoc,
+    generateCustomerVisitWordBlob,
     type CustomerVisitDocMeta,
     type VisitDocSection,
     type VisitPhotoItem,
@@ -454,7 +455,7 @@ async function handleDownloadWord() {
     }
 }
 
-function submitReport() {
+async function submitReport() {
     if (!props.schedule) return;
     errorMessage.value = '';
 
@@ -487,13 +488,27 @@ function submitReport() {
     };
 
     submitting.value = true;
+
+    let docxFile: File | null = null;
+    try {
+        const blob = await generateCustomerVisitWordBlob(docMeta.value, docSections.value, docAttachments.value);
+        const safeSite = (docMeta.value.siteName || 'Pelanggan').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        docxFile = new File([blob], `BA_Reguler_Visit_${safeSite}_${docMeta.value.referenceCode}.docx`, {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        });
+    } catch {
+        docxFile = null;
+    }
+
     router.post(
         `/work-orders/customer-visits/${props.schedule.id}/complete`,
         {
             result_summary: metaForm.resultSummary.trim(),
             checklist_data: JSON.stringify(checklistPayload),
+            docx_file: docxFile,
         },
         {
+            forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
                 submitting.value = false;

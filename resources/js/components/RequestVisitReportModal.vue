@@ -22,6 +22,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
 import SignaturePad from '@/components/SignaturePad.vue';
 import {
+    generateRequestVisitWordBlob,
     generateRequestVisitWordDoc,
     type RequestVisitDeviceRow,
     type RequestVisitPhotoItem,
@@ -522,7 +523,7 @@ async function downloadWordDoc() {
     }
 }
 
-function submitReport() {
+async function submitReport() {
     if (!props.workOrder) return;
     errorMessage.value = '';
 
@@ -567,13 +568,25 @@ function submitReport() {
         : [];
 
     isSubmitting.value = true;
+
+    let docxFile: File | null = null;
+    try {
+        const { blob, filename } = await generateRequestVisitWordBlob(buildDocPayload());
+        docxFile = new File([blob], filename, {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        });
+    } catch {
+        docxFile = null;
+    }
+
     router.post(
         `/work-orders/${props.workOrder.id}/report`,
         {
             actual_finished_at: form.tanggalSelesai || toLocalDatetimeInput(),
             technical_summary: summaryParts.join(' | ').slice(0, 1950),
-            attachments: [], // Foto hanya masuk ke dokumen Word (.docx), tidak disimpan ke DB
+            attachments: [],
             materials: warehouseMaterials,
+            docx_file: docxFile,
             network_details: {
                 request_visit: {
                     supervisiPerusahaan: form.supervisiPerusahaan,
@@ -605,6 +618,7 @@ function submitReport() {
             },
         },
         {
+            forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
                 isSubmitting.value = false;

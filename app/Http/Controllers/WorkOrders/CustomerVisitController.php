@@ -4,6 +4,7 @@ namespace App\Http\Controllers\WorkOrders;
 
 use App\Http\Controllers\Controller;
 use App\Models\CustomerVisitSchedule;
+use App\Support\ActivityDocxStorage;
 use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -119,6 +120,7 @@ class CustomerVisitController extends Controller
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'max:2000'],
             'checklist_data' => ['nullable', 'string'],
+            'docx_file' => ['nullable', 'file', 'max:35840'],
         ]);
 
         $checklistData = null;
@@ -129,10 +131,18 @@ class CustomerVisitController extends Controller
             }
         }
 
+        $docxPath = ActivityDocxStorage::store(
+            $request,
+            'reguler-visit',
+            'BA_Reguler_Visit_' . ($schedule->customer?->nama_pelanggan ?? 'Pelanggan') . '_' . $schedule->reference_code,
+            $schedule->docx_path,
+        );
+
         $schedule->update([
             'status' => CustomerVisitSchedule::STATUS_COMPLETED,
             'result_summary' => trim($validated['result_summary']),
             'checklist_data' => $checklistData,
+            'docx_path' => $docxPath,
             'completed_at' => now(),
             'completed_by' => $user->id,
         ]);
@@ -148,5 +158,13 @@ class CustomerVisitController extends Controller
             'type' => 'success',
             'message' => 'Hasil regular visit pelanggan berhasil disimpan.',
         ]);
+    }
+
+    public function downloadDocx(CustomerVisitSchedule $schedule)
+    {
+        return ActivityDocxStorage::download(
+            $schedule->docx_path,
+            'BA_Reguler_Visit_' . ($schedule->customer?->nama_pelanggan ?? 'Pelanggan') . '_' . $schedule->reference_code,
+        );
     }
 }

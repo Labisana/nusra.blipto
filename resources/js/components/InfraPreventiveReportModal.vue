@@ -450,7 +450,7 @@ async function downloadWord() {
     }
 }
 
-function submitReport() {
+async function submitReport() {
     if (!props.schedule) return;
     errorMessage.value = '';
 
@@ -485,13 +485,47 @@ function submitReport() {
     };
 
     submitting.value = true;
+
+    let docxFile: File | null = null;
+    try {
+        const blob = await generatePreventiveWordBlob(
+            {
+                referenceCode: props.schedule.reference_code,
+                documentSubtitle: 'DOKUMENTASI PREVENTIVE INFRA FO',
+                siteNameLabel: 'Segmen Infra',
+                siteAddressLabel: 'Area / Lokasi Segmen',
+                activityLabel: 'PATROLI INFRA FO',
+                customerSignatureTitle: 'Atasan',
+                siteName: `${props.schedule.segmen_id} — ${props.schedule.nama_segmen}`,
+                siteAddress: `${props.schedule.area_kota || '-'} (${props.schedule.klasifikasi} · ${props.schedule.letak_kabel} · ${props.schedule.jumlah_core} Core)`,
+                startedAt: props.schedule.started_at || todayFormatted.value,
+                finishedAt: todayFormatted.value,
+                officers: officersText.value,
+                summary: notesForm.resultSummary,
+                technicianSignatureDataUrl: technicianSignature.value,
+                technicianSignerName: technicianSignerName.value || officersText.value,
+                customerSignatureDataUrl: supervisorSignature.value,
+                customerSignerName: supervisorSignerName.value,
+            },
+            wordSections.value,
+        );
+        const safeSeg = props.schedule.segmen_id.replace(/[^a-zA-Z0-9_-]+/g, '_');
+        docxFile = new File([blob], `Berita_Acara_Preventive_Infra_${safeSeg}_${props.schedule.reference_code}.docx`, {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        });
+    } catch {
+        docxFile = null;
+    }
+
     router.post(
         `/work-orders/infra-preventive/${props.schedule.id}/complete`,
         {
             result_summary: notesForm.resultSummary.trim(),
             checklist_data: JSON.stringify(payload),
+            docx_file: docxFile,
         },
         {
+            forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
                 submitting.value = false;

@@ -12,6 +12,7 @@ use App\Models\BtsBsc;
 use App\Models\BtsPreventiveSchedule;
 use App\Models\User;
 use App\Services\BtsPreventiveService;
+use App\Support\ActivityDocxStorage;
 use App\Support\ActivityLogger;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -421,6 +422,7 @@ class BtsBscController extends Controller
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'min:3', 'max:3000'],
             'checklist_data' => ['nullable'],
+            'docx_file' => ['nullable', 'file', 'max:35840'],
         ]);
 
         $checklistData = $validated['checklist_data'] ?? null;
@@ -428,6 +430,14 @@ class BtsBscController extends Controller
             $decoded = json_decode($checklistData, true);
             $checklistData = is_array($decoded) ? $decoded : null;
         }
+
+        $schedule->load('btsBsc');
+        $docxPath = ActivityDocxStorage::store(
+            $request,
+            'bts-preventive',
+            'Preventive_BTS_' . ($schedule->btsBsc?->nama ?? 'BTS') . '_' . $schedule->reference_code,
+            $schedule->docx_path,
+        );
 
         // Photo dokumentasi hanya dimasukkan ke file Word (.docx) dan tidak disimpan ke database
         $schedule->update([
@@ -437,10 +447,9 @@ class BtsBscController extends Controller
             'completed_by' => $user->id,
             'result_summary' => $validated['result_summary'],
             'checklist_data' => $checklistData,
+            'docx_path' => $docxPath,
             'attachments' => [],
         ]);
-
-        $schedule->load('btsBsc');
 
         ActivityLogger::log(
             'COMPLETE',
@@ -459,5 +468,13 @@ class BtsBscController extends Controller
             'type' => 'success',
             'message' => "Hasil preventive {$schedule->btsBsc?->nama} (Visit #{$schedule->visit_sequence}) berhasil disimpan & tercatat di Rekap Kegiatan.",
         ]);
+    }
+
+    public function downloadPreventiveDocx(BtsPreventiveSchedule $schedule)
+    {
+        return ActivityDocxStorage::download(
+            $schedule->docx_path,
+            'Preventive_BTS_' . ($schedule->btsBsc?->nama ?? 'BTS') . '_' . $schedule->reference_code,
+        );
     }
 }

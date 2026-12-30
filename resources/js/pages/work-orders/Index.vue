@@ -9,6 +9,7 @@ import {
     ClipboardList,
     Clock,
     ExternalLink,
+    FileDown,
     MapPin,
     Package,
     Phone,
@@ -117,6 +118,7 @@ type WorkOrderRow = {
     type?: string;
     is_dismantle?: boolean;
     is_request_visit?: boolean;
+    docx_url?: string | null;
     customer_id: number;
     customer: Customer;
     assigned_technician_id: number | null;
@@ -1330,6 +1332,17 @@ function statusBadge(status: string) {
                             <span>{{ wo.status === 'REVISION_NEEDED' ? 'Revisi Laporan' : (wo.is_dismantle ? 'Lapor Dismantle' : wo.is_request_visit ? 'Lapor Request Visit' : 'Lapor Selesai') }}</span>
                         </button>
                     </template>
+
+                    <!-- Unduh Dokumen Word (.docx) Tersimpan -->
+                    <a
+                        v-if="wo.docx_url"
+                        :href="wo.docx_url"
+                        class="inline-flex items-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                        title="Unduh Berita Acara Word (.docx) tersimpan"
+                    >
+                        <FileDown class="size-3.5" />
+                        <span>Word</span>
+                    </a>
 
                     <!-- Gudang Shortcut Link -->
                     <Link

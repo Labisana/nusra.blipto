@@ -305,6 +305,7 @@ class TechnicianActivityController extends Controller
                     'duration_minutes' => $durationMinutes,
                     'duration_formatted' => $this->formatDuration($durationMinutes),
                     'notes' => $wo->notes,
+                    'docx_url' => filled($wo->latestInstallationReport?->docx_path) ? "/work-orders/{$wo->id}/docx" : null,
                     'customer' => $wo->customer ? [
                         'id' => $wo->customer->id,
                         'nama_pelanggan' => $wo->customer->nama_pelanggan,
@@ -408,6 +409,7 @@ class TechnicianActivityController extends Controller
                     'duration_minutes' => $durationMinutes,
                     'duration_formatted' => $this->formatDuration($durationMinutes),
                     'notes' => $s->notes,
+                    'docx_url' => filled($s->docx_path) ? "/bts-bsc/preventive/{$s->id}/docx" : null,
                     'customer' => [
                         'id' => $s->bts_bsc_id,
                         'nama_pelanggan' => "{$siteName} (Visit #{$s->visit_sequence})",
@@ -506,6 +508,7 @@ class TechnicianActivityController extends Controller
                     'duration_minutes' => $durationMinutes,
                     'duration_formatted' => $this->formatDuration($durationMinutes),
                     'notes' => $v->notes,
+                    'docx_url' => filled($v->docx_path) ? "/work-orders/customer-visits/{$v->id}/docx" : null,
                     'customer' => $v->customer ? [
                         'id' => $v->customer->id,
                         'nama_pelanggan' => $v->customer->nama_pelanggan,
@@ -615,6 +618,7 @@ class TechnicianActivityController extends Controller
                     'duration_minutes' => $durationMinutes,
                     'duration_formatted' => $this->formatDuration($durationMinutes),
                     'notes' => $inf->notes,
+                    'docx_url' => filled($inf->docx_path) ? "/work-orders/infra-preventive/{$inf->id}/docx" : null,
                     'customer' => [
                         'id' => $inf->fiber_optic_segment_id,
                         'nama_pelanggan' => $segName,
@@ -741,6 +745,7 @@ class TechnicianActivityController extends Controller
                     'duration_minutes' => $durationMinutes,
                     'duration_formatted' => $this->formatDuration($durationMinutes),
                     'notes' => $m->notes,
+                    'docx_url' => filled($m->docx_path) ? "/work-orders/maintenance/{$m->id}/docx" : null,
                     'customer' => [
                         'id' => $m->customer?->id ?? 0,
                         'nama_pelanggan' => $m->customer?->nama_pelanggan ?? $m->customer_name ?? 'Pelanggan',

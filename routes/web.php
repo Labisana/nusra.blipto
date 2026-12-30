@@ -113,12 +113,15 @@ Route::middleware(['auth'])->group(function () {
     Route::post('work-orders/customer-visits/{schedule}/schedule', [CustomerVisitController::class, 'schedule'])->name('work-orders.customer-visits.schedule');
     Route::post('work-orders/customer-visits/{schedule}/start', [CustomerVisitController::class, 'start'])->name('work-orders.customer-visits.start');
     Route::post('work-orders/customer-visits/{schedule}/complete', [CustomerVisitController::class, 'complete'])->name('work-orders.customer-visits.complete');
+    Route::get('work-orders/customer-visits/{schedule}/docx', [CustomerVisitController::class, 'downloadDocx'])->name('work-orders.customer-visits.docx');
     Route::post('work-orders/infra-preventive/{schedule}/schedule', [InfraPreventiveController::class, 'schedule'])->name('work-orders.infra-preventive.schedule');
     Route::post('work-orders/infra-preventive/{schedule}/start', [InfraPreventiveController::class, 'start'])->name('work-orders.infra-preventive.start');
     Route::post('work-orders/infra-preventive/{schedule}/complete', [InfraPreventiveController::class, 'complete'])->name('work-orders.infra-preventive.complete');
+    Route::get('work-orders/infra-preventive/{schedule}/docx', [InfraPreventiveController::class, 'downloadDocx'])->name('work-orders.infra-preventive.docx');
     Route::post('work-orders/maintenance/schedule', [MaintenanceActivityController::class, 'schedule'])->name('work-orders.maintenance.schedule');
     Route::post('work-orders/maintenance/{maintenance}/start', [MaintenanceActivityController::class, 'start'])->name('work-orders.maintenance.start');
     Route::post('work-orders/maintenance/{maintenance}/complete', [MaintenanceActivityController::class, 'complete'])->name('work-orders.maintenance.complete');
+    Route::get('work-orders/maintenance/{maintenance}/docx', [MaintenanceActivityController::class, 'downloadDocx'])->name('work-orders.maintenance.docx');
     Route::post('work-orders', [WorkOrderController::class, 'store'])->name('work-orders.store');
     Route::post('work-orders/{workOrder}/schedule', [WorkOrderController::class, 'schedule'])->name('work-orders.schedule');
     Route::post('work-orders/{workOrder}/start', [WorkOrderController::class, 'start'])->name('work-orders.start');
@@ -126,6 +129,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('work-orders/{workOrder}/acknowledge-continuation', [WorkOrderController::class, 'acknowledgeContinuation'])->name('work-orders.acknowledge-continuation');
     Route::post('work-orders/{workOrder}/resume', [WorkOrderController::class, 'resume'])->name('work-orders.resume');
     Route::post('work-orders/{workOrder}/report', [WorkOrderController::class, 'report'])->name('work-orders.report');
+    Route::get('work-orders/{workOrder}/docx', [WorkOrderController::class, 'downloadDocx'])->name('work-orders.docx');
     Route::post('work-orders/{workOrder}/verify', [WorkOrderController::class, 'verify'])->name('work-orders.verify');
 
     // Rekap Kegiatan Teknisi (Khusus Supervisor / SPV)
@@ -145,6 +149,8 @@ Route::middleware(['auth'])->group(function () {
         ->name('bts.preventive.start');
     Route::post('bts-bsc/preventive/{schedule}/complete', [BtsBscController::class, 'completePreventive'])
         ->name('bts.preventive.complete');
+    Route::get('bts-bsc/preventive/{schedule}/docx', [BtsBscController::class, 'downloadPreventiveDocx'])
+        ->name('bts.preventive.docx');
 
     Route::resource('bts-bsc', BtsBscController::class)
         ->only(['index', 'store', 'update', 'destroy'])

@@ -10,6 +10,7 @@ import {
     CheckCircle2,
     Clock,
     ExternalLink,
+    FileDown,
     Filter,
     MapPin,
     Phone,
@@ -1222,6 +1223,14 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-4" />
                                 Tercatat di Rekap Kegiatan
                             </span>
+                            <a
+                                v-if="(s as any).docx_url"
+                                :href="(s as any).docx_url"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                            >
+                                <FileDown class="size-3.5" />
+                                <span>Unduh Word (.docx)</span>
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -1513,6 +1522,14 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-4" />
                                 Visit Selesai
                             </span>
+                            <a
+                                v-if="(cv as any).docx_url"
+                                :href="(cv as any).docx_url"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                            >
+                                <FileDown class="size-3.5" />
+                                <span>Unduh Word (.docx)</span>
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -1773,6 +1790,14 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-4" />
                                 Preventive Selesai
                             </span>
+                            <a
+                                v-if="(inf as any).docx_url"
+                                :href="(inf as any).docx_url"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                            >
+                                <FileDown class="size-3.5" />
+                                <span>Unduh Word (.docx)</span>
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -2085,6 +2110,15 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-3.5" />
                                 <span>Selesai &amp; Isi Hasil</span>
                             </button>
+
+                            <a
+                                v-if="(t as any).docx_url"
+                                :href="(t as any).docx_url"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                            >
+                                <FileDown class="size-3.5" />
+                                <span>Unduh Word (.docx)</span>
+                            </a>
                         </div>
                     </div>
                 </div>

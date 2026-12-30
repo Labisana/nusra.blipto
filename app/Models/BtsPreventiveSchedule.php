@@ -52,6 +52,7 @@ class BtsPreventiveSchedule extends Model
         'result_summary',
         'checklist_data',
         'attachments',
+        'docx_path',
         'assigned_by',
         'completed_by',
     ];

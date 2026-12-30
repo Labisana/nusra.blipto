@@ -388,6 +388,7 @@ class WorkOrderService
                 'attachments' => $data['attachments'] ?? [],
                 'materials' => $data['materials'] ?? [],
                 'network_details' => $networkDetails,
+                'docx_path' => $data['docx_path'] ?? null,
                 'verification_status' => InstallationReportStatus::Pending,
             ]);
 

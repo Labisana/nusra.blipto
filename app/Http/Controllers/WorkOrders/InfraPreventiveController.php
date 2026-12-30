@@ -4,6 +4,7 @@ namespace App\Http\Controllers\WorkOrders;
 
 use App\Http\Controllers\Controller;
 use App\Models\InfraPreventiveSchedule;
+use App\Support\ActivityDocxStorage;
 use App\Support\ActivityLogger;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -136,6 +137,7 @@ class InfraPreventiveController extends Controller
         $validated = $request->validate([
             'result_summary' => ['required', 'string', 'max:2000'],
             'checklist_data' => ['nullable', 'string'],
+            'docx_file' => ['nullable', 'file', 'max:35840'],
         ]);
 
         $checklistData = null;
@@ -146,10 +148,18 @@ class InfraPreventiveController extends Controller
             }
         }
 
+        $docxPath = ActivityDocxStorage::store(
+            $request,
+            'preventive-infra',
+            'Preventive_Infra_' . ($schedule->segment?->segmen_id ?? 'Segmen') . '_' . $schedule->reference_code,
+            $schedule->docx_path,
+        );
+
         $schedule->update([
             'status' => InfraPreventiveSchedule::STATUS_COMPLETED,
             'result_summary' => trim($validated['result_summary']),
             'checklist_data' => $checklistData,
+            'docx_path' => $docxPath,
             'completed_at' => now(),
             'completed_by' => $user->id,
         ]);
@@ -165,5 +175,13 @@ class InfraPreventiveController extends Controller
             'type' => 'success',
             'message' => 'Hasil Preventive Infra berhasil disimpan.',
         ]);
+    }
+
+    public function downloadDocx(InfraPreventiveSchedule $schedule)
+    {
+        return ActivityDocxStorage::download(
+            $schedule->docx_path,
+            'Preventive_Infra_' . ($schedule->segment?->segmen_id ?? 'Segmen') . '_' . $schedule->reference_code,
+        );
     }
 }

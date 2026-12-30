@@ -54,6 +54,7 @@ class CustomerVisitSchedule extends Model
         'notes',
         'result_summary',
         'checklist_data',
+        'docx_path',
         'assigned_by',
         'completed_by',
     ];
