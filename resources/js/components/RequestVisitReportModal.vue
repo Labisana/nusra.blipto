@@ -28,6 +28,7 @@ import {
 export type RequestVisitWorkOrder = {
     id: number;
     wo_number: string;
+    type?: string;
     notes: string | null;
     started_at: string | null;
     customer: {
@@ -177,12 +178,19 @@ watch(
         form.vendorEmail = saved?.vendorEmail || '';
         form.vendorNoTelp = saved?.vendorNoTelp || '';
 
+        const woTypeLabel =
+            wo.type === 'DISMANTLE'
+                ? 'Dismantle'
+                : wo.type === 'INSTALASI'
+                  ? 'Instalasi Baru'
+                  : 'Request Visit';
+
         form.namaSite = saved?.namaSite || wo.customer?.nama_pelanggan || '';
         form.alamatSite = saved?.alamatSite || wo.customer?.alamat || '';
         form.koordinatSite = saved?.koordinatSite || wo.customer?.koordinat || '';
         form.lastmile = saved?.lastmile || wo.customer?.lastmile || 'FO';
-        form.ket = saved?.ket || '';
-        form.kegiatan = saved?.kegiatan || wo.notes || '';
+        form.ket = saved?.ket || wo.notes || '';
+        form.kegiatan = saved?.kegiatan || woTypeLabel;
         form.tanggalMulai = saved?.tanggalMulai || toLocalDatetimeInput(wo.started_at);
         // Jam selesai diisi otomatis ketika pelanggan sudah menginput nama dan TTD
         form.tanggalSelesai = saved?.tanggalSelesai || '';
