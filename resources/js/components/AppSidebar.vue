@@ -32,7 +32,7 @@ import { useRole } from '@/composables/useRole';
 import { dashboard } from '@/routes';
 import type { NavItem } from '@/types';
 
-const { canViewReports, canManage, canManageUsers, canApprove, canViewRecap, canViewActivityLogs, isSpv, isTeknisi } = useRole();
+const { canViewReports, canManage, canManageUsers, canApprove, canSchedule, canViewRecap, canViewActivityLogs, isSpv, isTeknisi } = useRole();
 const { isMobile, setOpenMobile } = useSidebar();
 const page = usePage();
 
@@ -101,7 +101,7 @@ const mainNavItems = computed<NavItem[]>(() => {
         });
     }
 
-    if (canApprove.value) {
+    if (canApprove.value || canSchedule.value) {
         items.push({
             title: 'Approval Hub',
             href: '/persetujuan',

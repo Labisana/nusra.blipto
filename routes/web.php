@@ -65,9 +65,9 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('barang-keluar/{transaction}', [OutgoingTransactionController::class, 'destroy'])
         ->name('inventory.outgoing.destroy');
 
-    // Approval transaksi (Khusus Manager & SPV)
+    // Approval Hub (Manager, SPV, & Coordinator TS untuk validasi kegiatan / WO)
     Route::get('persetujuan', [TransactionApprovalController::class, 'index'])
-        ->middleware('can:approve-transactions')
+        ->middleware('can:access-approval-hub')
         ->name('inventory.approvals');
     Route::post('transaksi/{transaction}/setujui', [TransactionApprovalController::class, 'approve'])
         ->middleware('can:approve-transactions')

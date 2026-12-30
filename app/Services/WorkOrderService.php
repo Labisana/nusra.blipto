@@ -420,9 +420,9 @@ class WorkOrderService
         User $verifier,
     ): WorkOrder {
         abort_unless(
-            $verifier->canApprove(),
+            $verifier->canApprove() || $verifier->canSchedule(),
             403,
-            'Hanya SPV atau Manager yang memiliki wewenang verifikasi penyelesaian instalasi.',
+            'Hanya Coordinator TS, SPV, atau Manager yang memiliki wewenang verifikasi Work Order.',
         );
 
         return DB::transaction(function () use ($wo, $approved, $notes, $verifier): WorkOrder {

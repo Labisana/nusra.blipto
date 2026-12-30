@@ -345,7 +345,7 @@ class NotificationService
                     'type' => 'waiting_validation',
                     'title' => 'Validasi & TTD Atasan: Preventive BTS/BSC',
                     'description' => "{$techName} menyelesaikan {$pb->btsBsc?->nama} (Visit #{$pb->visit_sequence}). Perlu validasi & TTD Atasan.",
-                    'url' => '/work-orders/reguler-activity?tab=bts',
+                    'url' => '/persetujuan?tab=regular',
                     'created_at_human' => $pb->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
                     'badge' => 'Validasi + TTD',
                     'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
@@ -367,7 +367,7 @@ class NotificationService
                     'type' => 'waiting_validation',
                     'title' => 'Validasi & TTD Atasan: Preventive Infra FO',
                     'description' => "{$techName} menyelesaikan patroli {$segName} (Visit #{$pi->visit_sequence}). Perlu validasi & TTD Atasan.",
-                    'url' => '/work-orders/reguler-activity?tab=infra',
+                    'url' => '/persetujuan?tab=regular',
                     'created_at_human' => $pi->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
                     'badge' => 'Validasi + TTD',
                     'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
@@ -388,7 +388,7 @@ class NotificationService
                     'type' => 'waiting_validation',
                     'title' => 'Validasi Reguler Visit Pelanggan',
                     'description' => "{$techName} menyelesaikan visit {$pv->customer?->nama_pelanggan} ({$pv->cycleLabel()}). Menunggu validasi.",
-                    'url' => '/work-orders/reguler-activity?tab=customers',
+                    'url' => '/persetujuan?tab=regular',
                     'created_at_human' => $pv->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
                     'badge' => 'Validasi',
                     'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
@@ -409,16 +409,13 @@ class NotificationService
                     'type' => 'waiting_validation',
                     'title' => 'Validasi Kegiatan Maintenance',
                     'description' => "{$techName} menyelesaikan {$pm->ticket_number} ({$pm->customer_name}). Menunggu validasi.",
-                    'url' => '/work-orders/reguler-activity?tab=maintenance',
+                    'url' => '/persetujuan?tab=regular',
                     'created_at_human' => $pm->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
                     'badge' => 'Validasi',
                     'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
                 ]);
             }
-        }
-
-        // F. Untuk SPV & Manager: Menunggu verifikasi, konfirmasi tunda & pantauan progres lapangan terkini
-        if ($user->canApprove()) {
+            // Work Order Menunggu Verifikasi (masuk ke Approval Hub)
             $pendingVerifications = WorkOrder::query()
                 ->where('status', WorkOrderStatus::WaitingVerification)
                 ->with(['customer:id,nama_pelanggan', 'assignedTechnician:id,name'])
@@ -432,12 +429,16 @@ class NotificationService
                     'type' => 'waiting_verification',
                     'title' => 'Laporan WO Menunggu Verifikasi',
                     'description' => "Teknisi {$pv->assignedTechnician?->name} telah mengirim laporan WO {$pv->wo_number} ({$pv->customer?->nama_pelanggan}).",
-                    'url' => '/work-orders?status=waiting_verification',
+                    'url' => '/persetujuan?tab=work_orders',
                     'created_at_human' => $pv->updated_at?->diffForHumans() ?? 'Menunggu Verifikasi',
-                    'badge' => 'Verifikasi SPV',
+                    'badge' => 'Verifikasi WO',
                     'badge_class' => 'bg-purple-500/10 text-purple-600 border border-purple-500/30',
                 ]);
             }
+        }
+
+        // F. Untuk SPV & Manager: Konfirmasi tunda & pantauan progres lapangan terkini
+        if ($user->canApprove()) {
 
             $pendingPostpones = WorkOrder::query()
                 ->where('status', WorkOrderStatus::PendingContinuation)

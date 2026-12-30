@@ -2,6 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\BtsPreventiveSchedule;
+use App\Models\CustomerVisitSchedule;
+use App\Models\InfraPreventiveSchedule;
+use App\Models\MaintenanceActivity;
 use App\Models\StockTransaction;
 use App\Models\WorkOrder;
 use Illuminate\Http\Request;
@@ -89,8 +93,13 @@ class HandleInertiaRequests extends Middleware
             'notifications_data' => fn (): array => $user
                 ? app(\App\Services\NotificationService::class)->getNotificationsForUser($user)
                 : ['unread_count' => 0, 'activities' => [], 'action_items' => []],
-            'pending_approvals_count' => fn (): int => $user && $user->canApprove()
-                ? StockTransaction::query()->pending()->count() + WorkOrder::query()->waitingVerification()->count()
+            'pending_approvals_count' => fn (): int => $user && ($user->canApprove() || $user->canSchedule())
+                ? ($user->canApprove() ? StockTransaction::query()->pending()->count() : 0)
+                    + WorkOrder::query()->waitingVerification()->count()
+                    + BtsPreventiveSchedule::query()->where('status', BtsPreventiveSchedule::STATUS_WAITING_VALIDATION)->count()
+                    + CustomerVisitSchedule::query()->where('status', CustomerVisitSchedule::STATUS_WAITING_VALIDATION)->count()
+                    + InfraPreventiveSchedule::query()->where('status', InfraPreventiveSchedule::STATUS_WAITING_VALIDATION)->count()
+                    + MaintenanceActivity::query()->where('status', MaintenanceActivity::STATUS_WAITING_VALIDATION)->count()
                 : 0,
             'pending_approvals' => fn (): array => $user && $user->canApprove()
                 ? StockTransaction::query()
