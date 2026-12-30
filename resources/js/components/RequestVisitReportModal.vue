@@ -14,6 +14,7 @@ import {
     Plus,
     RefreshCw,
     Trash2,
+    Upload,
     UserCheck,
     Wrench,
     X,
@@ -323,10 +324,7 @@ watch(
         form.pelangganSignatureDataUrl = null;
 
         revokeAllPreviews();
-        visitPhotos.value = [
-            { id: `vp-${Date.now()}-1`, caption: 'Dokumentasi Visit 1', file: null, previewUrl: null },
-            { id: `vp-${Date.now()}-2`, caption: 'Dokumentasi Visit 2', file: null, previewUrl: null },
-        ];
+        visitPhotos.value = [];
         captureKonfigurasiFile.value = null;
         captureKonfigurasiPreview.value = null;
         captureKonfigurasiCaption.value = 'Capture Konfigurasi';
@@ -345,6 +343,36 @@ function addVisitPhotoSlot() {
         file: null,
         previewUrl: null,
     });
+}
+
+function onVisitMultipleFilesPicked(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    if (files.length === 0) return;
+
+    for (const file of files) {
+        const idx = visitPhotos.value.length + 1;
+        visitPhotos.value.push({
+            id: `vp-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            caption: `Dokumentasi Visit ${idx}`,
+            file,
+            previewUrl: URL.createObjectURL(file),
+        });
+    }
+    input.value = '';
+}
+
+function onSingleVisitFilePicked(index: number, event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    const slot = visitPhotos.value[index];
+    if (slot) {
+        if (slot.previewUrl) URL.revokeObjectURL(slot.previewUrl);
+        slot.file = file;
+        slot.previewUrl = URL.createObjectURL(file);
+    }
+    input.value = '';
 }
 
 function removeVisitPhotoSlot(index: number) {
@@ -962,26 +990,69 @@ async function submitReport() {
                     <div v-if="activeStep === 3" class="space-y-4">
                         <!-- Grid Foto Dokumentasi Visit -->
                         <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
-                            <div class="flex items-center justify-between">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                     <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground">
                                         Dokumentasi Visit (Masuk ke Word .docx)
                                     </h4>
                                     <p class="text-[11px] text-muted-foreground">
-                                        Foto otomatis ber-watermark Geo BLiP dan langsung disisipkan ke dokumen Word (tanpa membebani database).
+                                        Upload banyak foto sekaligus atau ambil lewat Kamera Conota. Foto langsung disisipkan ke dokumen Word (tanpa membebani database).
                                     </p>
                                 </div>
-                                <button
-                                    type="button"
-                                    class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#e04700]"
-                                    @click="addVisitPhotoSlot"
-                                >
-                                    <Plus class="size-3.5" />
-                                    <span>Tambah Foto</span>
-                                </button>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-sky-500">
+                                        <Upload class="size-3.5" />
+                                        <span>Upload Multiple Foto</span>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            multiple
+                                            class="hidden"
+                                            @change="onVisitMultipleFilesPicked($event)"
+                                        />
+                                    </label>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#e04700]"
+                                        @click="addVisitPhotoSlot"
+                                    >
+                                        <Plus class="size-3.5" />
+                                        <span>Tambah Foto</span>
+                                    </button>
+                                </div>
                             </div>
 
-                            <div class="grid gap-3 sm:grid-cols-2">
+                            <div
+                                v-if="visitPhotos.length === 0"
+                                class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/15 p-8 text-center"
+                            >
+                                <p class="text-xs text-muted-foreground">
+                                    Belum ada dokumentasi foto visit. Pilih beberapa foto sekaligus atau tambahkan item satu per satu.
+                                </p>
+                                <div class="flex flex-wrap items-center justify-center gap-2">
+                                    <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-500">
+                                        <Upload class="size-3.5" />
+                                        <span>Upload Multiple Foto</span>
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            multiple
+                                            class="hidden"
+                                            @change="onVisitMultipleFilesPicked($event)"
+                                        />
+                                    </label>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                        @click="addVisitPhotoSlot"
+                                    >
+                                        <Plus class="size-3.5" />
+                                        <span>Tambah Foto Manual</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div v-else class="grid gap-3 sm:grid-cols-2">
                                 <div
                                     v-for="(slot, idx) in visitPhotos"
                                     :key="slot.id"
@@ -990,9 +1061,9 @@ async function submitReport() {
                                     <div class="flex items-center justify-between">
                                         <span class="text-[11px] font-bold text-muted-foreground">Foto #{{ idx + 1 }}</span>
                                         <button
-                                            v-if="visitPhotos.length > 1"
                                             type="button"
                                             class="text-rose-500 hover:text-rose-600"
+                                            title="Hapus foto"
                                             @click="removeVisitPhotoSlot(idx)"
                                         >
                                             <Trash2 class="size-3.5" />
@@ -1003,24 +1074,29 @@ async function submitReport() {
                                         v-if="slot.previewUrl"
                                         class="relative overflow-hidden rounded-lg border border-border bg-black/5"
                                     >
-                                        <img :src="slot.previewUrl" alt="Preview" class="h-36 w-full object-cover" />
+                                        <img :src="slot.previewUrl" alt="Preview" class="h-36 w-full object-contain bg-black/5" />
+                                    </div>
+
+                                    <div class="flex flex-wrap gap-2">
                                         <button
                                             type="button"
-                                            class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg bg-black/70 px-2 py-1 text-[10px] font-bold text-white hover:bg-black"
+                                            class="inline-flex items-center gap-1 rounded-lg bg-[#fb4f00] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#e04600]"
                                             @click="openCameraForVisit(idx)"
                                         >
-                                            <Camera class="size-3" /> Ganti
+                                            <Camera class="size-3.5" />
+                                            <span>Kamera Conota</span>
                                         </button>
+                                        <label class="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1.5 text-[11px] font-semibold hover:bg-muted">
+                                            <Upload class="size-3.5" />
+                                            <span>Galeri / File</span>
+                                            <input
+                                                type="file"
+                                                accept="image/*"
+                                                class="hidden"
+                                                @change="onSingleVisitFilePicked(idx, $event)"
+                                            />
+                                        </label>
                                     </div>
-                                    <button
-                                        v-else
-                                        type="button"
-                                        class="flex h-28 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-background text-muted-foreground hover:border-[#fb4f00] hover:text-[#fb4f00]"
-                                        @click="openCameraForVisit(idx)"
-                                    >
-                                        <Camera class="size-5" />
-                                        <span class="text-[11px] font-semibold">Ambil / Pilih Foto</span>
-                                    </button>
 
                                     <input
                                         v-model="slot.caption"
