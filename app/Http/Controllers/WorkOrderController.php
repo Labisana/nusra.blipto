@@ -64,6 +64,7 @@ class WorkOrderController extends Controller
             'completed' => (clone $statsBase)->completed()->count(),
             'instalasi_count' => WorkOrder::query()->instalasi()->count(),
             'dismantle_count' => WorkOrder::query()->dismantle()->count(),
+            'request_visit_count' => WorkOrder::query()->requestVisit()->count(),
             'my_tasks_count' => $user->isTeknisi()
                 ? (clone $statsBase)->forTechnician($user->id)->whereNotIn('status', [WorkOrderStatus::Completed, WorkOrderStatus::Cancelled])->count()
                 : 0,
@@ -95,6 +96,7 @@ class WorkOrderController extends Controller
                 'status' => $c->status?->value ?? (string) $c->status,
                 'has_active_instalasi_wo' => $c->workOrders->contains(fn ($w) => $w->type === WorkOrderType::Instalasi),
                 'has_active_dismantle_wo' => $c->workOrders->contains(fn ($w) => $w->type === WorkOrderType::Dismantle),
+                'has_active_request_visit_wo' => $c->workOrders->contains(fn ($w) => $w->type === WorkOrderType::RequestVisit),
             ]);
 
         $items = Item::query()
@@ -127,7 +129,7 @@ class WorkOrderController extends Controller
     {
         $validated = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'type' => ['nullable', 'string', 'in:INSTALASI,DISMANTLE'],
+            'type' => ['nullable', 'string', 'in:INSTALASI,DISMANTLE,REQUEST_VISIT'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -206,7 +208,7 @@ class WorkOrderController extends Controller
                     'message' => "Work Order Dismantle {$workOrder->wo_number} belum memiliki proses barang masuk. Silakan lakukan penerimaan barang retur/dismantle ke gudang terlebih dahulu.",
                 ]);
             }
-        } else {
+        } elseif (! $workOrder->isRequestVisit()) {
             if (! $workOrder->hasOutgoingStock()) {
                 return back()->with('toast', [
                     'type' => 'warning',
@@ -220,7 +222,7 @@ class WorkOrderController extends Controller
             'technical_summary' => ['required', 'string', 'max:2000'],
             'attachments' => ['required', 'array', 'min:1'],
             'attachments.*' => ['required', 'string'],
-            'materials' => ['required', 'array', 'min:1'],
+            'materials' => $workOrder->isRequestVisit() ? ['nullable', 'array'] : ['required', 'array', 'min:1'],
             'materials.*.item_id' => ['required', 'integer', 'exists:items,id'],
             'materials.*.item_name' => ['required', 'string'],
             'materials.*.quantity' => ['required', 'numeric', 'min:0.01'],
@@ -244,7 +246,9 @@ class WorkOrderController extends Controller
 
         $service->submitInstallationReport($workOrder, $validated, $request->user());
 
-        $typeLabel = $workOrder->isDismantle() ? 'dismantle' : 'instalasi';
+        $typeLabel = $workOrder->isDismantle()
+            ? 'dismantle'
+            : ($workOrder->isRequestVisit() ? 'request visit' : 'instalasi');
 
         return back()->with('toast', [
             'type' => 'success',
@@ -266,9 +270,10 @@ class WorkOrderController extends Controller
             $request->user(),
         );
 
-        $statusMsg = $workOrder->isDismantle() ? 'Non Aktif' : 'Aktif';
         $msg = $validated['approved']
-            ? "Work Order {$workOrder->wo_number} berhasil diverifikasi & disetujui. Status pelanggan kini {$statusMsg}."
+            ? ($workOrder->isRequestVisit()
+                ? "Work Order Request Visit {$workOrder->wo_number} berhasil diverifikasi & disetujui."
+                : "Work Order {$workOrder->wo_number} berhasil diverifikasi & disetujui. Status pelanggan kini " . ($workOrder->isDismantle() ? 'Non Aktif' : 'Aktif') . '.')
             : "Work Order {$workOrder->wo_number} ditolak dan status dikembalikan ke Perlu Revisi.";
 
         return back()->with('toast', [

@@ -114,6 +114,7 @@ type WorkOrderRow = {
     wo_number: string;
     type?: string;
     is_dismantle?: boolean;
+    is_request_visit?: boolean;
     customer_id: number;
     customer: Customer;
     assigned_technician_id: number | null;
@@ -157,6 +158,7 @@ const props = defineProps<{
         completed: number;
         instalasi_count?: number;
         dismantle_count?: number;
+        request_visit_count?: number;
         my_tasks_count: number;
     };
     technicians: Technician[];
@@ -386,7 +388,7 @@ function handleReportClick(wo: WorkOrderRow) {
             showStockRequiredModal.value = true;
             return;
         }
-    } else {
+    } else if (!wo.is_request_visit) {
         const hasOutgoing = wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0);
         if (!hasOutgoing) {
             activeWoForStockRequired.value = wo;
@@ -416,18 +418,19 @@ function openReportModal(wo: WorkOrderRow) {
         : new Date().toISOString().slice(0, 16);
     reportForm.technical_summary = existing?.technical_summary ?? '';
     reportForm.attachments = existing?.attachments ?? [];
-    reportForm.materials = existing?.materials ?? [createMaterialLine()];
+    reportForm.materials = existing?.materials ?? (wo.is_request_visit ? [] : [createMaterialLine()]);
 
     const cust = (wo.customer as any) ?? null;
     const net = existing?.network_details;
+    const prefillFromCustomer = Boolean(wo.is_dismantle || wo.is_request_visit);
     reportForm.network_details = {
-        bts_bsc_id: net?.bts_bsc_id ?? (wo.is_dismantle ? cust?.bts_bsc_id ?? null : null),
-        jenis_router: net?.jenis_router ?? (wo.is_dismantle ? cust?.jenis_router ?? '' : ''),
-        onu_ont: net?.onu_ont ?? (wo.is_dismantle ? cust?.onu_ont ?? '' : ''),
-        odp: net?.odp ?? (wo.is_dismantle ? cust?.odp ?? '' : ''),
-        pon_port: net?.pon_port ?? (wo.is_dismantle ? cust?.pon_port ?? '' : ''),
-        radio_station: net?.radio_station ?? (wo.is_dismantle ? cust?.radio_station ?? '' : ''),
-        ap_sektor: net?.ap_sektor ?? (wo.is_dismantle ? cust?.ap_sektor ?? '' : ''),
+        bts_bsc_id: net?.bts_bsc_id ?? (prefillFromCustomer ? cust?.bts_bsc_id ?? null : null),
+        jenis_router: net?.jenis_router ?? (prefillFromCustomer ? cust?.jenis_router ?? '' : ''),
+        onu_ont: net?.onu_ont ?? (prefillFromCustomer ? cust?.onu_ont ?? '' : ''),
+        odp: net?.odp ?? (prefillFromCustomer ? cust?.odp ?? '' : ''),
+        pon_port: net?.pon_port ?? (prefillFromCustomer ? cust?.pon_port ?? '' : ''),
+        radio_station: net?.radio_station ?? (prefillFromCustomer ? cust?.radio_station ?? '' : ''),
+        ap_sektor: net?.ap_sektor ?? (prefillFromCustomer ? cust?.ap_sektor ?? '' : ''),
     };
 
     // Pre-populate dari gudang jika belum pernah lapor
@@ -526,36 +529,42 @@ const missingReportFields = computed<string[]>(() => {
         missing.push('Ringkasan Teknis & Hasil Uji');
     }
 
-    const net = reportForm.network_details;
-    if (!net.bts_bsc_id) {
-        missing.push('BTS/BSC');
-    }
-    if (!net.jenis_router || !net.jenis_router.trim()) {
-        missing.push('Jenis Router');
-    }
+    const isRequestVisit = Boolean(activeWoForReport.value?.is_request_visit);
 
-    const lastmile = activeWoForReport.value?.customer?.lastmile?.toUpperCase();
-    if (lastmile === 'WIRELESS') {
-        if (!net.radio_station || !net.radio_station.trim()) {
-            missing.push('Radio Station');
+    if (!isRequestVisit) {
+        const net = reportForm.network_details;
+        if (!net.bts_bsc_id) {
+            missing.push('BTS/BSC');
         }
-        if (!net.ap_sektor || !net.ap_sektor.trim()) {
-            missing.push('AP Sektor');
+        if (!net.jenis_router || !net.jenis_router.trim()) {
+            missing.push('Jenis Router');
         }
-    } else {
-        if (!net.onu_ont || !net.onu_ont.trim()) {
-            missing.push('ONU / ONT');
-        }
-        if (!net.odp || !net.odp.trim()) {
-            missing.push('ODP');
-        }
-        if (!net.pon_port || !net.pon_port.trim()) {
-            missing.push('PON Port');
+
+        const lastmile = activeWoForReport.value?.customer?.lastmile?.toUpperCase();
+        if (lastmile === 'WIRELESS') {
+            if (!net.radio_station || !net.radio_station.trim()) {
+                missing.push('Radio Station');
+            }
+            if (!net.ap_sektor || !net.ap_sektor.trim()) {
+                missing.push('AP Sektor');
+            }
+        } else {
+            if (!net.onu_ont || !net.onu_ont.trim()) {
+                missing.push('ONU / ONT');
+            }
+            if (!net.odp || !net.odp.trim()) {
+                missing.push('ODP');
+            }
+            if (!net.pon_port || !net.pon_port.trim()) {
+                missing.push('PON Port');
+            }
         }
     }
 
     if (reportForm.materials.length === 0) {
-        missing.push('Perangkat & Material Terpasang');
+        if (!isRequestVisit) {
+            missing.push('Perangkat & Material Terpasang');
+        }
     } else {
         const hasInvalidMaterial = reportForm.materials.some((line) => {
             if (!line.item_id || !line.quantity || Number(line.quantity) <= 0) {
@@ -708,13 +717,18 @@ function resumeWork(wo: WorkOrderRow) {
 const showCreateModal = ref(false);
 const createForm = useForm({
     customer_id: '' as number | '',
-    type: 'INSTALASI' as 'INSTALASI' | 'DISMANTLE',
+    type: 'INSTALASI' as 'INSTALASI' | 'DISMANTLE' | 'REQUEST_VISIT',
     notes: '',
 });
 
 function openCreateModal() {
     createForm.reset();
-    createForm.type = currentType.value === 'DISMANTLE' ? 'DISMANTLE' : 'INSTALASI';
+    createForm.type =
+        currentType.value === 'DISMANTLE'
+            ? 'DISMANTLE'
+            : currentType.value === 'REQUEST_VISIT'
+              ? 'REQUEST_VISIT'
+              : 'INSTALASI';
     showCreateModal.value = true;
 }
 
@@ -785,12 +799,14 @@ function statusBadge(status: string) {
                         </span>
                     </div>
                     <h1 class="mt-2 text-2xl font-bold tracking-tight text-foreground md:text-3xl">
-                        {{ currentType === 'DISMANTLE' ? 'Work Order Dismantle' : currentType === 'INSTALASI' ? 'Work Order Instalasi Baru' : 'Work Order Lapangan' }}
+                        {{ currentType === 'DISMANTLE' ? 'Work Order Dismantle' : currentType === 'REQUEST_VISIT' ? 'Work Order Request Visit' : currentType === 'INSTALASI' ? 'Work Order Instalasi Baru' : 'Work Order Lapangan' }}
                     </h1>
                     <p class="mt-1 text-sm text-muted-foreground">
                         {{ currentType === 'DISMANTLE'
                             ? 'Alur pelepasan perangkat pelanggan berhenti berlangganan, jadwal teknisi, retur barang masuk ke gudang, dan penonaktifan pelanggan.'
-                            : 'Integrasi pendaftaran pelanggan baru, jadwal & penugasan teknisi, pengeluaran barang gudang, serta verifikasi hasil instalasi.' }}
+                            : currentType === 'REQUEST_VISIT'
+                              ? 'Alur kunjungan berbayar (Request Visit) pelanggan, jadwal & penugasan tim teknis, serta laporan hasil visit.'
+                              : 'Integrasi pendaftaran pelanggan baru, jadwal & penugasan teknisi, pengeluaran barang gudang, serta verifikasi hasil instalasi.' }}
                     </p>
                 </div>
 
@@ -849,6 +865,17 @@ function statusBadge(status: string) {
                     <Unplug class="size-3.5" />
                     <span>Dismantle</span>
                     <span v-if="stats.dismantle_count !== undefined" class="rounded-full bg-black/20 dark:bg-white/20 px-1.5 py-0.2 text-[10px] font-extrabold">{{ stats.dismantle_count }}</span>
+                </button>
+
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95"
+                    :class="currentType === 'REQUEST_VISIT' ? 'bg-[#fb4f00] text-white shadow-xs' : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'"
+                    @click="currentType = 'REQUEST_VISIT'; applyFilters()"
+                >
+                    <UserCheck class="size-3.5" />
+                    <span>Request Visit</span>
+                    <span v-if="stats.request_visit_count !== undefined" class="rounded-full bg-black/20 dark:bg-white/20 px-1.5 py-0.2 text-[10px] font-extrabold">{{ stats.request_visit_count }}</span>
                 </button>
             </div>
         </div>
@@ -1038,6 +1065,13 @@ function statusBadge(status: string) {
                                     DISMANTLE
                                 </span>
                                 <span
+                                    v-else-if="wo.type === 'REQUEST_VISIT' || wo.is_request_visit"
+                                    class="inline-flex items-center gap-1 rounded-md bg-sky-500/10 border border-sky-500/30 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-700 dark:text-sky-400"
+                                >
+                                    <UserCheck class="size-2.5" />
+                                    REQUEST VISIT
+                                </span>
+                                <span
                                     v-else
                                     class="inline-flex items-center gap-1 rounded-md bg-blue-500/10 border border-blue-500/30 px-1.5 py-0.5 text-[9px] font-extrabold text-blue-700 dark:text-blue-400"
                                 >
@@ -1097,8 +1131,9 @@ function statusBadge(status: string) {
                         </div>
                     </div>
 
-                    <!-- Linked Stock Status (Barang Masuk Retur untuk Dismantle, Barang Keluar untuk Instalasi) -->
+                    <!-- Linked Stock Status (Barang Masuk Retur untuk Dismantle, Barang Keluar untuk Instalasi; Opsional untuk Request Visit) -->
                     <div
+                        v-if="!wo.is_request_visit || wo.has_outgoing_stock || (wo.warehouse_outgoing_items && wo.warehouse_outgoing_items.length > 0)"
                         class="rounded-xl border p-2.5 text-xs"
                         :class="wo.is_dismantle
                             ? (wo.has_incoming_stock || (wo.warehouse_incoming_items && wo.warehouse_incoming_items.length > 0)
@@ -1281,7 +1316,7 @@ function statusBadge(status: string) {
                             @click="handleReportClick(wo)"
                         >
                             <CheckCircle2 class="size-3.5" />
-                            <span>{{ wo.status === 'REVISION_NEEDED' ? 'Revisi Laporan' : (wo.is_dismantle ? 'Lapor Dismantle' : 'Lapor Selesai') }}</span>
+                            <span>{{ wo.status === 'REVISION_NEEDED' ? 'Revisi Laporan' : (wo.is_dismantle ? 'Lapor Dismantle' : wo.is_request_visit ? 'Lapor Request Visit' : 'Lapor Selesai') }}</span>
                         </button>
                     </template>
 
@@ -1419,7 +1454,7 @@ function statusBadge(status: string) {
                             <CheckCircle2 class="size-5 text-emerald-600" />
                             <div>
                                 <h3 class="text-base font-bold text-foreground">
-                                    {{ activeWoForReport?.is_dismantle ? 'Laporan Penyelesaian Dismantle' : 'Form Penyelesaian Instalasi' }}
+                                    {{ activeWoForReport?.is_dismantle ? 'Laporan Penyelesaian Dismantle' : activeWoForReport?.is_request_visit ? 'Laporan Penyelesaian Request Visit' : 'Form Penyelesaian Instalasi' }}
                                 </h3>
                                 <p class="text-xs text-muted-foreground">{{ activeWoForReport?.wo_number }} - {{ activeWoForReport?.customer?.nama_pelanggan }}</p>
                             </div>
@@ -1784,7 +1819,7 @@ function statusBadge(status: string) {
                             <ShieldCheck class="size-5 text-purple-600" />
                             <div>
                                 <h3 class="text-base font-bold text-foreground">
-                                    {{ activeWoForVerify?.is_dismantle ? 'Verifikasi Penyelesaian Dismantle' : 'Verifikasi Penyelesaian Instalasi' }}
+                                    {{ activeWoForVerify?.is_dismantle ? 'Verifikasi Penyelesaian Dismantle' : activeWoForVerify?.is_request_visit ? 'Verifikasi Penyelesaian Request Visit' : 'Verifikasi Penyelesaian Instalasi' }}
                                 </h3>
                                 <p class="text-xs text-muted-foreground">{{ activeWoForVerify?.wo_number }} - {{ activeWoForVerify?.customer?.nama_pelanggan }}</p>
                             </div>
@@ -1903,6 +1938,9 @@ function statusBadge(status: string) {
                                 <template v-if="activeWoForVerify?.is_dismantle">
                                     ℹ️ Persetujuan ini akan mengubah status pelanggan menjadi <strong>Non Aktif</strong>, menandai perangkat sebagai <strong>Dismantle</strong>, dan melepaskan nomor seri kembali menjadi tersedia di gudang.
                                 </template>
+                                <template v-else-if="activeWoForVerify?.is_request_visit">
+                                    ℹ️ Persetujuan ini akan menyelesaikan Work Order <strong>Request Visit (Visit Berbayar)</strong> tanpa mengubah status aktif pelanggan.
+                                </template>
                                 <template v-else>
                                     ℹ️ Persetujuan ini akan mengubah status pelanggan menjadi <strong>Aktif</strong> dan otomatis mendaftarkan item di atas ke <strong>Rekap Perangkat Pelanggan</strong> tahun berjalan.
                                 </template>
@@ -1951,7 +1989,7 @@ function statusBadge(status: string) {
                                 @click="submitVerification(true)"
                             >
                                 <CheckCircle2 class="size-4" />
-                                <span>{{ activeWoForVerify?.is_dismantle ? 'Setujui & Nonaktifkan Pelanggan' : 'Setujui & Aktifkan Pelanggan' }}</span>
+                                <span>{{ activeWoForVerify?.is_dismantle ? 'Setujui & Nonaktifkan Pelanggan' : activeWoForVerify?.is_request_visit ? 'Setujui Request Visit' : 'Setujui & Aktifkan Pelanggan' }}</span>
                             </button>
                         </div>
                     </div>
@@ -1964,7 +2002,7 @@ function statusBadge(status: string) {
         <!-- ----------------------------------------------------------------- -->
         <Teleport to="body">
             <div v-if="showCreateModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-                <div class="relative w-full max-w-md rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
+                <div class="relative w-full max-w-lg rounded-2xl border border-border/80 bg-card p-6 shadow-2xl">
                     <div class="flex items-center justify-between border-b border-border/70 pb-3">
                         <div class="flex items-center gap-2">
                             <Plus class="size-5 text-[#fb4f00]" />
@@ -1978,22 +2016,30 @@ function statusBadge(status: string) {
                     <form class="mt-4 space-y-4" @submit.prevent="submitCreate">
                         <div>
                             <label class="text-xs font-bold text-foreground">Tipe Work Order *</label>
-                            <div class="mt-1 grid grid-cols-2 gap-2">
+                            <div class="mt-1 grid grid-cols-3 gap-2">
                                 <label
-                                    class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-bold transition-all"
+                                    class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-bold transition-all"
                                     :class="createForm.type === 'INSTALASI' ? 'border-[#fb4f00] bg-[#fb4f00]/10 text-[#fb4f00] ring-1 ring-[#fb4f00]' : 'border-border bg-background text-muted-foreground hover:text-foreground'"
                                 >
                                     <input type="radio" v-model="createForm.type" value="INSTALASI" class="sr-only" />
-                                    <Wrench class="size-3.5" />
+                                    <Wrench class="size-3.5 shrink-0" />
                                     <span>Instalasi Baru</span>
                                 </label>
                                 <label
-                                    class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border p-2.5 text-xs font-bold transition-all"
+                                    class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-bold transition-all"
                                     :class="createForm.type === 'DISMANTLE' ? 'border-rose-500 bg-rose-500/10 text-rose-600 ring-1 ring-rose-500 dark:text-rose-400' : 'border-border bg-background text-muted-foreground hover:text-foreground'"
                                 >
                                     <input type="radio" v-model="createForm.type" value="DISMANTLE" class="sr-only" />
-                                    <Unplug class="size-3.5" />
+                                    <Unplug class="size-3.5 shrink-0" />
                                     <span>Dismantle</span>
+                                </label>
+                                <label
+                                    class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border p-2.5 text-xs font-bold transition-all"
+                                    :class="createForm.type === 'REQUEST_VISIT' ? 'border-sky-500 bg-sky-500/10 text-sky-600 ring-1 ring-sky-500 dark:text-sky-400' : 'border-border bg-background text-muted-foreground hover:text-foreground'"
+                                >
+                                    <input type="radio" v-model="createForm.type" value="REQUEST_VISIT" class="sr-only" />
+                                    <UserCheck class="size-3.5 shrink-0" />
+                                    <span>Request Visit</span>
                                 </label>
                             </div>
                         </div>
@@ -2010,9 +2056,9 @@ function statusBadge(status: string) {
                                     v-for="c in customers"
                                     :key="c.id"
                                     :value="c.id"
-                                    :disabled="createForm.type === 'INSTALASI' ? Boolean((c as any).has_active_instalasi_wo) : Boolean((c as any).has_active_dismantle_wo)"
+                                    :disabled="createForm.type === 'INSTALASI' ? Boolean((c as any).has_active_instalasi_wo) : createForm.type === 'DISMANTLE' ? Boolean((c as any).has_active_dismantle_wo) : Boolean((c as any).has_active_request_visit_wo)"
                                 >
-                                    {{ c.nama_pelanggan }} ({{ c.tipe_pelanggan }} - Status: {{ c.status }}){{ (createForm.type === 'INSTALASI' ? (c as any).has_active_instalasi_wo : (c as any).has_active_dismantle_wo) ? ' - [Sudah Ada WO Aktif]' : '' }}
+                                    {{ c.nama_pelanggan }} ({{ c.tipe_pelanggan }} - Status: {{ c.status }}){{ (createForm.type === 'INSTALASI' ? (c as any).has_active_instalasi_wo : createForm.type === 'DISMANTLE' ? (c as any).has_active_dismantle_wo : (c as any).has_active_request_visit_wo) ? ' - [Sudah Ada WO Aktif]' : '' }}
                                 </option>
                             </select>
                         </div>
@@ -2022,7 +2068,7 @@ function statusBadge(status: string) {
                             <textarea
                                 v-model="createForm.notes"
                                 rows="3"
-                                :placeholder="createForm.type === 'DISMANTLE' ? 'Contoh: Berhenti berlangganan, tarik router Mikrotik & ONT...' : 'Tuliskan detail pekerjaan / kebutuhan instalasi...'"
+                                :placeholder="createForm.type === 'DISMANTLE' ? 'Contoh: Berhenti berlangganan, tarik router Mikrotik & ONT...' : createForm.type === 'REQUEST_VISIT' ? 'Contoh: Request visit berbayar, rekonfigurasi router / pengecekan jaringan lokal...' : 'Tuliskan detail pekerjaan / kebutuhan instalasi...'"
                                 class="mt-1 w-full rounded-xl border border-border bg-background p-3 text-xs font-medium text-foreground focus:border-[#fb4f00] focus:outline-none"
                             ></textarea>
                         </div>

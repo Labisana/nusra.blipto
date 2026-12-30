@@ -75,6 +75,7 @@ class WorkOrder extends Model
         'warehouse_incoming_items',
         'has_incoming_stock',
         'is_dismantle',
+        'is_request_visit',
     ];
 
     public function customer(): BelongsTo
@@ -117,14 +118,24 @@ class WorkOrder extends Model
         return ($this->type === WorkOrderType::Dismantle) || ($this->type?->value ?? '') === 'DISMANTLE';
     }
 
+    public function isRequestVisit(): bool
+    {
+        return ($this->type === WorkOrderType::RequestVisit) || ($this->type?->value ?? '') === 'REQUEST_VISIT';
+    }
+
     public function isInstalasi(): bool
     {
-        return ! $this->isDismantle();
+        return ! $this->isDismantle() && ! $this->isRequestVisit();
     }
 
     public function getIsDismantleAttribute(): bool
     {
         return $this->isDismantle();
+    }
+
+    public function getIsRequestVisitAttribute(): bool
+    {
+        return $this->isRequestVisit();
     }
 
     public function scopeInstalasi(Builder $query): Builder
@@ -135,6 +146,11 @@ class WorkOrder extends Model
     public function scopeDismantle(Builder $query): Builder
     {
         return $query->where('type', WorkOrderType::Dismantle);
+    }
+
+    public function scopeRequestVisit(Builder $query): Builder
+    {
+        return $query->where('type', WorkOrderType::RequestVisit);
     }
 
     public function scopePendingSchedule(Builder $query): Builder
@@ -340,6 +356,10 @@ class WorkOrder extends Model
      */
     public function hasRequiredStockProcess(): bool
     {
+        if ($this->is_request_visit) {
+            return true;
+        }
+
         if ($this->is_dismantle) {
             return $this->hasIncomingStock();
         }

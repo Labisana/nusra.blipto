@@ -267,10 +267,13 @@ class TechnicianActivityController extends Controller
                 }
 
                 $isDismantle = $wo->isDismantle();
+                $isRequestVisit = $wo->isRequestVisit();
                 $lastmile = $wo->customer?->lastmile ?? 'FO';
                 $cabang = $wo->customer?->cabang;
                 $detailParts = [
-                    $isDismantle ? 'Dismantle perangkat pelanggan' : "Instalasi layanan {$lastmile}",
+                    $isDismantle
+                        ? 'Dismantle perangkat pelanggan'
+                        : ($isRequestVisit ? 'Request Visit (Visit Berbayar)' : "Instalasi layanan {$lastmile}"),
                 ];
                 if ($cabang) {
                     $detailParts[] = "Area {$cabang}";
@@ -283,10 +286,14 @@ class TechnicianActivityController extends Controller
                     'id' => $wo->id,
                     'uid' => 'wo-' . $wo->id,
                     'activity_type' => 'WORK_ORDER',
-                    'activity_type_label' => $isDismantle ? 'WO Dismantle' : 'WO Instalasi',
+                    'activity_type_label' => $isDismantle
+                        ? 'WO Dismantle'
+                        : ($isRequestVisit ? 'WO Request Visit' : 'WO Instalasi'),
                     'activity_type_badge' => $isDismantle
                         ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
-                        : 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30',
+                        : ($isRequestVisit
+                            ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30'
+                            : 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30'),
                     'detail_kegiatan' => implode(' · ', $detailParts),
                     'wo_number' => $wo->wo_number,
                     'status' => $wo->status->value,

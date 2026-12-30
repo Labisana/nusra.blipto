@@ -43,6 +43,9 @@ class WorkOrderService
             if ($type === WorkOrderType::Dismantle) {
                 $customer->update(['status' => CustomerStatus::PendingDismantle]);
                 $defaultNotes = "Dismantle / Berhenti berlangganan: {$customer->nama_pelanggan}";
+            } elseif ($type === WorkOrderType::RequestVisit) {
+                // Request Visit (visit berbayar) tidak mengubah status pelanggan eksisting
+                $defaultNotes = "Request Visit (Visit Berbayar): {$customer->nama_pelanggan}";
             } else {
                 // Pastikan status pelanggan diset ke Pending Instalasi jika belum aktif
                 if ($customer->status !== CustomerStatus::Aktif) {
@@ -340,7 +343,7 @@ class WorkOrderService
                 422,
                 'Work Order Dismantle belum memiliki proses barang masuk. Silakan lakukan proses penerimaan barang retur/dismantle ke gudang terlebih dahulu.',
             );
-        } else {
+        } elseif (! $wo->is_request_visit) {
             abort_unless(
                 $wo->hasOutgoingStock(),
                 422,
@@ -348,9 +351,9 @@ class WorkOrderService
             );
         }
 
-        // Untuk Laporan Penyelesaian Dismantle: data bts, odp, pon, dll isi otomatis sesuai data pelanggan jika kosong
+        // Untuk Laporan Penyelesaian Dismantle & Request Visit: data bts, odp, pon, dll isi otomatis sesuai data pelanggan jika kosong
         $networkDetails = $data['network_details'] ?? [];
-        if ($wo->is_dismantle && $wo->customer) {
+        if (($wo->is_dismantle || $wo->is_request_visit) && $wo->customer) {
             $cust = $wo->customer;
             if (empty($networkDetails['bts_bsc_id']) && !empty($cust->bts_bsc_id)) {
                 $networkDetails['bts_bsc_id'] = $cust->bts_bsc_id;
@@ -672,6 +675,16 @@ class WorkOrderService
                         $wo,
                         $wo->wo_number,
                         ['notes' => $notes, 'customer_id' => $wo->customer_id, 'type' => 'DISMANTLE'],
+                        $verifier,
+                    );
+                } elseif ($wo->is_request_visit) {
+                    ActivityLogger::log(
+                        'APPROVE',
+                        'work_order',
+                        "Menyetujui verifikasi Request Visit {$wo->wo_number} untuk pelanggan {$wo->customer?->nama_pelanggan}",
+                        $wo,
+                        $wo->wo_number,
+                        ['notes' => $notes, 'customer_id' => $wo->customer_id, 'type' => 'REQUEST_VISIT'],
                         $verifier,
                     );
                 } else {
