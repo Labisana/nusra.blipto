@@ -755,7 +755,7 @@ function submitReport() {
                     <!-- STEP 2: FORM VISIT CUSTOMER -->
                     <div v-if="activeStep === 2" class="space-y-4">
                         <div class="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs">
-                            <p class="font-extrabold text-amber-800 dark:text-amber-300">DATA PELAKSANA MAINTENANCE (Otomatis Sinkron)</p>
+                            <p class="font-extrabold text-amber-800 dark:text-amber-300">DATA PELAKSANA (Otomatis Sinkron)</p>
                             <div class="mt-1.5 grid gap-1 sm:grid-cols-3 text-[11px] text-muted-foreground">
                                 <span>Pelaksana: <strong class="text-foreground">{{ form.supervisiNama || '-' }}</strong></span>
                                 <span>Mulai: <strong class="text-foreground">{{ formatDateTimeDisplay(form.tanggalMulai) }}</strong></span>
@@ -1158,7 +1158,7 @@ function submitReport() {
                                     <table class="w-full border-collapse border border-slate-700 text-[10px]">
                                         <thead>
                                             <tr class="bg-[#FFC000] font-bold">
-                                                <th colspan="3" class="border border-slate-700 px-2 py-1 text-left">DATA PELAKSANA MAINTENANCE</th>
+                                                <th colspan="3" class="border border-slate-700 px-2 py-1 text-left">DATA PELAKSANA</th>
                                             </tr>
                                         </thead>
                                         <tbody>

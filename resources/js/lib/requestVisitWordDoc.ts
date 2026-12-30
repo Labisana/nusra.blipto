@@ -559,11 +559,11 @@ export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayloa
             spacing: { before: 40, after: 160 },
             children: [new TextRun({ text: 'FORM VISIT CUSTOMER', font: FONT, bold: true, size: 24 })],
         }),
-        // Table 1: DATA PELAKSANA MAINTENANCE
+        // Table 1: DATA PELAKSANA
         new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-                amberHeaderRow('DATA PELAKSANA MAINTENANCE', 3, false),
+                amberHeaderRow('DATA PELAKSANA', 3, false),
                 new TableRow({
                     children: [
                         new TableCell({
