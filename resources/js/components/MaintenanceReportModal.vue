@@ -103,7 +103,7 @@ const emit = defineEmits<{
     (e: 'close'): void;
 }>();
 
-const STEPS = ['info', 'keluhan', 'rfo', 'foto', 'word'] as const;
+const STEPS = ['info', 'keluhan', 'rfo', 'foto', 'word', 'ttd'] as const;
 type StepKey = (typeof STEPS)[number];
 
 const activeStep = ref<StepKey>('info');
@@ -649,7 +649,7 @@ function submitReport() {
                     @click="activeStep = 'rfo'"
                 >
                     <Wrench class="size-3.5" />
-                    <span>D. Tindakan, RFO &amp; TTD</span>
+                    <span>D. Tindakan &amp; RFO</span>
                 </button>
                 <button
                     type="button"
@@ -675,7 +675,20 @@ function submitReport() {
                     @click="activeStep = 'word'"
                 >
                     <FileText class="size-3.5" />
-                    <span>Dokumen Word</span>
+                    <span>Preview Dokumen</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all"
+                    :class="
+                        activeStep === 'ttd'
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+                    "
+                    @click="activeStep = 'ttd'"
+                >
+                    <PenTool class="size-3.5" />
+                    <span>Tanda Tangan</span>
                 </button>
             </div>
 
@@ -1165,40 +1178,6 @@ function submitReport() {
                             />
                         </div>
                     </div>
-
-                    <div class="rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
-                        Perbaikan gangguan telah dilaksanakan sesuai prosedur. Hasil pengujian setelah perbaikan dan penyebab gangguan (RFO) telah disampaikan kepada pelanggan dan dinyatakan diterima oleh kedua belah pihak.
-                    </div>
-
-                    <!-- Dual Signature Pads -->
-                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div class="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5">
-                            <div class="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                                <PenTool class="size-3.5 text-[#fb4f00]" />
-                                <span>Tanda Tangan Teknisi BLiP</span>
-                            </div>
-                            <input
-                                v-model="teknisiSignerName"
-                                type="text"
-                                placeholder="Nama Teknisi BLiP"
-                                class="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
-                            />
-                            <SignaturePad v-model="teknisiSignature" />
-                        </div>
-                        <div class="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5">
-                            <div class="flex items-center gap-1.5 text-xs font-bold text-foreground">
-                                <PenTool class="size-3.5 text-emerald-600" />
-                                <span>Tanda Tangan Pelanggan</span>
-                            </div>
-                            <input
-                                v-model="pelangganSignerName"
-                                type="text"
-                                placeholder="Nama PIC / Pelanggan"
-                                class="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
-                            />
-                            <SignaturePad v-model="pelangganSignature" />
-                        </div>
-                    </div>
                 </div>
 
                 <!-- STEP 4: LAMPIRAN FOTO (8 SLOTS) -->
@@ -1294,6 +1273,42 @@ function submitReport() {
                             <p class="line-clamp-2"><span class="text-muted-foreground">Tindakan:</span> {{ form.tindakanDilakukan || '-' }}</p>
                             <p class="line-clamp-2"><span class="text-muted-foreground">RFO:</span> {{ form.akarMasalahRfo || '-' }}</p>
                             <p><span class="text-muted-foreground">Lampiran Foto:</span> {{ totalPhotoCount }} / 8 slot terisi</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- STEP TERAKHIR: TANDA TANGAN DIGITAL -->
+                <div v-else-if="activeStep === 'ttd'" class="space-y-4">
+                    <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs leading-relaxed text-foreground">
+                        Perbaikan gangguan telah dilaksanakan sesuai prosedur. Hasil pengujian setelah perbaikan dan penyebab gangguan (RFO) telah disampaikan kepada pelanggan dan dinyatakan diterima oleh kedua belah pihak.
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div class="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5">
+                            <div class="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                                <PenTool class="size-3.5 text-[#fb4f00]" />
+                                <span>Tanda Tangan Teknisi BLiP</span>
+                            </div>
+                            <input
+                                v-model="teknisiSignerName"
+                                type="text"
+                                placeholder="Nama Teknisi BLiP"
+                                class="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                            />
+                            <SignaturePad v-model="teknisiSignature" />
+                        </div>
+                        <div class="space-y-2 rounded-2xl border border-border bg-background/60 p-3.5">
+                            <div class="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                                <PenTool class="size-3.5 text-emerald-600" />
+                                <span>Tanda Tangan Pelanggan</span>
+                            </div>
+                            <input
+                                v-model="pelangganSignerName"
+                                type="text"
+                                placeholder="Nama PIC / Pelanggan"
+                                class="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs outline-hidden focus:border-[#fb4f00]"
+                            />
+                            <SignaturePad v-model="pelangganSignature" />
                         </div>
                     </div>
                 </div>

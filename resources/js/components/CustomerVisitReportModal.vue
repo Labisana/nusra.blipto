@@ -9,6 +9,7 @@ import {
     FileText,
     Globe,
     Paperclip,
+    PenTool,
     Plus,
     Radio,
     Server,
@@ -66,7 +67,7 @@ const emit = defineEmits<{
     (e: 'close'): void;
 }>();
 
-type VisitStep = 'internet' | 'cpe' | 'lastmile' | 'manage' | 'lampiran' | 'word';
+type VisitStep = 'internet' | 'cpe' | 'lastmile' | 'manage' | 'lampiran' | 'word' | 'ttd';
 
 const activeTab = ref<VisitStep>('internet');
 const submitting = ref(false);
@@ -91,8 +92,8 @@ const isManageService = computed(() => metaForm.serviceType === 'MANAGE_SERVICE'
 
 const visibleSteps = computed<VisitStep[]>(() =>
     isManageService.value
-        ? ['internet', 'cpe', 'lastmile', 'manage', 'lampiran', 'word']
-        : ['internet', 'cpe', 'lastmile', 'lampiran', 'word'],
+        ? ['internet', 'cpe', 'lastmile', 'manage', 'lampiran', 'word', 'ttd']
+        : ['internet', 'cpe', 'lastmile', 'lampiran', 'word', 'ttd'],
 );
 
 const currentStepIndex = computed(() => {
@@ -587,7 +588,16 @@ function submitReport() {
                     @click="activeTab = 'word'"
                 >
                     <FileText class="size-3.5" />
-                    <span>{{ isManageService ? '6.' : '5.' }} Dokumentasi Word ({{ totalPhotosCount }} Foto)</span>
+                    <span>{{ isManageService ? '6.' : '5.' }} Preview Dokumen ({{ totalPhotosCount }} Foto)</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold transition-all"
+                    :class="activeTab === 'ttd' ? 'bg-emerald-600 text-white shadow-xs' : 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'"
+                    @click="activeTab = 'ttd'"
+                >
+                    <PenTool class="size-3.5" />
+                    <span>{{ isManageService ? '7.' : '6.' }} Tanda Tangan</span>
                 </button>
             </div>
 
@@ -1057,34 +1067,8 @@ function submitReport() {
                             class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
                         ></textarea>
                         <p class="text-[11px] text-muted-foreground">
-                            Semua foto dokumentasi dan tanda tangan dimasukkan langsung ke file Word (.docx) pada Tab 6 dan tidak membebani database.
+                            Semua foto dokumentasi dan tanda tangan dimasukkan langsung ke file Word (.docx) dan tidak membebani database.
                         </p>
-                    </div>
-
-                    <!-- Bubuhan Tanda Tangan Tim Teknis & Pelanggan -->
-                    <div class="space-y-2 border-t border-border pt-4">
-                        <div>
-                            <h3 class="font-bold text-foreground">Bubuhan Tanda Tangan Berita Acara</h3>
-                            <p class="text-[11px] text-muted-foreground">
-                                Bubuhkan tanda tangan Tim Teknis yang memproses dan Pelanggan / PIC Site di bawah ini.
-                            </p>
-                        </div>
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <SignaturePad
-                                v-model="technicianSignature"
-                                v-model:signer-name="technicianSignerName"
-                                title="Tim Teknis BLiP"
-                                subtitle="Petugas yang memproses reguler visit"
-                                :signer-placeholder="officersDisplay || 'Nama Tim Teknis'"
-                            />
-                            <SignaturePad
-                                v-model="customerSignature"
-                                v-model:signer-name="customerSignerName"
-                                title="Pelanggan / PIC Site"
-                                subtitle="Perwakilan / PIC pelanggan"
-                                :signer-placeholder="metaForm.picName || schedule.customer_name || 'Nama Pelanggan / PIC'"
-                            />
-                        </div>
                     </div>
                 </template>
 
@@ -1226,6 +1210,46 @@ function submitReport() {
                                     </tr>
                                 </tbody>
                             </table>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- STEP TERAKHIR: TANDA TANGAN DIGITAL -->
+                <template v-else-if="activeTab === 'ttd'">
+                    <div class="space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+                            <div>
+                                <h3 class="font-bold text-foreground">Bubuhan Tanda Tangan Berita Acara</h3>
+                                <p class="text-[11px] text-muted-foreground">
+                                    Setelah memeriksa preview dokumen, bubuhkan tanda tangan Tim Teknis dan Pelanggan / PIC Site di bawah ini sebelum mengunduh Word (.docx) atau menyimpan selesai.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-700 disabled:opacity-50"
+                                :disabled="downloadingWord"
+                                @click="handleDownloadWord"
+                            >
+                                <Download class="size-3.5" />
+                                <span>{{ downloadingWord ? 'Membuat Word...' : 'Download Word (.docx)' }}</span>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <SignaturePad
+                                v-model="technicianSignature"
+                                v-model:signer-name="technicianSignerName"
+                                title="Tim Teknis BLiP"
+                                subtitle="Petugas yang memproses reguler visit"
+                                :signer-placeholder="officersDisplay || 'Nama Tim Teknis'"
+                            />
+                            <SignaturePad
+                                v-model="customerSignature"
+                                v-model:signer-name="customerSignerName"
+                                title="Pelanggan / PIC Site"
+                                subtitle="Perwakilan / PIC pelanggan"
+                                :signer-placeholder="metaForm.picName || schedule.customer_name || 'Nama Pelanggan / PIC'"
+                            />
                         </div>
                     </div>
                 </template>

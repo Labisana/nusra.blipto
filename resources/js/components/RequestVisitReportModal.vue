@@ -83,7 +83,7 @@ const emit = defineEmits<{
     (e: 'submitted'): void;
 }>();
 
-const activeStep = ref<1 | 2 | 3 | 4>(1);
+const activeStep = ref<1 | 2 | 3 | 4 | 5>(1);
 const isGeneratingDoc = ref(false);
 const isSubmitting = ref(false);
 const errorMessage = ref('');
@@ -538,12 +538,12 @@ function submitReport() {
     }
     if (!form.pelangganSignerName.trim() || !form.pelangganSignatureDataUrl) {
         errorMessage.value = 'Nama & Tanda Tangan Pelanggan wajib diisi agar jam selesai pekerjaan tercatat otomatis.';
-        activeStep.value = 3;
+        activeStep.value = 5;
         return;
     }
     if (!form.teknisiSignatureDataUrl) {
         errorMessage.value = 'Tanda Tangan Teknisi wajib diisi sebelum mengirim laporan.';
-        activeStep.value = 3;
+        activeStep.value = 5;
         return;
     }
 
@@ -676,15 +676,23 @@ function submitReport() {
                         :class="activeStep === 3 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
                         @click="activeStep = 3"
                     >
-                        3. Dokumentasi, Perangkat & TTD
+                        3. Dokumentasi &amp; Perangkat
                     </button>
                     <button
                         type="button"
                         class="rounded-xl px-3 py-1.5 transition-all"
-                        :class="activeStep === 4 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
+                        :class="activeStep === 4 ? 'bg-sky-600 text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
                         @click="activeStep = 4"
                     >
-                        4. Preview, Unduh Word & Kirim
+                        4. Preview Dokumen
+                    </button>
+                    <button
+                        type="button"
+                        class="rounded-xl px-3 py-1.5 transition-all"
+                        :class="activeStep === 5 ? 'bg-emerald-600 text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
+                        @click="activeStep = 5"
+                    >
+                        5. Tanda Tangan &amp; Kirim
                     </button>
                 </div>
 
@@ -1187,53 +1195,9 @@ function submitReport() {
                                 </button>
                             </div>
                         </div>
-
-                        <!-- Tanda Tangan Digital Teknisi & Pelanggan -->
-                        <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <div>
-                                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                                        <PenTool class="size-4 text-[#fb4f00]" />
-                                        Tanda Tangan Teknisi & Pelanggan
-                                    </h4>
-                                    <p class="text-[11px] text-muted-foreground mt-0.5">
-                                        Jam selesai pekerjaan otomatis tercatat saat Pelanggan selesai mengisi Nama & Tanda Tangan.
-                                    </p>
-                                </div>
-                                <span
-                                    class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold"
-                                    :class="
-                                        form.tanggalSelesai
-                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                                    "
-                                >
-                                    <Clock class="size-3" />
-                                    <span v-if="form.tanggalSelesai">Selesai: {{ formatDateTimeDisplay(form.tanggalSelesai) }}</span>
-                                    <span v-else>Menunggu Nama & TTD Pelanggan</span>
-                                </span>
-                            </div>
-
-                            <div class="grid gap-4 sm:grid-cols-2">
-                                <SignaturePad
-                                    v-model="form.teknisiSignatureDataUrl"
-                                    v-model:signer-name="form.teknisiSignerName"
-                                    title="Tanda Tangan Teknisi (PIHAK PERTAMA)"
-                                    :subtitle="form.supervisiPerusahaan || 'PT Blip Integrator Provider'"
-                                    signer-placeholder="Nama teknisi pelaksana..."
-                                />
-                                <SignaturePad
-                                    v-model="form.pelangganSignatureDataUrl"
-                                    v-model:signer-name="form.pelangganSignerName"
-                                    title="Tanda Tangan Pelanggan (PIHAK KEDUA)"
-                                    :subtitle="form.namaSite || 'Pelanggan'"
-                                    signer-placeholder="Nama PIC / Pelanggan..."
-                                />
-                            </div>
-                        </div>
                     </div>
 
-                    <!-- STEP 4: PREVIEW DOKUMEN, UNDUH WORD & KIRIM LAPORAN -->
+                    <!-- STEP 4: PREVIEW DOKUMEN -->
                     <div v-if="activeStep === 4" class="space-y-4">
                         <div class="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
@@ -1494,6 +1458,72 @@ function submitReport() {
                             </div>
                         </div>
                     </div>
+
+                    <!-- STEP 5 (TERAKHIR): TANDA TANGAN DIGITAL, UNDUH WORD & KIRIM -->
+                    <div v-if="activeStep === 5" class="space-y-4">
+                        <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                                        <PenTool class="size-4 text-[#fb4f00]" />
+                                        Tanda Tangan Teknisi &amp; Pelanggan
+                                    </h4>
+                                    <p class="text-[11px] text-muted-foreground mt-0.5">
+                                        Jam selesai pekerjaan otomatis tercatat saat Pelanggan selesai mengisi Nama &amp; Tanda Tangan.
+                                    </p>
+                                </div>
+                                <span
+                                    class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold"
+                                    :class="
+                                        form.tanggalSelesai
+                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                    "
+                                >
+                                    <Clock class="size-3" />
+                                    <span v-if="form.tanggalSelesai">Selesai: {{ formatDateTimeDisplay(form.tanggalSelesai) }}</span>
+                                    <span v-else>Menunggu Nama &amp; TTD Pelanggan</span>
+                                </span>
+                            </div>
+
+                            <div class="grid gap-4 sm:grid-cols-2">
+                                <SignaturePad
+                                    v-model="form.teknisiSignatureDataUrl"
+                                    v-model:signer-name="form.teknisiSignerName"
+                                    title="Tanda Tangan Teknisi (PIHAK PERTAMA)"
+                                    :subtitle="form.supervisiPerusahaan || 'PT Blip Integrator Provider'"
+                                    signer-placeholder="Nama teknisi pelaksana..."
+                                />
+                                <SignaturePad
+                                    v-model="form.pelangganSignatureDataUrl"
+                                    v-model:signer-name="form.pelangganSignerName"
+                                    title="Tanda Tangan Pelanggan (PIHAK KEDUA)"
+                                    :subtitle="form.namaSite || 'Pelanggan'"
+                                    signer-placeholder="Nama PIC / Pelanggan..."
+                                />
+                            </div>
+                        </div>
+
+                        <div class="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                                <p class="text-xs font-extrabold text-sky-700 dark:text-sky-300">
+                                    Unduh Berita Acara Dokumentasi Request Visit (.docx)
+                                </p>
+                                <p class="text-[11px] text-muted-foreground mt-0.5">
+                                    Menggunakan kop resmi BLiP beserta {{ totalUploadedPhotos }} foto, jam selesai otomatis, dan tanda tangan digital.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                :disabled="isGeneratingDoc"
+                                class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-sky-500 disabled:opacity-50"
+                                @click="downloadWordDoc"
+                            >
+                                <FileDown class="size-4" />
+                                <span>{{ isGeneratingDoc ? 'Membuat Word...' : hasDownloadedDoc ? 'Unduh Ulang Word (.docx)' : 'Unduh Word (.docx)' }}</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Footer Navigation (Previous / Next / Submit) -->
@@ -1502,7 +1532,7 @@ function submitReport() {
                         v-if="activeStep > 1"
                         type="button"
                         class="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
-                        @click="activeStep = (activeStep - 1) as 1 | 2 | 3 | 4"
+                        @click="activeStep = (activeStep - 1) as 1 | 2 | 3 | 4 | 5"
                     >
                         <ChevronLeft class="size-4" />
                         <span>Sebelumnya</span>
@@ -1518,10 +1548,10 @@ function submitReport() {
 
                     <div class="flex items-center gap-2">
                         <button
-                            v-if="activeStep < 4"
+                            v-if="activeStep < 5"
                             type="button"
                             class="inline-flex items-center gap-1 rounded-xl bg-[#fb4f00] px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#e04700]"
-                            @click="activeStep = (activeStep + 1) as 1 | 2 | 3 | 4"
+                            @click="activeStep = (activeStep + 1) as 1 | 2 | 3 | 4 | 5"
                         >
                             <span>Selanjutnya</span>
                             <ChevronRight class="size-4" />

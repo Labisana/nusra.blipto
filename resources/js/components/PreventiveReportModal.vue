@@ -9,6 +9,7 @@ import {
     ChevronRight,
     Download,
     FileText,
+    PenTool,
     RadioTower,
     Trash2,
     Upload,
@@ -193,7 +194,7 @@ function createInitialChecklist() {
     };
 }
 
-const STEPS = ['tower', 'civil', 'electrical', 'ups', 'summary', 'word'] as const;
+const STEPS = ['tower', 'civil', 'electrical', 'ups', 'summary', 'word', 'ttd'] as const;
 type PreventiveStep = (typeof STEPS)[number];
 
 const activeTab = ref<PreventiveStep>('tower');
@@ -573,7 +574,8 @@ const tabs = [
     { id: 'electrical', label: '3. Electrical', icon: Zap },
     { id: 'ups', label: '4. UPS / Inverter', icon: BatteryCharging },
     { id: 'summary', label: '5. Hasil & Foto', icon: Camera },
-    { id: 'word', label: '6. Dokumen Word', icon: FileText },
+    { id: 'word', label: '6. Preview Dokumen', icon: FileText },
+    { id: 'ttd', label: '7. Tanda Tangan', icon: PenTool },
 ] as const;
 </script>
 
@@ -1404,34 +1406,6 @@ const tabs = [
                                     </div>
                                 </div>
                             </div>
-
-                            <!-- Bubuhan Tanda Tangan Tim Teknis & Pelanggan / PIC Site -->
-                            <div class="space-y-2 border-t border-border/70 pt-4">
-                                <div>
-                                    <h4 class="text-xs font-bold text-foreground">
-                                        Bubuhan Tanda Tangan Berita Acara
-                                    </h4>
-                                    <p class="text-[11px] text-muted-foreground">
-                                        Tanda tangan Tim Teknis yang bertugas dan Atasan akan otomatis masuk ke dokumen Word (.docx).
-                                    </p>
-                                </div>
-                                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                    <SignaturePad
-                                        v-model="technicianSignature"
-                                        v-model:signer-name="technicianSignerName"
-                                        title="Tim Teknis BLiP"
-                                        subtitle="Petugas yang memproses preventive"
-                                        :signer-placeholder="officersText || 'Nama Tim Teknis'"
-                                    />
-                                    <SignaturePad
-                                        v-model="customerSignature"
-                                        v-model:signer-name="customerSignerName"
-                                        title="Atasan"
-                                        subtitle="Mengetahui / Atasan (SPV / Manager)"
-                                        signer-placeholder="Nama Atasan"
-                                    />
-                                </div>
-                            </div>
                         </div>
 
                         <!-- TAB 6: PREVIEW & DOWNLOAD DOKUMEN WORD (.DOCX) -->
@@ -1616,6 +1590,44 @@ const tabs = [
                                         </tbody>
                                     </table>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- TAB 7: TANDA TANGAN DIGITAL (STEP TERAKHIR) -->
+                        <div v-show="activeTab === 'ttd'" class="space-y-4">
+                            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+                                <div class="text-xs">
+                                    <div class="font-bold text-foreground">Bubuhan Tanda Tangan Berita Acara Preventive BTS/BSC</div>
+                                    <p class="mt-0.5 text-[11px] text-muted-foreground">
+                                        Bubuhkan tanda tangan Tim Teknis yang bertugas dan Atasan setelah memeriksa preview dokumen, lalu unduh Word (.docx) atau simpan selesai.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    :disabled="isGeneratingWord"
+                                    class="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-blue-700 disabled:opacity-50"
+                                    @click="downloadWordDocument"
+                                >
+                                    <Download class="size-3.5" />
+                                    {{ isGeneratingWord ? 'Membuat Word...' : 'Download Word (.docx)' }}
+                                </button>
+                            </div>
+
+                            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <SignaturePad
+                                    v-model="technicianSignature"
+                                    v-model:signer-name="technicianSignerName"
+                                    title="Tim Teknis BLiP"
+                                    subtitle="Petugas yang memproses preventive"
+                                    :signer-placeholder="officersText || 'Nama Tim Teknis'"
+                                />
+                                <SignaturePad
+                                    v-model="customerSignature"
+                                    v-model:signer-name="customerSignerName"
+                                    title="Atasan"
+                                    subtitle="Mengetahui / Atasan (SPV / Manager)"
+                                    signer-placeholder="Nama Atasan"
+                                />
                             </div>
                         </div>
                     </div>

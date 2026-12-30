@@ -66,7 +66,7 @@ const emit = defineEmits<{
     (e: 'close'): void;
 }>();
 
-const STEPS = ['cable', 'nodes', 'summary', 'word'] as const;
+const STEPS = ['cable', 'nodes', 'summary', 'word', 'ttd'] as const;
 type InfraStep = (typeof STEPS)[number];
 
 const activeTab = ref<InfraStep>('cable');
@@ -418,8 +418,8 @@ function submitReport() {
                     :class="activeTab === 'summary' ? 'bg-[#fb4f00] text-white' : 'border border-border bg-background text-muted-foreground'"
                     @click="activeTab = 'summary'"
                 >
-                    <PenTool class="size-3.5" />
-                    <span>3. Hasil &amp; TTD</span>
+                    <FileText class="size-3.5" />
+                    <span>3. Ringkasan Hasil</span>
                 </button>
                 <button
                     type="button"
@@ -428,7 +428,16 @@ function submitReport() {
                     @click="activeTab = 'word'"
                 >
                     <FileText class="size-3.5" />
-                    <span>4. Dokumen Word ({{ totalPhotos }} Foto)</span>
+                    <span>4. Preview Dokumen ({{ totalPhotos }} Foto)</span>
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-semibold"
+                    :class="activeTab === 'ttd' ? 'bg-emerald-600 text-white' : 'border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'"
+                    @click="activeTab = 'ttd'"
+                >
+                    <PenTool class="size-3.5" />
+                    <span>5. Tanda Tangan</span>
                 </button>
             </div>
 
@@ -578,28 +587,11 @@ function submitReport() {
                         <label class="font-bold text-foreground">Ringkasan Hasil Preventive Infra *</label>
                         <textarea
                             v-model="notesForm.resultSummary"
-                            rows="3"
+                            rows="4"
                             required
                             placeholder="Tuliskan ringkasan kondisi segmen FO, temuan lapangan, dan perbaikan yang dilakukan..."
                             class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs focus:border-[#fb4f00] focus:outline-none"
                         ></textarea>
-                    </div>
-
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <SignaturePad
-                            v-model="technicianSignature"
-                            v-model:signer-name="technicianSignerName"
-                            title="Tim Teknis BLiP"
-                            subtitle="Petugas yang memproses Preventive Infra"
-                            :signer-placeholder="officersText || 'Nama Tim Teknis'"
-                        />
-                        <SignaturePad
-                            v-model="supervisorSignature"
-                            v-model:signer-name="supervisorSignerName"
-                            title="Atasan"
-                            subtitle="Mengetahui / Atasan (SPV / Manager)"
-                            signer-placeholder="Nama Atasan"
-                        />
                     </div>
                 </template>
 
@@ -666,6 +658,46 @@ function submitReport() {
                                     <div class="font-bold">( {{ supervisorSignerName || '..............' }} )</div>
                                 </div>
                             </div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- STEP TERAKHIR: TANDA TANGAN -->
+                <template v-else-if="activeTab === 'ttd'">
+                    <div class="space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5">
+                            <div>
+                                <div class="font-bold text-foreground">Bubuhan Tanda Tangan Berita Acara Preventive Infra</div>
+                                <p class="text-[11px] text-muted-foreground">
+                                    Bubuhkan tanda tangan Tim Teknis dan Atasan setelah memeriksa preview dokumen, lalu unduh Word (.docx) atau simpan selesai.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50"
+                                :disabled="generatingWord"
+                                @click="downloadWord"
+                            >
+                                <Download class="size-3.5" />
+                                <span>{{ generatingWord ? 'Membuat Word...' : 'Download Word (.docx)' }}</span>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <SignaturePad
+                                v-model="technicianSignature"
+                                v-model:signer-name="technicianSignerName"
+                                title="Tim Teknis BLiP"
+                                subtitle="Petugas yang memproses Preventive Infra"
+                                :signer-placeholder="officersText || 'Nama Tim Teknis'"
+                            />
+                            <SignaturePad
+                                v-model="supervisorSignature"
+                                v-model:signer-name="supervisorSignerName"
+                                title="Atasan"
+                                subtitle="Mengetahui / Atasan (SPV / Manager)"
+                                signer-placeholder="Nama Atasan"
+                            />
                         </div>
                     </div>
                 </template>
