@@ -113,14 +113,17 @@ Route::middleware(['auth'])->group(function () {
     Route::post('work-orders/customer-visits/{schedule}/schedule', [CustomerVisitController::class, 'schedule'])->name('work-orders.customer-visits.schedule');
     Route::post('work-orders/customer-visits/{schedule}/start', [CustomerVisitController::class, 'start'])->name('work-orders.customer-visits.start');
     Route::post('work-orders/customer-visits/{schedule}/complete', [CustomerVisitController::class, 'complete'])->name('work-orders.customer-visits.complete');
+    Route::post('work-orders/customer-visits/{schedule}/validate', [CustomerVisitController::class, 'validateReport'])->name('work-orders.customer-visits.validate');
     Route::get('work-orders/customer-visits/{schedule}/docx', [CustomerVisitController::class, 'downloadDocx'])->name('work-orders.customer-visits.docx');
     Route::post('work-orders/infra-preventive/{schedule}/schedule', [InfraPreventiveController::class, 'schedule'])->name('work-orders.infra-preventive.schedule');
     Route::post('work-orders/infra-preventive/{schedule}/start', [InfraPreventiveController::class, 'start'])->name('work-orders.infra-preventive.start');
     Route::post('work-orders/infra-preventive/{schedule}/complete', [InfraPreventiveController::class, 'complete'])->name('work-orders.infra-preventive.complete');
+    Route::post('work-orders/infra-preventive/{schedule}/validate', [InfraPreventiveController::class, 'validateReport'])->name('work-orders.infra-preventive.validate');
     Route::get('work-orders/infra-preventive/{schedule}/docx', [InfraPreventiveController::class, 'downloadDocx'])->name('work-orders.infra-preventive.docx');
     Route::post('work-orders/maintenance/schedule', [MaintenanceActivityController::class, 'schedule'])->name('work-orders.maintenance.schedule');
     Route::post('work-orders/maintenance/{maintenance}/start', [MaintenanceActivityController::class, 'start'])->name('work-orders.maintenance.start');
     Route::post('work-orders/maintenance/{maintenance}/complete', [MaintenanceActivityController::class, 'complete'])->name('work-orders.maintenance.complete');
+    Route::post('work-orders/maintenance/{maintenance}/validate', [MaintenanceActivityController::class, 'validateReport'])->name('work-orders.maintenance.validate');
     Route::get('work-orders/maintenance/{maintenance}/docx', [MaintenanceActivityController::class, 'downloadDocx'])->name('work-orders.maintenance.docx');
     Route::post('work-orders', [WorkOrderController::class, 'store'])->name('work-orders.store');
     Route::post('work-orders/{workOrder}/schedule', [WorkOrderController::class, 'schedule'])->name('work-orders.schedule');
@@ -149,6 +152,8 @@ Route::middleware(['auth'])->group(function () {
         ->name('bts.preventive.start');
     Route::post('bts-bsc/preventive/{schedule}/complete', [BtsBscController::class, 'completePreventive'])
         ->name('bts.preventive.complete');
+    Route::post('bts-bsc/preventive/{schedule}/validate', [BtsBscController::class, 'validatePreventive'])
+        ->name('bts.preventive.validate');
     Route::get('bts-bsc/preventive/{schedule}/docx', [BtsBscController::class, 'downloadPreventiveDocx'])
         ->name('bts.preventive.docx');
 

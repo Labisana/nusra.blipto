@@ -136,7 +136,7 @@ class RegularActivityController extends Controller
                         ->orWhereHas('assignedTechnician', fn ($t) => $t->where('name', 'like', "%{$search}%"));
                 });
             })
-            ->orderByRaw("CASE status WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'PENDING_SCHEDULE' THEN 3 WHEN 'COMPLETED' THEN 4 ELSE 5 END")
+            ->orderByRaw("CASE status WHEN 'WAITING_VALIDATION' THEN 0 WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'PENDING_SCHEDULE' THEN 3 WHEN 'COMPLETED' THEN 4 ELSE 5 END")
             ->orderBy('target_week')
             ->orderBy('scheduled_date')
             ->orderBy('visit_sequence')
@@ -183,11 +183,14 @@ class RegularActivityController extends Controller
                     'notes' => $s->notes,
                     'result_summary' => $s->result_summary,
                     'docx_url' => filled($s->docx_path) ? "/bts-bsc/preventive/{$s->id}/docx" : null,
+                    'validation_notes' => $s->validation_notes,
+                    'validated_at' => $s->validated_at?->format('Y-m-d H:i'),
                     'checklist_data' => $s->checklist_data,
                     'attachments' => $s->attachments ?? [],
                     'assigner_name' => $s->assigner?->name,
                     'completer_name' => $s->completer?->name,
                     'can_execute' => $isAssignedToMe || $user->canSchedule(),
+                    'can_validate' => $user->canSchedule(),
                 ];
             })
             ->values();
@@ -262,7 +265,7 @@ class RegularActivityController extends Controller
                         ->orWhereHas('assignedTechnician', fn ($t) => $t->where('name', 'like', "%{$search}%"));
                 });
             })
-            ->orderByRaw("CASE status WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'PENDING_SCHEDULE' THEN 3 WHEN 'COMPLETED' THEN 4 ELSE 5 END")
+            ->orderByRaw("CASE status WHEN 'WAITING_VALIDATION' THEN 0 WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'PENDING_SCHEDULE' THEN 3 WHEN 'COMPLETED' THEN 4 ELSE 5 END")
             ->orderBy('target_week')
             ->orderBy('scheduled_date')
             ->orderBy('id')
@@ -316,9 +319,12 @@ class RegularActivityController extends Controller
                     'notes' => $cv->notes,
                     'result_summary' => $cv->result_summary,
                     'docx_url' => filled($cv->docx_path) ? "/work-orders/customer-visits/{$cv->id}/docx" : null,
+                    'validation_notes' => $cv->validation_notes,
+                    'validated_at' => $cv->validated_at?->format('Y-m-d H:i'),
                     'assigner_name' => $cv->assigner?->name,
                     'completer_name' => $cv->completer?->name,
                     'can_execute' => $isAssignedToMe || $user->canSchedule(),
+                    'can_validate' => $user->canSchedule(),
                 ];
             })
             ->values();
@@ -397,7 +403,7 @@ class RegularActivityController extends Controller
                         ->orWhereHas('assignedTechnician', fn ($t) => $t->where('name', 'like', "%{$search}%"));
                 });
             })
-            ->orderByRaw("CASE status WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'PENDING_SCHEDULE' THEN 3 WHEN 'COMPLETED' THEN 4 ELSE 5 END")
+            ->orderByRaw("CASE status WHEN 'WAITING_VALIDATION' THEN 0 WHEN 'IN_PROGRESS' THEN 1 WHEN 'SCHEDULED' THEN 2 WHEN 'PENDING_SCHEDULE' THEN 3 WHEN 'COMPLETED' THEN 4 ELSE 5 END")
             ->orderBy('target_week')
             ->orderBy('scheduled_date')
             ->orderBy('visit_sequence')
@@ -455,9 +461,12 @@ class RegularActivityController extends Controller
                     'notes' => $inf->notes,
                     'result_summary' => $inf->result_summary,
                     'docx_url' => filled($inf->docx_path) ? "/work-orders/infra-preventive/{$inf->id}/docx" : null,
+                    'validation_notes' => $inf->validation_notes,
+                    'validated_at' => $inf->validated_at?->format('Y-m-d H:i'),
                     'assigner_name' => $inf->assigner?->name,
                     'completer_name' => $inf->completer?->name,
                     'can_execute' => $isAssignedToMe || $user->canSchedule(),
+                    'can_validate' => $user->canSchedule(),
                 ];
             })
             ->values();
@@ -589,6 +598,8 @@ class RegularActivityController extends Controller
                     'team_technicians' => $local?->team_technicians ?? [],
                     'local_notes' => $local?->notes,
                     'local_result_summary' => $local?->result_summary,
+                    'validation_notes' => $local?->validation_notes,
+                    'validated_at' => $local?->validated_at?->format('Y-m-d H:i'),
                     'docx_url' => ($local && filled($local->docx_path)) ? "/work-orders/maintenance/{$local->id}/docx" : null,
                     'assigner_name' => $local?->assigner?->name,
                     'completer_name' => $local?->completer?->name,
@@ -596,6 +607,7 @@ class RegularActivityController extends Controller
                     'started_at_iso' => $local?->started_at?->toIso8601String(),
                     'completed_at' => $local?->completed_at?->format('Y-m-d H:i'),
                     'can_execute' => $isAssignedLocally || $user->canSchedule(),
+                    'can_validate' => $user->canSchedule(),
                 ];
             })
             ->when($isTeknisi, function ($collection) use ($user, $userEmailLower) {

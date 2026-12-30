@@ -35,6 +35,7 @@ class BtsPreventiveSchedule extends Model
     public const STATUS_PENDING_SCHEDULE = 'PENDING_SCHEDULE';
     public const STATUS_SCHEDULED = 'SCHEDULED';
     public const STATUS_IN_PROGRESS = 'IN_PROGRESS';
+    public const STATUS_WAITING_VALIDATION = 'WAITING_VALIDATION';
     public const STATUS_COMPLETED = 'COMPLETED';
 
     protected $fillable = [
@@ -55,6 +56,9 @@ class BtsPreventiveSchedule extends Model
         'docx_path',
         'assigned_by',
         'completed_by',
+        'validated_by',
+        'validated_at',
+        'validation_notes',
     ];
 
     /**
@@ -69,6 +73,7 @@ class BtsPreventiveSchedule extends Model
             'team_technician_ids' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'validated_at' => 'datetime',
             'checklist_data' => 'array',
             'attachments' => 'array',
         ];
@@ -92,6 +97,11 @@ class BtsPreventiveSchedule extends Model
     public function completer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'completed_by');
+    }
+
+    public function validator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'validated_by');
     }
 
     public function scopeForPeriod(Builder $query, string $periodMonth): Builder
@@ -140,6 +150,7 @@ class BtsPreventiveSchedule extends Model
             self::STATUS_PENDING_SCHEDULE => 'Menunggu Jadwal SPV',
             self::STATUS_SCHEDULED => 'Terjadwal',
             self::STATUS_IN_PROGRESS => 'Sedang Dikerjakan',
+            self::STATUS_WAITING_VALIDATION => 'Menunggu Validasi',
             self::STATUS_COMPLETED => 'Selesai',
             default => $this->status,
         };
@@ -151,6 +162,7 @@ class BtsPreventiveSchedule extends Model
             self::STATUS_PENDING_SCHEDULE => 'bg-slate-500/15 text-slate-600 dark:text-slate-300 border border-slate-500/20',
             self::STATUS_SCHEDULED => 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/20',
             self::STATUS_IN_PROGRESS => 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20',
+            self::STATUS_WAITING_VALIDATION => 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/20',
             self::STATUS_COMPLETED => 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20',
             default => 'bg-muted text-muted-foreground',
         };

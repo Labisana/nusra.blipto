@@ -139,24 +139,87 @@ class CustomerVisitController extends Controller
         );
 
         $schedule->update([
-            'status' => CustomerVisitSchedule::STATUS_COMPLETED,
+            'status' => CustomerVisitSchedule::STATUS_WAITING_VALIDATION,
             'result_summary' => trim($validated['result_summary']),
             'checklist_data' => $checklistData,
             'docx_path' => $docxPath,
             'completed_at' => now(),
             'completed_by' => $user->id,
+            'validation_notes' => null,
         ]);
 
         ActivityLogger::log(
-            'customer_visit_completed',
+            'customer_visit_submitted_validation',
             'regular_activity',
-            sprintf('Menyelesaikan regular visit pelanggan %s (%s)', $schedule->customer?->nama_pelanggan ?? '-', $schedule->reference_code),
+            sprintf('Mengirim laporan regular visit pelanggan %s (%s) untuk validasi Coordinator/SPV/Manager', $schedule->customer?->nama_pelanggan ?? '-', $schedule->reference_code),
             $schedule,
         );
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => 'Hasil regular visit pelanggan berhasil disimpan.',
+            'message' => 'Hasil regular visit pelanggan dikirim untuk validasi Coordinator / SPV / Manager.',
+        ]);
+    }
+
+    public function validateReport(Request $request, CustomerVisitSchedule $schedule): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canSchedule(), 403, 'Hanya Coordinator Technical Support, SPV, atau Manager yang dapat memvalidasi kegiatan ini.');
+
+        if ($schedule->status !== CustomerVisitSchedule::STATUS_WAITING_VALIDATION) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => 'Kegiatan ini tidak berada pada tahap Menunggu Validasi.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'approved' => ['required', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        if ($validated['approved']) {
+            $schedule->update([
+                'status' => CustomerVisitSchedule::STATUS_COMPLETED,
+                'validated_by' => $user->id,
+                'validated_at' => now(),
+                'validation_notes' => $validated['notes'] ?? null,
+            ]);
+
+            ActivityLogger::log(
+                'customer_visit_validated',
+                'regular_activity',
+                sprintf('Memvalidasi regular visit pelanggan %s (%s)', $schedule->customer?->nama_pelanggan ?? '-', $schedule->reference_code),
+                $schedule,
+            );
+
+            return back()->with('toast', [
+                'type' => 'success',
+                'message' => 'Regular visit pelanggan berhasil divalidasi & diselesaikan.',
+            ]);
+        }
+
+        if (blank($validated['notes'] ?? null)) {
+            return back()->withErrors(['notes' => 'Catatan alasan revisi wajib diisi.']);
+        }
+
+        $schedule->update([
+            'status' => CustomerVisitSchedule::STATUS_IN_PROGRESS,
+            'validated_by' => $user->id,
+            'validated_at' => now(),
+            'validation_notes' => trim((string) $validated['notes']),
+        ]);
+
+        ActivityLogger::log(
+            'customer_visit_rejected',
+            'regular_activity',
+            sprintf('Meminta revisi regular visit pelanggan %s: %s', $schedule->customer?->nama_pelanggan ?? '-', $validated['notes']),
+            $schedule,
+        );
+
+        return back()->with('toast', [
+            'type' => 'warning',
+            'message' => 'Regular visit pelanggan dikembalikan ke teknisi untuk revisi.',
         ]);
     }
 

@@ -441,7 +441,7 @@ class BtsBscController extends Controller
 
         // Photo dokumentasi hanya dimasukkan ke file Word (.docx) dan tidak disimpan ke database
         $schedule->update([
-            'status' => BtsPreventiveSchedule::STATUS_COMPLETED,
+            'status' => BtsPreventiveSchedule::STATUS_WAITING_VALIDATION,
             'started_at' => $schedule->started_at ?? now(),
             'completed_at' => now(),
             'completed_by' => $user->id,
@@ -449,12 +449,13 @@ class BtsBscController extends Controller
             'checklist_data' => $checklistData,
             'docx_path' => $docxPath,
             'attachments' => [],
+            'validation_notes' => null,
         ]);
 
         ActivityLogger::log(
-            'COMPLETE',
+            'SUBMIT_VALIDATION',
             'bts_preventive',
-            "Menyelesaikan preventive {$schedule->btsBsc?->nama} (Visit #{$schedule->visit_sequence} - {$schedule->period_month})",
+            "Mengirim laporan preventive {$schedule->btsBsc?->nama} (Visit #{$schedule->visit_sequence} - {$schedule->period_month}) untuk validasi & TTD Atasan",
             $schedule,
             $schedule->reference_code,
             [
@@ -466,7 +467,105 @@ class BtsBscController extends Controller
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => "Hasil preventive {$schedule->btsBsc?->nama} (Visit #{$schedule->visit_sequence}) berhasil disimpan & tercatat di Rekap Kegiatan.",
+            'message' => "Laporan preventive {$schedule->btsBsc?->nama} dikirim untuk validasi & TTD Atasan (Coordinator / SPV / Manager).",
+        ]);
+    }
+
+    public function validatePreventive(Request $request, BtsPreventiveSchedule $schedule): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless(
+            $user->canSchedule(),
+            403,
+            'Hanya Coordinator Technical Support, SPV, atau Manager yang dapat memvalidasi kegiatan ini.',
+        );
+
+        if ($schedule->status !== BtsPreventiveSchedule::STATUS_WAITING_VALIDATION) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => 'Kegiatan ini tidak berada pada tahap Menunggu Validasi.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'approved' => ['required', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'supervisor_signer_name' => ['nullable', 'string', 'max:120'],
+            'supervisor_signature' => ['nullable', 'string'],
+        ]);
+
+        $schedule->load('btsBsc');
+
+        if ($validated['approved']) {
+            if (empty($validated['supervisor_signature'])) {
+                return back()->withErrors([
+                    'supervisor_signature' => 'Tanda tangan Atasan wajib dibubuhkan untuk menyetujui Preventive BTS/BSC.',
+                ]);
+            }
+
+            $signerName = trim((string) ($validated['supervisor_signer_name'] ?: $user->name));
+            ActivityDocxStorage::embedSupervisorSignature(
+                $schedule->docx_path,
+                $validated['supervisor_signature'],
+                $signerName,
+            );
+
+            $checklist = is_array($schedule->checklist_data) ? $schedule->checklist_data : [];
+            $checklist['signatures'] = array_merge($checklist['signatures'] ?? [], [
+                'customer_name' => $signerName,
+                'customer_signed' => true,
+            ]);
+
+            $schedule->update([
+                'status' => BtsPreventiveSchedule::STATUS_COMPLETED,
+                'checklist_data' => $checklist,
+                'validated_by' => $user->id,
+                'validated_at' => now(),
+                'validation_notes' => $validated['notes'] ?? null,
+            ]);
+
+            ActivityLogger::log(
+                'VALIDATE_APPROVED',
+                'bts_preventive',
+                "Memvalidasi & menandatangani preventive {$schedule->btsBsc?->nama} (Visit #{$schedule->visit_sequence})",
+                $schedule,
+                $schedule->reference_code,
+                ['validator' => $signerName, 'notes' => $validated['notes'] ?? null],
+                $user,
+            );
+
+            return back()->with('toast', [
+                'type' => 'success',
+                'message' => "Preventive {$schedule->btsBsc?->nama} telah divalidasi & TTD Atasan berhasil disematkan ke file Word.",
+            ]);
+        }
+
+        if (blank($validated['notes'] ?? null)) {
+            return back()->withErrors([
+                'notes' => 'Catatan alasan revisi wajib diisi saat menolak validasi.',
+            ]);
+        }
+
+        $schedule->update([
+            'status' => BtsPreventiveSchedule::STATUS_IN_PROGRESS,
+            'validated_by' => $user->id,
+            'validated_at' => now(),
+            'validation_notes' => trim((string) $validated['notes']),
+        ]);
+
+        ActivityLogger::log(
+            'VALIDATE_REJECTED',
+            'bts_preventive',
+            "Meminta revisi preventive {$schedule->btsBsc?->nama}: {$validated['notes']}",
+            $schedule,
+            $schedule->reference_code,
+            ['notes' => $validated['notes']],
+            $user,
+        );
+
+        return back()->with('toast', [
+            'type' => 'warning',
+            'message' => "Preventive {$schedule->btsBsc?->nama} dikembalikan ke teknisi untuk revisi.",
         ]);
     }
 

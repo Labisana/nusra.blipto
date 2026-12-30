@@ -1319,7 +1319,7 @@ async function submitReport() {
                         @click="submitReport"
                     >
                         <CheckCircle2 class="size-3.5" />
-                        <span>{{ submitting ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}</span>
+                        <span>{{ submitting ? 'Mengirim...' : 'Kirim untuk Validasi' }}</span>
                     </button>
                 </div>
             </div>

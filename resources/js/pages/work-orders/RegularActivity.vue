@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
     AlertCircle,
     Building2,
@@ -19,6 +19,7 @@ import {
     RefreshCw,
     RotateCcw,
     Search,
+    ShieldCheck,
     User,
     Users,
     Wrench,
@@ -29,6 +30,7 @@ import CustomerVisitReportModal from '@/components/CustomerVisitReportModal.vue'
 import InfraPreventiveReportModal from '@/components/InfraPreventiveReportModal.vue';
 import MaintenanceReportModal from '@/components/MaintenanceReportModal.vue';
 import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
+import SignaturePad from '@/components/SignaturePad.vue';
 import { useRole } from '@/composables/useRole';
 
 defineOptions({
@@ -331,6 +333,75 @@ const props = defineProps<{
 }>();
 
 const { isSpv, isManager, canSchedule } = useRole();
+const page = usePage();
+const currentUserName = computed(() => (page.props as any)?.auth?.user?.name || '');
+
+type ValidationTarget = {
+    kind: 'bts' | 'customers' | 'infra' | 'maintenance';
+    id: number;
+    referenceCode: string;
+    title: string;
+    technicianName: string;
+    resultSummary: string | null;
+    docxUrl: string | null;
+    needsSupervisorSignature: boolean;
+    endpoint: string;
+};
+
+const showValidationModal = ref(false);
+const validationTarget = ref<ValidationTarget | null>(null);
+const validationError = ref('');
+const validationForm = useForm({
+    approved: true as boolean,
+    notes: '',
+    supervisor_signer_name: '',
+    supervisor_signature: '',
+});
+
+function openValidationModal(target: ValidationTarget) {
+    validationTarget.value = target;
+    validationError.value = '';
+    validationForm.approved = true;
+    validationForm.notes = '';
+    validationForm.supervisor_signer_name = currentUserName.value;
+    validationForm.supervisor_signature = '';
+    validationForm.clearErrors();
+    showValidationModal.value = true;
+}
+
+function submitValidation(approved: boolean) {
+    if (!validationTarget.value) return;
+    validationError.value = '';
+
+    if (approved && validationTarget.value.needsSupervisorSignature) {
+        if (!validationForm.supervisor_signer_name.trim()) {
+            validationError.value = 'Nama Atasan wajib diisi.';
+            return;
+        }
+        if (!validationForm.supervisor_signature) {
+            validationError.value = 'Tanda Tangan Atasan wajib dibubuhkan untuk menyetujui kegiatan ini.';
+            return;
+        }
+    }
+
+    if (!approved && !validationForm.notes.trim()) {
+        validationError.value = 'Tuliskan alasan / catatan revisi untuk tim teknis.';
+        return;
+    }
+
+    validationForm.approved = approved;
+    validationForm.post(validationTarget.value.endpoint, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showValidationModal.value = false;
+            validationTarget.value = null;
+        },
+        onError: (errors) => {
+            validationError.value =
+                (Object.values(errors)[0] as string) || 'Gagal memproses validasi.';
+        },
+    });
+}
 
 const activeTab = ref<'bts' | 'customers' | 'infra' | 'maintenance'>(props.filters.tab || 'bts');
 const month = ref(props.filters.month);
@@ -1068,6 +1139,7 @@ function formatMonthLabel(ym: string): string {
                         <option v-if="!isTeknisi" value="PENDING_SCHEDULE">Menunggu Jadwal SPV</option>
                         <option value="SCHEDULED">Terjadwal</option>
                         <option value="IN_PROGRESS">Sedang Dikerjakan</option>
+                        <option value="WAITING_VALIDATION">Menunggu Validasi</option>
                         <option value="COMPLETED">Selesai</option>
                     </select>
 
@@ -1161,6 +1233,14 @@ function formatMonthLabel(ym: string): string {
                             </div>
 
                             <div
+                                v-if="(s as any).validation_notes && s.status === 'IN_PROGRESS'"
+                                class="mt-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                            >
+                                <span class="font-bold">Catatan Revisi Atasan:</span>
+                                {{ (s as any).validation_notes }}
+                            </div>
+
+                            <div
                                 v-if="s.result_summary"
                                 class="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200"
                             >
@@ -1215,6 +1295,36 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-3.5" />
                                 Selesai &amp; Isi Hasil
                             </button>
+
+                            <button
+                                v-if="s.status === 'WAITING_VALIDATION' && canSchedule"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-purple-700"
+                                @click="
+                                    openValidationModal({
+                                        kind: 'bts',
+                                        id: s.id,
+                                        referenceCode: s.reference_code,
+                                        title: `Preventive BTS/BSC — ${s.bts_nama}`,
+                                        technicianName: s.assigned_technician?.name || s.completer_name || '-',
+                                        resultSummary: s.result_summary,
+                                        docxUrl: (s as any).docx_url || null,
+                                        needsSupervisorSignature: true,
+                                        endpoint: `/bts-bsc/preventive/${s.id}/validate`,
+                                    })
+                                "
+                            >
+                                <ShieldCheck class="size-3.5" />
+                                Validasi &amp; TTD Atasan
+                            </button>
+
+                            <span
+                                v-else-if="s.status === 'WAITING_VALIDATION'"
+                                class="inline-flex items-center gap-1 rounded-xl bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-purple-300"
+                            >
+                                <ShieldCheck class="size-4" />
+                                Menunggu Validasi Atasan
+                            </span>
 
                             <span
                                 v-if="s.status === 'COMPLETED'"
@@ -1367,6 +1477,7 @@ function formatMonthLabel(ym: string): string {
                         <option v-if="!isTeknisi" value="PENDING_SCHEDULE">Menunggu Jadwal SPV</option>
                         <option value="SCHEDULED">Terjadwal</option>
                         <option value="IN_PROGRESS">Sedang Dikerjakan</option>
+                        <option value="WAITING_VALIDATION">Menunggu Validasi</option>
                         <option value="COMPLETED">Selesai</option>
                     </select>
 
@@ -1475,6 +1586,14 @@ function formatMonthLabel(ym: string): string {
                             </div>
 
                             <div
+                                v-if="(cv as any).validation_notes && cv.status === 'IN_PROGRESS'"
+                                class="mt-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                            >
+                                <span class="font-bold">Catatan Revisi Atasan:</span>
+                                {{ (cv as any).validation_notes }}
+                            </div>
+
+                            <div
                                 v-if="cv.result_summary"
                                 class="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200"
                             >
@@ -1514,6 +1633,36 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-3.5" />
                                 Selesai &amp; Isi Hasil
                             </button>
+
+                            <button
+                                v-if="cv.status === 'WAITING_VALIDATION' && canSchedule"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-purple-700"
+                                @click="
+                                    openValidationModal({
+                                        kind: 'customers',
+                                        id: cv.id,
+                                        referenceCode: cv.reference_code,
+                                        title: `Regular Visit — ${cv.customer_name}`,
+                                        technicianName: cv.assigned_technician?.name || cv.completer_name || '-',
+                                        resultSummary: cv.result_summary,
+                                        docxUrl: (cv as any).docx_url || null,
+                                        needsSupervisorSignature: false,
+                                        endpoint: `/work-orders/customer-visits/${cv.id}/validate`,
+                                    })
+                                "
+                            >
+                                <ShieldCheck class="size-3.5" />
+                                Validasi Laporan
+                            </button>
+
+                            <span
+                                v-else-if="cv.status === 'WAITING_VALIDATION'"
+                                class="inline-flex items-center gap-1 rounded-xl bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-purple-300"
+                            >
+                                <ShieldCheck class="size-4" />
+                                Menunggu Validasi Atasan
+                            </span>
 
                             <span
                                 v-if="cv.status === 'COMPLETED'"
@@ -1650,6 +1799,7 @@ function formatMonthLabel(ym: string): string {
                         <option v-if="!isTeknisi" value="PENDING_SCHEDULE">Menunggu Jadwal SPV</option>
                         <option value="SCHEDULED">Terjadwal</option>
                         <option value="IN_PROGRESS">Sedang Dikerjakan</option>
+                        <option value="WAITING_VALIDATION">Menunggu Validasi</option>
                         <option value="COMPLETED">Selesai</option>
                     </select>
 
@@ -1743,6 +1893,14 @@ function formatMonthLabel(ym: string): string {
                             </div>
 
                             <div
+                                v-if="(inf as any).validation_notes && inf.status === 'IN_PROGRESS'"
+                                class="mt-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                            >
+                                <span class="font-bold">Catatan Revisi Atasan:</span>
+                                {{ (inf as any).validation_notes }}
+                            </div>
+
+                            <div
                                 v-if="inf.result_summary"
                                 class="mt-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200"
                             >
@@ -1782,6 +1940,36 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-3.5" />
                                 Selesai &amp; Isi Hasil
                             </button>
+
+                            <button
+                                v-if="inf.status === 'WAITING_VALIDATION' && canSchedule"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-purple-700"
+                                @click="
+                                    openValidationModal({
+                                        kind: 'infra',
+                                        id: inf.id,
+                                        referenceCode: inf.reference_code,
+                                        title: `Preventive Infra FO — ${inf.segmen_id} (${inf.nama_segmen})`,
+                                        technicianName: inf.assigned_technician?.name || inf.completer_name || '-',
+                                        resultSummary: inf.result_summary,
+                                        docxUrl: (inf as any).docx_url || null,
+                                        needsSupervisorSignature: true,
+                                        endpoint: `/work-orders/infra-preventive/${inf.id}/validate`,
+                                    })
+                                "
+                            >
+                                <ShieldCheck class="size-3.5" />
+                                Validasi &amp; TTD Atasan
+                            </button>
+
+                            <span
+                                v-else-if="inf.status === 'WAITING_VALIDATION'"
+                                class="inline-flex items-center gap-1 rounded-xl bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-purple-300"
+                            >
+                                <ShieldCheck class="size-4" />
+                                Menunggu Validasi Atasan
+                            </span>
 
                             <span
                                 v-if="inf.status === 'COMPLETED'"
@@ -2062,6 +2250,12 @@ function formatMonthLabel(ym: string): string {
                                 <span class="font-semibold text-foreground">Catatan Penjadwalan:</span> {{ t.local_notes }}
                             </div>
                             <div
+                                v-if="(t as any).validation_notes && t.local_status === 'IN_PROGRESS'"
+                                class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-800 dark:text-rose-200"
+                            >
+                                <span class="font-bold">Catatan Revisi Atasan:</span> {{ (t as any).validation_notes }}
+                            </div>
+                            <div
                                 v-if="t.local_result_summary"
                                 class="rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-[11px] text-emerald-700 dark:text-emerald-300"
                             >
@@ -2082,7 +2276,7 @@ function formatMonthLabel(ym: string): string {
                             </a>
 
                             <button
-                                v-if="canSchedule && t.local_status !== 'COMPLETED' && !isPortegoTicketClosedOrResolved(t)"
+                                v-if="canSchedule && t.local_status !== 'COMPLETED' && t.local_status !== 'WAITING_VALIDATION' && !isPortegoTicketClosedOrResolved(t)"
                                 type="button"
                                 class="inline-flex items-center gap-1.5 rounded-xl border border-[#fb4f00]/40 bg-[#fb4f00]/10 px-3 py-1.5 text-xs font-bold text-[#fb4f00] transition-colors hover:bg-[#fb4f00] hover:text-white"
                                 @click="openMaintenanceScheduleModal(t)"
@@ -2090,6 +2284,36 @@ function formatMonthLabel(ym: string): string {
                                 <CalendarPlus class="size-3.5" />
                                 <span>{{ t.local_id ? 'Ubah Jadwal Tim' : 'Jadwalkan Tim' }}</span>
                             </button>
+
+                            <button
+                                v-if="t.local_id && t.local_status === 'WAITING_VALIDATION' && canSchedule"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition-colors hover:bg-purple-700"
+                                @click="
+                                    openValidationModal({
+                                        kind: 'maintenance',
+                                        id: t.local_id,
+                                        referenceCode: t.ticket_number,
+                                        title: `Maintenance — ${t.matched_customer?.nama_pelanggan || t.customer_name}`,
+                                        technicianName: t.assigned_technician?.name || t.completer_name || '-',
+                                        resultSummary: t.local_result_summary,
+                                        docxUrl: (t as any).docx_url || null,
+                                        needsSupervisorSignature: false,
+                                        endpoint: `/work-orders/maintenance/${t.local_id}/validate`,
+                                    })
+                                "
+                            >
+                                <ShieldCheck class="size-3.5" />
+                                <span>Validasi Laporan</span>
+                            </button>
+
+                            <span
+                                v-else-if="t.local_status === 'WAITING_VALIDATION'"
+                                class="inline-flex items-center gap-1 rounded-xl bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-purple-300"
+                            >
+                                <ShieldCheck class="size-4" />
+                                Menunggu Validasi Atasan
+                            </span>
 
                             <button
                                 v-if="t.local_id && t.local_status === 'SCHEDULED' && t.can_execute"
@@ -2587,4 +2811,127 @@ function formatMonthLabel(ym: string): string {
         :schedule="activeInfra"
         @close="closeInfraCompleteModal"
     />
+
+    <!-- Modal Validasi Kegiatan & Tanda Tangan Atasan (Coordinator / SPV / Manager) -->
+    <div
+        v-if="showValidationModal && validationTarget"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+    >
+        <div class="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+            <div class="flex items-start justify-between gap-3 border-b border-border bg-purple-500/10 px-5 py-4">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <ShieldCheck class="size-4 shrink-0 text-purple-600 dark:text-purple-400" />
+                        <h3 class="truncate text-sm font-bold text-foreground">
+                            Validasi Kegiatan{{ validationTarget.needsSupervisorSignature ? ' & Tanda Tangan Atasan' : '' }}
+                        </h3>
+                    </div>
+                    <p class="mt-0.5 truncate text-[11px] text-muted-foreground">
+                        {{ validationTarget.referenceCode }} · {{ validationTarget.title }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    @click="showValidationModal = false"
+                >
+                    <X class="size-4" />
+                </button>
+            </div>
+
+            <div class="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+                <div class="rounded-xl border border-border bg-muted/25 p-3.5 space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="text-muted-foreground">
+                            Teknisi Pelaksana: <strong class="text-foreground">{{ validationTarget.technicianName }}</strong>
+                        </span>
+                        <a
+                            v-if="validationTarget.docxUrl"
+                            :href="validationTarget.docxUrl"
+                            class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                        >
+                            <FileDown class="size-3.5" />
+                            <span>Pratinjau / Unduh Word (.docx)</span>
+                        </a>
+                    </div>
+                    <div v-if="validationTarget.resultSummary" class="pt-1 text-foreground">
+                        <span class="font-semibold text-muted-foreground">Ringkasan Hasil Teknisi:</span>
+                        {{ validationTarget.resultSummary }}
+                    </div>
+                </div>
+
+                <!-- Tanda Tangan Atasan (wajib untuk Preventive BTS/BSC & Preventive Infra FO) -->
+                <div v-if="validationTarget.needsSupervisorSignature" class="space-y-2">
+                    <div class="rounded-xl border border-purple-500/30 bg-purple-500/5 px-3 py-2 text-[11px] text-purple-800 dark:text-purple-200">
+                        Tanda tangan dan nama Atasan yang dibubuhkan di bawah ini akan otomatis disisipkan ke dalam dokumen Word (.docx) Berita Acara saat Anda klik <strong>Setujui &amp; Selesaikan</strong>.
+                    </div>
+                    <SignaturePad
+                        v-model="validationForm.supervisor_signature"
+                        v-model:signer-name="validationForm.supervisor_signer_name"
+                        title="Tanda Tangan Atasan *"
+                        subtitle="Coordinator TS / SPV / Manager"
+                        signer-placeholder="Nama Lengkap Atasan"
+                    />
+                </div>
+
+                <div>
+                    <label class="mb-1 block font-semibold text-foreground">
+                        Catatan Validasi
+                        <span class="font-normal text-muted-foreground">(opsional saat setujui, wajib saat minta revisi)</span>
+                    </label>
+                    <textarea
+                        v-model="validationForm.notes"
+                        rows="3"
+                        placeholder="Tuliskan catatan persetujuan atau detail bagian yang perlu direvisi oleh tim teknis..."
+                        class="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs outline-hidden focus:border-purple-600"
+                    ></textarea>
+                </div>
+
+                <div
+                    v-if="validationError"
+                    class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300"
+                >
+                    {{ validationError }}
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/20 px-5 py-3.5">
+                <button
+                    type="button"
+                    class="rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"
+                    @click="showValidationModal = false"
+                >
+                    Batal
+                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button
+                        type="button"
+                        :disabled="validationForm.processing"
+                        class="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-600 hover:text-white disabled:opacity-50 dark:text-rose-300"
+                        @click="submitValidation(false)"
+                    >
+                        <RotateCcw class="size-3.5" />
+                        <span>Minta Revisi</span>
+                    </button>
+                    <button
+                        type="button"
+                        :disabled="validationForm.processing"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 disabled:opacity-50"
+                        @click="submitValidation(true)"
+                    >
+                        <ShieldCheck class="size-3.5" />
+                        <span>
+                            {{
+                                validationForm.processing
+                                    ? 'Memproses...'
+                                    : validationTarget.needsSupervisorSignature
+                                      ? 'Setujui & Bubuhkan TTD Atasan'
+                                      : 'Setujui & Selesaikan'
+                            }}
+                        </span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 </template>

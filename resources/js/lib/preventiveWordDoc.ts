@@ -425,9 +425,36 @@ export async function generatePreventiveWordBlob(
         );
     }
 
-    // Blok Tanda Tangan Tim Teknis BLiP & Pelanggan / PIC Site
+    // Blok Tanda Tangan Tim Teknis BLiP & Pelanggan / PIC Site / Atasan
     const techSigBytes = dataUrlToUint8Array(meta.technicianSignatureDataUrl);
     const custSigBytes = dataUrlToUint8Array(meta.customerSignatureDataUrl);
+    const rightSigTitle = meta.customerSignatureTitle || 'Atasan';
+    const isPendingSupervisorSig = rightSigTitle === 'Atasan' && !custSigBytes;
+
+    function createPendingSupervisorSigPng(): Uint8Array | null {
+        if (typeof document === 'undefined') return null;
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 420;
+            canvas.height = 160;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return null;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#9ca3af';
+            ctx.font = 'italic 18px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('(Menunggu TTD Atasan)', canvas.width / 2, canvas.height / 2);
+            return dataUrlToUint8Array(canvas.toDataURL('image/png'));
+        } catch {
+            return null;
+        }
+    }
+
+    const rightSigBytes = isPendingSupervisorSig ? createPendingSupervisorSigPng() : custSigBytes;
+    const rightSignerName = isPendingSupervisorSig
+        ? 'Menunggu Validasi Atasan'
+        : meta.customerSignerName || '';
 
     const makeSigCell = (roleTitle: string, bytes: Uint8Array | null, signerName: string): TableCell =>
         new TableCell({
@@ -500,9 +527,9 @@ export async function generatePreventiveWordBlob(
                             meta.technicianSignerName || meta.officers || '',
                         ),
                         makeSigCell(
-                            meta.customerSignatureTitle || 'Atasan',
-                            custSigBytes,
-                            meta.customerSignerName || '',
+                            rightSigTitle,
+                            rightSigBytes,
+                            rightSignerName,
                         ),
                     ],
                 }),

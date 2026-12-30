@@ -11,6 +11,8 @@ class MaintenanceActivity extends Model
 
     public const STATUS_IN_PROGRESS = 'IN_PROGRESS';
 
+    public const STATUS_WAITING_VALIDATION = 'WAITING_VALIDATION';
+
     public const STATUS_COMPLETED = 'COMPLETED';
 
     protected $fillable = [
@@ -32,6 +34,9 @@ class MaintenanceActivity extends Model
         'completed_by',
         'started_at',
         'completed_at',
+        'validated_by',
+        'validated_at',
+        'validation_notes',
     ];
 
     protected function casts(): array
@@ -42,6 +47,7 @@ class MaintenanceActivity extends Model
             'report_data' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'validated_at' => 'datetime',
         ];
     }
 
@@ -85,6 +91,11 @@ class MaintenanceActivity extends Model
         return $this->belongsTo(User::class, 'completed_by');
     }
 
+    public function validator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'validated_by');
+    }
+
     /**
      * @return array<int, array{id: int, name: string, email: string}>
      */
@@ -111,6 +122,7 @@ class MaintenanceActivity extends Model
     {
         return match ($this->status) {
             self::STATUS_IN_PROGRESS => 'Sedang Dikerjakan',
+            self::STATUS_WAITING_VALIDATION => 'Menunggu Validasi',
             self::STATUS_COMPLETED => 'Selesai',
             default => 'Terjadwal',
         };
@@ -120,6 +132,7 @@ class MaintenanceActivity extends Model
     {
         return match ($this->status) {
             self::STATUS_IN_PROGRESS => 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20',
+            self::STATUS_WAITING_VALIDATION => 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/20',
             self::STATUS_COMPLETED => 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20',
             default => 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/20',
         };

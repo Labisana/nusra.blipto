@@ -48,19 +48,27 @@ class NotificationService
                 },
                 'bts_preventive' => match ($actionUpper) {
                     'START' => 'Preventive BTS/BSC Mulai Dikerjakan',
-                    'COMPLETE' => 'Preventive BTS/BSC Selesai',
+                    'SUBMIT_VALIDATION' => 'Preventive BTS/BSC Menunggu Validasi & TTD Atasan',
+                    'VALIDATE_APPROVED', 'COMPLETE' => 'Preventive BTS/BSC Selesai & Divalidasi',
+                    'VALIDATE_REJECTED' => 'Preventive BTS/BSC Perlu Revisi',
                     default => 'Jadwal Preventive BTS/BSC',
                 },
                 'regular_activity' => match ($actionLower) {
                     'customer_visit_scheduled' => 'Jadwal Reguler Visit Pelanggan',
                     'customer_visit_started' => 'Reguler Visit Mulai Dikerjakan',
-                    'customer_visit_completed' => 'Reguler Visit Pelanggan Selesai',
+                    'customer_visit_submitted_validation' => 'Reguler Visit Menunggu Validasi',
+                    'customer_visit_validated', 'customer_visit_completed' => 'Reguler Visit Pelanggan Selesai',
+                    'customer_visit_rejected' => 'Reguler Visit Perlu Revisi',
                     'infra_preventive_scheduled' => 'Jadwal Preventive Infra FO',
                     'infra_preventive_started' => 'Preventive Infra FO Mulai Dikerjakan',
-                    'infra_preventive_completed' => 'Preventive Infra FO Selesai',
+                    'infra_preventive_submitted_validation' => 'Preventive Infra Menunggu Validasi & TTD Atasan',
+                    'infra_preventive_validated', 'infra_preventive_completed' => 'Preventive Infra FO Selesai',
+                    'infra_preventive_rejected' => 'Preventive Infra FO Perlu Revisi',
                     'maintenance_scheduled' => 'Jadwal Maintenance',
                     'maintenance_started' => 'Maintenance Mulai Dikerjakan',
-                    'maintenance_completed' => 'Maintenance Selesai',
+                    'maintenance_submitted_validation' => 'Maintenance Menunggu Validasi',
+                    'maintenance_validated', 'maintenance_completed' => 'Maintenance Selesai',
+                    'maintenance_rejected' => 'Maintenance Perlu Revisi',
                     default => 'Aktivitas Reguler Activity',
                 },
                 'transaksi_masuk', 'transaksi_keluar', 'stok' => match ($actionUpper) {
@@ -81,12 +89,12 @@ class NotificationService
             // URL Navigasi Langsung
             $url = match ($moduleLower) {
                 'work_order' => '/work-orders',
-                'bts_preventive' => '/work-orders/regular-activity?tab=bts',
+                'bts_preventive' => '/work-orders/reguler-activity?tab=bts',
                 'regular_activity' => match (true) {
-                    str_starts_with($actionLower, 'customer_visit') => '/work-orders/regular-activity?tab=customers',
-                    str_starts_with($actionLower, 'infra_preventive') => '/work-orders/regular-activity?tab=infra',
-                    str_starts_with($actionLower, 'maintenance') => '/work-orders/regular-activity?tab=maintenance',
-                    default => '/work-orders/regular-activity',
+                    str_starts_with($actionLower, 'customer_visit') => '/work-orders/reguler-activity?tab=customers',
+                    str_starts_with($actionLower, 'infra_preventive') => '/work-orders/reguler-activity?tab=infra',
+                    str_starts_with($actionLower, 'maintenance') => '/work-orders/reguler-activity?tab=maintenance',
+                    default => '/work-orders/reguler-activity',
                 },
                 'transaksi_masuk' => '/barang-masuk',
                 'transaksi_keluar' => '/barang-keluar',
@@ -319,6 +327,94 @@ class NotificationService
                 'badge' => $statusLabel,
                 'badge_class' => $badgeClass,
             ]);
+        }
+
+        // E2. Untuk Coordinator TS, SPV & Manager: Request Validasi (termasuk TTD Atasan) untuk seluruh Reguler Activity
+        if ($user->canSchedule()) {
+            $pendingBtsValidations = BtsPreventiveSchedule::query()
+                ->where('status', BtsPreventiveSchedule::STATUS_WAITING_VALIDATION)
+                ->with(['btsBsc:id,nama', 'assignedTechnician:id,name', 'completer:id,name'])
+                ->latest('updated_at')
+                ->limit(5)
+                ->get();
+
+            foreach ($pendingBtsValidations as $pb) {
+                $techName = $pb->completer?->name ?? $pb->assignedTechnician?->name ?? 'Teknisi';
+                $pushActionItem([
+                    'id' => 'val-bts-' . $pb->id,
+                    'type' => 'waiting_validation',
+                    'title' => 'Validasi & TTD Atasan: Preventive BTS/BSC',
+                    'description' => "{$techName} menyelesaikan {$pb->btsBsc?->nama} (Visit #{$pb->visit_sequence}). Perlu validasi & TTD Atasan.",
+                    'url' => '/work-orders/reguler-activity?tab=bts',
+                    'created_at_human' => $pb->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
+                    'badge' => 'Validasi + TTD',
+                    'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
+                ]);
+            }
+
+            $pendingInfraValidations = InfraPreventiveSchedule::query()
+                ->where('status', InfraPreventiveSchedule::STATUS_WAITING_VALIDATION)
+                ->with(['segment:id,segmen_id,nama_segmen', 'assignedTechnician:id,name', 'completer:id,name'])
+                ->latest('updated_at')
+                ->limit(5)
+                ->get();
+
+            foreach ($pendingInfraValidations as $pi) {
+                $techName = $pi->completer?->name ?? $pi->assignedTechnician?->name ?? 'Teknisi';
+                $segName = $pi->segment?->nama_segmen ?? $pi->segment?->segmen_id ?? 'Segmen FO';
+                $pushActionItem([
+                    'id' => 'val-infra-' . $pi->id,
+                    'type' => 'waiting_validation',
+                    'title' => 'Validasi & TTD Atasan: Preventive Infra FO',
+                    'description' => "{$techName} menyelesaikan patroli {$segName} (Visit #{$pi->visit_sequence}). Perlu validasi & TTD Atasan.",
+                    'url' => '/work-orders/reguler-activity?tab=infra',
+                    'created_at_human' => $pi->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
+                    'badge' => 'Validasi + TTD',
+                    'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
+                ]);
+            }
+
+            $pendingVisitValidations = CustomerVisitSchedule::query()
+                ->where('status', CustomerVisitSchedule::STATUS_WAITING_VALIDATION)
+                ->with(['customer:id,nama_pelanggan', 'assignedTechnician:id,name', 'completer:id,name'])
+                ->latest('updated_at')
+                ->limit(5)
+                ->get();
+
+            foreach ($pendingVisitValidations as $pv) {
+                $techName = $pv->completer?->name ?? $pv->assignedTechnician?->name ?? 'Teknisi';
+                $pushActionItem([
+                    'id' => 'val-visit-' . $pv->id,
+                    'type' => 'waiting_validation',
+                    'title' => 'Validasi Reguler Visit Pelanggan',
+                    'description' => "{$techName} menyelesaikan visit {$pv->customer?->nama_pelanggan} ({$pv->cycleLabel()}). Menunggu validasi.",
+                    'url' => '/work-orders/reguler-activity?tab=customers',
+                    'created_at_human' => $pv->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
+                    'badge' => 'Validasi',
+                    'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
+                ]);
+            }
+
+            $pendingMaintValidations = MaintenanceActivity::query()
+                ->where('status', MaintenanceActivity::STATUS_WAITING_VALIDATION)
+                ->with(['assignedTechnician:id,name', 'completer:id,name'])
+                ->latest('updated_at')
+                ->limit(5)
+                ->get();
+
+            foreach ($pendingMaintValidations as $pm) {
+                $techName = $pm->completer?->name ?? $pm->assignedTechnician?->name ?? 'Teknisi';
+                $pushActionItem([
+                    'id' => 'val-maint-' . $pm->id,
+                    'type' => 'waiting_validation',
+                    'title' => 'Validasi Kegiatan Maintenance',
+                    'description' => "{$techName} menyelesaikan {$pm->ticket_number} ({$pm->customer_name}). Menunggu validasi.",
+                    'url' => '/work-orders/reguler-activity?tab=maintenance',
+                    'created_at_human' => $pm->updated_at?->diffForHumans() ?? 'Menunggu Validasi',
+                    'badge' => 'Validasi',
+                    'badge_class' => 'bg-purple-500/15 text-purple-600 border border-purple-500/30',
+                ]);
+            }
         }
 
         // F. Untuk SPV & Manager: Menunggu verifikasi, konfirmasi tunda & pantauan progres lapangan terkini

@@ -916,10 +916,9 @@ async function submitReport() {
                                 <div class="rounded border border-slate-300 p-2">
                                     <div class="font-bold">Atasan</div>
                                     <div class="my-2 flex h-16 items-center justify-center">
-                                        <img v-if="supervisorSignature" :src="supervisorSignature" alt="TTD Atasan" class="max-h-full object-contain" />
-                                        <span v-else class="text-[10px] italic text-slate-400">(Belum TTD)</span>
+                                        <span class="text-[10px] italic text-purple-600">(Ditandatangani saat Validasi Atasan)</span>
                                     </div>
-                                    <div class="font-bold">( {{ supervisorSignerName || '..............' }} )</div>
+                                    <div class="font-bold">( Menunggu Validasi Atasan )</div>
                                 </div>
                             </div>
                         </div>
@@ -933,7 +932,7 @@ async function submitReport() {
                             <div>
                                 <div class="font-bold text-foreground">Bubuhan Tanda Tangan Berita Acara Preventive Infra</div>
                                 <p class="text-[11px] text-muted-foreground">
-                                    Bubuhkan tanda tangan Tim Teknis dan Atasan setelah memeriksa preview dokumen, lalu unduh Word (.docx) atau simpan selesai.
+                                    Bubuhkan tanda tangan Tim Teknis setelah memeriksa preview dokumen. Tanda tangan Atasan akan dibubuhkan oleh Coordinator / SPV / Manager pada tahap Validasi.
                                 </p>
                             </div>
                             <button
@@ -955,13 +954,15 @@ async function submitReport() {
                                 subtitle="Petugas yang memproses Preventive Infra"
                                 :signer-placeholder="officersText || 'Nama Tim Teknis'"
                             />
-                            <SignaturePad
-                                v-model="supervisorSignature"
-                                v-model:signer-name="supervisorSignerName"
-                                title="Atasan"
-                                subtitle="Mengetahui / Atasan (SPV / Manager)"
-                                signer-placeholder="Nama Atasan"
-                            />
+                            <div class="flex flex-col justify-center rounded-2xl border border-purple-500/30 bg-purple-500/5 p-5 text-center space-y-2">
+                                <div class="mx-auto inline-flex items-center gap-1.5 rounded-full bg-purple-500/15 px-3 py-1 text-[11px] font-bold text-purple-700 dark:text-purple-300">
+                                    Tahap Validasi Atasan
+                                </div>
+                                <div class="text-sm font-bold text-foreground">Tanda Tangan Atasan</div>
+                                <p class="text-xs leading-relaxed text-muted-foreground">
+                                    Setelah laporan ini dikirim, notifikasi otomatis akan diteruskan ke <strong>Coordinator TS / SPV / Manager</strong> untuk proses validasi dan pembubuhan tanda tangan Atasan ke dalam dokumen Word (.docx).
+                                </p>
+                            </div>
                         </div>
                     </div>
                 </template>
@@ -1012,7 +1013,7 @@ async function submitReport() {
                         @click="submitReport"
                     >
                         <CheckCircle2 class="size-3.5" />
-                        {{ submitting ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                        {{ submitting ? 'Mengirim...' : 'Kirim untuk Validasi' }}
                     </button>
                 </div>
             </div>

@@ -171,12 +171,13 @@ class MaintenanceActivityController extends Controller
         $maintenance->update([
             'customer_id' => $customer?->id ?? $maintenance->customer_id,
             'customer_name' => $customer?->nama_pelanggan ?? $maintenance->customer_name,
-            'status' => MaintenanceActivity::STATUS_COMPLETED,
+            'status' => MaintenanceActivity::STATUS_WAITING_VALIDATION,
             'result_summary' => $validated['result_summary'],
             'report_data' => $reportData,
             'docx_path' => $docxPath,
             'completed_by' => $user->id,
             'completed_at' => now(),
+            'validation_notes' => null,
         ]);
 
         $syncNotes = [];
@@ -317,16 +318,16 @@ class MaintenanceActivityController extends Controller
         }
 
         ActivityLogger::log(
-            'maintenance_completed',
+            'maintenance_submitted_validation',
             'regular_activity',
-            sprintf('Menyelesaikan kegiatan Maintenance tiket %s (%s)', $maintenance->ticket_number, $maintenance->customer_name ?? '-'),
+            sprintf('Mengirim laporan Maintenance tiket %s (%s) untuk validasi Coordinator/SPV/Manager', $maintenance->ticket_number, $maintenance->customer_name ?? '-'),
             $maintenance,
             $maintenance->ticket_number,
             $syncNotes !== [] ? ['sync' => $syncNotes] : null,
             $user,
         );
 
-        $toastMsg = "Kegiatan Maintenance {$maintenance->ticket_number} berhasil diselesaikan.";
+        $toastMsg = "Laporan Maintenance {$maintenance->ticket_number} dikirim untuk validasi Coordinator / SPV / Manager.";
         if ($syncNotes !== []) {
             $toastMsg .= ' '.implode(' · ', $syncNotes).'.';
         }
@@ -334,6 +335,74 @@ class MaintenanceActivityController extends Controller
         return back()->with('toast', [
             'type' => 'success',
             'message' => $toastMsg,
+        ]);
+    }
+
+    public function validateReport(Request $request, MaintenanceActivity $maintenance): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canSchedule(), 403, 'Hanya Coordinator Technical Support, SPV, atau Manager yang dapat memvalidasi kegiatan ini.');
+
+        if ($maintenance->status !== MaintenanceActivity::STATUS_WAITING_VALIDATION) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => 'Kegiatan maintenance ini tidak berada pada tahap Menunggu Validasi.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'approved' => ['required', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        if ($validated['approved']) {
+            $maintenance->update([
+                'status' => MaintenanceActivity::STATUS_COMPLETED,
+                'validated_by' => $user->id,
+                'validated_at' => now(),
+                'validation_notes' => $validated['notes'] ?? null,
+            ]);
+
+            ActivityLogger::log(
+                'maintenance_validated',
+                'regular_activity',
+                sprintf('Memvalidasi kegiatan Maintenance tiket %s (%s)', $maintenance->ticket_number, $maintenance->customer_name ?? '-'),
+                $maintenance,
+                $maintenance->ticket_number,
+                null,
+                $user,
+            );
+
+            return back()->with('toast', [
+                'type' => 'success',
+                'message' => "Maintenance {$maintenance->ticket_number} berhasil divalidasi & diselesaikan.",
+            ]);
+        }
+
+        if (blank($validated['notes'] ?? null)) {
+            return back()->withErrors(['notes' => 'Catatan alasan revisi wajib diisi.']);
+        }
+
+        $maintenance->update([
+            'status' => MaintenanceActivity::STATUS_IN_PROGRESS,
+            'validated_by' => $user->id,
+            'validated_at' => now(),
+            'validation_notes' => trim((string) $validated['notes']),
+        ]);
+
+        ActivityLogger::log(
+            'maintenance_rejected',
+            'regular_activity',
+            sprintf('Meminta revisi Maintenance tiket %s: %s', $maintenance->ticket_number, $validated['notes']),
+            $maintenance,
+            $maintenance->ticket_number,
+            null,
+            $user,
+        );
+
+        return back()->with('toast', [
+            'type' => 'warning',
+            'message' => "Maintenance {$maintenance->ticket_number} dikembalikan ke teknisi untuk revisi.",
         ]);
     }
 

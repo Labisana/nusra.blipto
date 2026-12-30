@@ -1603,16 +1603,10 @@ const tabs = [
                                                 <td class="w-1/2 border border-slate-300 p-3 text-center">
                                                     <div class="font-bold text-slate-800">Atasan</div>
                                                     <div class="my-2 flex h-20 items-center justify-center">
-                                                        <img
-                                                            v-if="customerSignature"
-                                                            :src="customerSignature"
-                                                            alt="TTD Atasan"
-                                                            class="max-h-full max-w-full object-contain"
-                                                        />
-                                                        <span v-else class="text-[10px] italic text-slate-400">(Belum ditandatangani)</span>
+                                                        <span class="text-[10px] italic text-purple-600">(Ditandatangani saat Validasi Atasan)</span>
                                                     </div>
                                                     <div class="font-bold text-slate-800">
-                                                        ( {{ customerSignerName || '..............................' }} )
+                                                        ( Menunggu Validasi Atasan )
                                                     </div>
                                                 </td>
                                             </tr>
@@ -1628,7 +1622,7 @@ const tabs = [
                                 <div class="text-xs">
                                     <div class="font-bold text-foreground">Bubuhan Tanda Tangan Berita Acara Preventive BTS/BSC</div>
                                     <p class="mt-0.5 text-[11px] text-muted-foreground">
-                                        Bubuhkan tanda tangan Tim Teknis yang bertugas dan Atasan setelah memeriksa preview dokumen, lalu unduh Word (.docx) atau simpan selesai.
+                                        Bubuhkan tanda tangan Tim Teknis yang bertugas setelah memeriksa preview dokumen. Tanda tangan Atasan akan dibubuhkan oleh Coordinator / SPV / Manager pada tahap Validasi.
                                     </p>
                                 </div>
                                 <button
@@ -1650,13 +1644,15 @@ const tabs = [
                                     subtitle="Petugas yang memproses preventive"
                                     :signer-placeholder="officersText || 'Nama Tim Teknis'"
                                 />
-                                <SignaturePad
-                                    v-model="customerSignature"
-                                    v-model:signer-name="customerSignerName"
-                                    title="Atasan"
-                                    subtitle="Mengetahui / Atasan (SPV / Manager)"
-                                    signer-placeholder="Nama Atasan"
-                                />
+                                <div class="flex flex-col justify-center rounded-2xl border border-purple-500/30 bg-purple-500/5 p-5 text-center space-y-2">
+                                    <div class="mx-auto inline-flex items-center gap-1.5 rounded-full bg-purple-500/15 px-3 py-1 text-[11px] font-bold text-purple-700 dark:text-purple-300">
+                                        Tahap Validasi Atasan
+                                    </div>
+                                    <div class="text-sm font-bold text-foreground">Tanda Tangan Atasan</div>
+                                    <p class="text-xs leading-relaxed text-muted-foreground">
+                                        Setelah laporan ini dikirim, notifikasi otomatis akan diteruskan ke <strong>Coordinator TS / SPV / Manager</strong> untuk proses validasi dan pembubuhan tanda tangan Atasan ke dalam dokumen Word (.docx).
+                                    </p>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1705,7 +1701,7 @@ const tabs = [
                                 class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
                             >
                                 <CheckCircle2 class="size-3.5" />
-                                {{ form.processing ? 'Menyimpan...' : 'Simpan & Tandai Selesai' }}
+                                {{ form.processing ? 'Mengirim...' : 'Kirim untuk Validasi' }}
                             </button>
                         </div>
                     </div>

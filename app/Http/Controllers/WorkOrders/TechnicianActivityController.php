@@ -805,6 +805,8 @@ class TechnicianActivityController extends Controller
             'semua',
             WorkOrderStatus::Scheduled->value,
             WorkOrderStatus::InProgress->value,
+            WorkOrderStatus::WaitingVerification->value,
+            'WAITING_VALIDATION',
             WorkOrderStatus::Completed->value,
         ], true);
     }

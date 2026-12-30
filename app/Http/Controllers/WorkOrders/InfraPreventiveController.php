@@ -156,24 +156,109 @@ class InfraPreventiveController extends Controller
         );
 
         $schedule->update([
-            'status' => InfraPreventiveSchedule::STATUS_COMPLETED,
+            'status' => InfraPreventiveSchedule::STATUS_WAITING_VALIDATION,
             'result_summary' => trim($validated['result_summary']),
             'checklist_data' => $checklistData,
             'docx_path' => $docxPath,
             'completed_at' => now(),
             'completed_by' => $user->id,
+            'validation_notes' => null,
         ]);
 
         ActivityLogger::log(
-            'infra_preventive_completed',
+            'infra_preventive_submitted_validation',
             'regular_activity',
-            sprintf('Menyelesaikan Preventive Infra %s (%s)', $schedule->segment?->nama_segmen ?? '-', $schedule->reference_code),
+            sprintf('Mengirim laporan Preventive Infra %s (%s) untuk validasi & TTD Atasan', $schedule->segment?->nama_segmen ?? '-', $schedule->reference_code),
             $schedule,
         );
 
         return back()->with('toast', [
             'type' => 'success',
-            'message' => 'Hasil Preventive Infra berhasil disimpan.',
+            'message' => 'Laporan Preventive Infra berhasil dikirim untuk validasi & TTD Atasan (Coordinator / SPV / Manager).',
+        ]);
+    }
+
+    public function validateReport(Request $request, InfraPreventiveSchedule $schedule): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->canSchedule(), 403, 'Hanya Coordinator Technical Support, SPV, atau Manager yang dapat memvalidasi kegiatan ini.');
+
+        if ($schedule->status !== InfraPreventiveSchedule::STATUS_WAITING_VALIDATION) {
+            return back()->with('toast', [
+                'type' => 'warning',
+                'message' => 'Kegiatan ini tidak berada pada tahap Menunggu Validasi.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'approved' => ['required', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'supervisor_signer_name' => ['nullable', 'string', 'max:120'],
+            'supervisor_signature' => ['nullable', 'string'],
+        ]);
+
+        if ($validated['approved']) {
+            if (empty($validated['supervisor_signature'])) {
+                return back()->withErrors([
+                    'supervisor_signature' => 'Tanda tangan Atasan wajib dibubuhkan untuk menyetujui Preventive Infra.',
+                ]);
+            }
+
+            $signerName = trim((string) ($validated['supervisor_signer_name'] ?: $user->name));
+            ActivityDocxStorage::embedSupervisorSignature(
+                $schedule->docx_path,
+                $validated['supervisor_signature'],
+                $signerName,
+            );
+
+            $checklist = is_array($schedule->checklist_data) ? $schedule->checklist_data : [];
+            $checklist['signatures'] = array_merge($checklist['signatures'] ?? [], [
+                'customer_name' => $signerName,
+                'customer_signed' => true,
+            ]);
+
+            $schedule->update([
+                'status' => InfraPreventiveSchedule::STATUS_COMPLETED,
+                'checklist_data' => $checklist,
+                'validated_by' => $user->id,
+                'validated_at' => now(),
+                'validation_notes' => $validated['notes'] ?? null,
+            ]);
+
+            ActivityLogger::log(
+                'infra_preventive_validated',
+                'regular_activity',
+                sprintf('Memvalidasi & menandatangani Preventive Infra %s (%s)', $schedule->segment?->nama_segmen ?? '-', $schedule->reference_code),
+                $schedule,
+            );
+
+            return back()->with('toast', [
+                'type' => 'success',
+                'message' => 'Preventive Infra telah divalidasi & TTD Atasan berhasil disematkan ke file Word.',
+            ]);
+        }
+
+        if (blank($validated['notes'] ?? null)) {
+            return back()->withErrors(['notes' => 'Catatan alasan revisi wajib diisi.']);
+        }
+
+        $schedule->update([
+            'status' => InfraPreventiveSchedule::STATUS_IN_PROGRESS,
+            'validated_by' => $user->id,
+            'validated_at' => now(),
+            'validation_notes' => trim((string) $validated['notes']),
+        ]);
+
+        ActivityLogger::log(
+            'infra_preventive_rejected',
+            'regular_activity',
+            sprintf('Meminta revisi Preventive Infra %s: %s', $schedule->segment?->nama_segmen ?? '-', $validated['notes']),
+            $schedule,
+        );
+
+        return back()->with('toast', [
+            'type' => 'warning',
+            'message' => 'Preventive Infra dikembalikan ke teknisi untuk revisi.',
         ]);
     }
 
