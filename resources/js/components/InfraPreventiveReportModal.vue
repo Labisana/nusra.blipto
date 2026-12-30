@@ -186,31 +186,16 @@ function resetState() {
 
     hasOdc.value = false;
 
-    cableChecks.value = [
-        { uid: '1.1', code: '1.1', baseCode: '1.1', label: 'Kondisi Jalur Kabel FO (Udara / Darat)', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '1.2', code: '1.2', baseCode: '1.2', label: 'Kondisi Tiang, Clamp & Aksesoris', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '1.3', code: '1.3', baseCode: '1.3', label: 'Kondisi Penyeberangan / Area Rawan', status: 'OK', keterangan: '', file: null, preview: null },
-    ];
+    cableChecks.value = [];
 
     odcChecks.value = [
         { uid: '2.1', code: '2.1', baseCode: '2.1', label: 'Kondisi Box ODC & Pelabelan', status: 'OK', keterangan: '', file: null, preview: null },
         { uid: '2.2', code: '2.2', baseCode: '2.2', label: 'Kondisi Splitter, Patch Cord & Kebersihan ODC', status: 'OK', keterangan: '', file: null, preview: null },
     ];
 
-    jbChecks.value = [
-        { uid: '3.1', code: '3.1', baseCode: '3.1', label: 'Kondisi Joint Box (JB) / Closure', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '3.2', code: '3.2', baseCode: '3.2', label: 'Kondisi Seal, Tray Splice & Pelabelan JB', status: 'OK', keterangan: '', file: null, preview: null },
-    ];
-
-    odpChecks.value = [
-        { uid: '4.1', code: '4.1', baseCode: '4.1', label: 'Kondisi Box ODP & Splitter', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '4.2', code: '4.2', baseCode: '4.2', label: 'Pengukuran Redaman / Core ODP (dBm)', status: 'OK', keterangan: '', file: null, preview: null },
-    ];
-
-    slackChecks.value = [
-        { uid: '5.1', code: '5.1', baseCode: '5.1', label: 'Kondisi Slack / Coil Kabel FO', status: 'OK', keterangan: '', file: null, preview: null },
-        { uid: '5.2', code: '5.2', baseCode: '5.2', label: 'Kondisi Pengikat & Posisi Gantungan Slack', status: 'OK', keterangan: '', file: null, preview: null },
-    ];
+    jbChecks.value = [];
+    odpChecks.value = [];
+    slackChecks.value = [];
 
     notesForm.cableNote = '';
     notesForm.odcNote = '';
@@ -320,7 +305,7 @@ function addCustomCheckItem(section: CheckSectionKey) {
     const meta = SECTION_META[section];
     const nextIdx = list.length + 1;
     list.push({
-        uid: `custom_${meta.prefix}_${Date.now()}`,
+        uid: `custom_${meta.prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         code: `${meta.prefix}.${nextIdx}`,
         baseCode: `${meta.prefix}.${nextIdx}`,
         label: `${meta.customLabelPrefix} #${nextIdx}`,
@@ -331,6 +316,34 @@ function addCustomCheckItem(section: CheckSectionKey) {
         file: null,
         preview: null,
     });
+}
+
+function onMultipleFilesPicked(section: CheckSectionKey, event: Event) {
+    const input = event.target as HTMLInputElement;
+    const files = input.files;
+    if (!files || files.length === 0) return;
+
+    const list = getSectionList(section);
+    const meta = SECTION_META[section];
+    const baseTime = Date.now();
+
+    Array.from(files).forEach((file, idx) => {
+        const nextNum = list.length + 1;
+        list.push({
+            uid: `multi_${meta.prefix}_${baseTime}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            code: `${meta.prefix}.${nextNum}`,
+            baseCode: `${meta.prefix}.${nextNum}`,
+            label: `${meta.customLabelPrefix} #${nextNum}`,
+            editable: true,
+            removable: true,
+            status: 'OK',
+            keterangan: '',
+            file,
+            preview: URL.createObjectURL(file),
+        });
+    });
+
+    input.value = '';
 }
 
 function removeCheckItem(section: CheckSectionKey, uid: string) {
@@ -631,19 +644,65 @@ function submitReport() {
                     <template v-else>
                         <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2">
                             <span class="text-[11px] text-muted-foreground">
-                                Jika terdapat lebih dari 1 titik pengecekan, klik tombol <strong class="text-foreground">+ Tambah</strong> pada item terkait atau tambah item baru.
+                                Upload beberapa foto sekaligus atau tambahkan item pengecekan satu per satu.
                             </span>
-                            <button
-                                type="button"
-                                class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#fb4f00]/10 px-2.5 py-1 text-[11px] font-bold text-[#fb4f00] hover:bg-[#fb4f00] hover:text-white transition-colors"
-                                @click="addCustomCheckItem(activeTab)"
-                            >
-                                <Plus class="size-3.5" />
-                                <span>Tambah Item Baru</span>
-                            </button>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <label
+                                    v-if="activeTab !== 'odc'"
+                                    class="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-sky-500"
+                                >
+                                    <Upload class="size-3.5" />
+                                    <span>Upload Multiple Foto</span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        class="hidden"
+                                        @change="onMultipleFilesPicked(activeTab, $event)"
+                                    />
+                                </label>
+                                <button
+                                    type="button"
+                                    class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#fb4f00] px-3 py-1.5 text-[11px] font-bold text-white shadow-xs hover:bg-[#e04600] transition-colors"
+                                    @click="addCustomCheckItem(activeTab)"
+                                >
+                                    <Plus class="size-3.5" />
+                                    <span>Tambah Item Baru</span>
+                                </button>
+                            </div>
                         </div>
 
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div
+                            v-if="getSectionList(activeTab).length === 0"
+                            class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/15 p-8 text-center"
+                        >
+                            <p class="text-xs text-muted-foreground">
+                                Belum ada dokumentasi <strong>{{ SECTION_META[activeTab].customLabelPrefix }}</strong>. Pilih beberapa foto sekaligus atau tambahkan item satu per satu.
+                            </p>
+                            <div class="flex flex-wrap items-center justify-center gap-2">
+                                <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-500">
+                                    <Upload class="size-3.5" />
+                                    <span>Upload Multiple Foto</span>
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        multiple
+                                        class="hidden"
+                                        @change="onMultipleFilesPicked(activeTab, $event)"
+                                    />
+                                </label>
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-3.5 py-2 text-xs font-bold text-foreground hover:bg-muted"
+                                    @click="addCustomCheckItem(activeTab)"
+                                >
+                                    <Plus class="size-3.5" />
+                                    <span>Tambah Item Manual</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-else class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div
                                 v-for="row in getSectionList(activeTab)"
                                 :key="row.uid"
