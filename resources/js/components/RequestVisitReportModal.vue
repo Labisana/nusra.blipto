@@ -5,8 +5,11 @@ import {
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
+    Clock,
+    Eye,
     FileDown,
     FileText,
+    PenTool,
     Plus,
     Trash2,
     UserCheck,
@@ -15,6 +18,7 @@ import {
 } from '@lucide/vue';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import ConotaCameraModal from '@/components/ConotaCameraModal.vue';
+import SignaturePad from '@/components/SignaturePad.vue';
 import {
     generateRequestVisitWordDoc,
     type RequestVisitDeviceRow,
@@ -109,6 +113,11 @@ const form = reactive({
     // Penggantian Perangkat
     hasDeviceReplacement: false,
     replacedDevices: [] as RequestVisitDeviceRow[],
+    // Tanda Tangan Digital
+    teknisiSignerName: '',
+    teknisiSignatureDataUrl: null as string | null,
+    pelangganSignerName: '',
+    pelangganSignatureDataUrl: null as string | null,
 });
 
 // Foto Dokumentasi (hanya di memori -> masuk Word .docx, tidak disimpan ke DB)
@@ -175,7 +184,8 @@ watch(
         form.ket = saved?.ket || '';
         form.kegiatan = saved?.kegiatan || wo.notes || '';
         form.tanggalMulai = saved?.tanggalMulai || toLocalDatetimeInput(wo.started_at);
-        form.tanggalSelesai = saved?.tanggalSelesai || toLocalDatetimeInput(wo.latest_installation_report?.actual_finished_at);
+        // Jam selesai diisi otomatis ketika pelanggan sudah menginput nama dan TTD
+        form.tanggalSelesai = saved?.tanggalSelesai || '';
 
         form.permasalahan = saved?.permasalahan || '';
         form.indikasi = saved?.indikasi || '';
@@ -186,6 +196,11 @@ watch(
         form.replacedDevices = Array.isArray(saved?.replacedDevices) && saved.replacedDevices.length > 0
             ? saved.replacedDevices.map((r: any) => ({ ...emptyDeviceRow(), ...r }))
             : [];
+
+        form.teknisiSignerName = saved?.teknisiSignerName || form.supervisiNama || '';
+        form.teknisiSignatureDataUrl = null;
+        form.pelangganSignerName = saved?.pelangganSignerName || '';
+        form.pelangganSignatureDataUrl = null;
 
         revokeAllPreviews();
         visitPhotos.value = [
@@ -276,6 +291,60 @@ watch(
     },
 );
 
+// Jam selesai otomatis tercatat ketika pelanggan sudah mengisi Nama DAN Tanda Tangan
+const isCustomerSignedComplete = computed(
+    () => form.pelangganSignerName.trim().length > 0 && Boolean(form.pelangganSignatureDataUrl),
+);
+
+watch(isCustomerSignedComplete, (signed) => {
+    if (signed) {
+        if (!form.tanggalSelesai) {
+            form.tanggalSelesai = toLocalDatetimeInput();
+        }
+    } else {
+        form.tanggalSelesai = '';
+    }
+});
+
+const HARI_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const BULAN_ID = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+
+function formatDateTimeDisplay(raw: string): string {
+    if (!raw) return 'Menunggu Nama & TTD Pelanggan';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    return `${String(d.getDate()).padStart(2, '0')} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatDateOnlyDisplay(raw: string): string {
+    if (!raw) return '-';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    return `${String(d.getDate()).padStart(2, '0')} ${BULAN_ID[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function formatTimeOnlyDisplay(raw: string): string {
+    if (!raw) return '-';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+const previewDateParts = computed(() => {
+    const raw = form.tanggalSelesai || form.tanggalMulai;
+    const d = raw ? new Date(raw) : new Date();
+    const valid = Number.isNaN(d.getTime()) ? new Date() : d;
+    return {
+        hari: HARI_ID[valid.getDay()],
+        tgl: String(valid.getDate()),
+        bulan: BULAN_ID[valid.getMonth()],
+        tahun: String(valid.getFullYear()),
+    };
+});
+
 const totalUploadedPhotos = computed(() => {
     let count = visitPhotos.value.filter((p) => p.file !== null).length;
     if (captureKonfigurasiFile.value) count++;
@@ -314,6 +383,10 @@ function buildDocPayload() {
         titikPenempatanApCaption: titikPenempatanApCaption.value,
         hasDeviceReplacement: form.hasDeviceReplacement,
         replacedDevices: form.replacedDevices,
+        teknisiSignerName: form.teknisiSignerName || form.supervisiNama,
+        teknisiSignatureDataUrl: form.teknisiSignatureDataUrl,
+        pelangganSignerName: form.pelangganSignerName,
+        pelangganSignatureDataUrl: form.pelangganSignatureDataUrl,
     };
 }
 
@@ -342,6 +415,16 @@ function submitReport() {
     if (!form.penyelesaian.trim() && !form.permasalahan.trim()) {
         errorMessage.value = 'Minimal isi Permasalahan atau Penyelesaian pada Form Visit Customer.';
         activeStep.value = 2;
+        return;
+    }
+    if (!form.pelangganSignerName.trim() || !form.pelangganSignatureDataUrl) {
+        errorMessage.value = 'Nama & Tanda Tangan Pelanggan wajib diisi agar jam selesai pekerjaan tercatat otomatis.';
+        activeStep.value = 3;
+        return;
+    }
+    if (!form.teknisiSignatureDataUrl) {
+        errorMessage.value = 'Tanda Tangan Teknisi wajib diisi sebelum mengirim laporan.';
+        activeStep.value = 3;
         return;
     }
 
@@ -386,6 +469,8 @@ function submitReport() {
                     perubahanKonfigurasi: form.perubahanKonfigurasi,
                     hasDeviceReplacement: form.hasDeviceReplacement,
                     replacedDevices: form.hasDeviceReplacement ? form.replacedDevices : [],
+                    teknisiSignerName: form.teknisiSignerName || form.supervisiNama,
+                    pelangganSignerName: form.pelangganSignerName,
                 },
             },
         },
@@ -461,7 +546,7 @@ function submitReport() {
                         :class="activeStep === 3 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
                         @click="activeStep = 3"
                     >
-                        3. Dokumentasi & Perangkat
+                        3. Dokumentasi, Perangkat & TTD
                     </button>
                     <button
                         type="button"
@@ -469,7 +554,7 @@ function submitReport() {
                         :class="activeStep === 4 ? 'bg-[#fb4f00] text-white shadow-2xs' : 'bg-background text-muted-foreground hover:text-foreground'"
                         @click="activeStep = 4"
                     >
-                        4. Unduh Word & Kirim
+                        4. Preview, Unduh Word & Kirim
                     </button>
                 </div>
 
@@ -650,12 +735,18 @@ function submitReport() {
                                     />
                                 </div>
                                 <div>
-                                    <label class="text-[11px] font-semibold text-muted-foreground">Tanggal Selesai Pekerjaan (s/d Jam & Menit)</label>
-                                    <input
-                                        v-model="form.tanggalSelesai"
-                                        type="datetime-local"
-                                        class="mt-1 h-9 w-full rounded-xl border border-border bg-background px-3 text-xs focus:border-[#fb4f00] focus:outline-none"
-                                    />
+                                    <label class="text-[11px] font-semibold text-muted-foreground">Tanggal Selesai Pekerjaan (Otomatis saat TTD Pelanggan)</label>
+                                    <div
+                                        class="mt-1 flex h-9 w-full items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold"
+                                        :class="
+                                            form.tanggalSelesai
+                                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                                : 'border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-300'
+                                        "
+                                    >
+                                        <Clock class="size-3.5 shrink-0" />
+                                        <span class="truncate">{{ formatDateTimeDisplay(form.tanggalSelesai) }}</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -667,8 +758,8 @@ function submitReport() {
                             <p class="font-extrabold text-amber-800 dark:text-amber-300">DATA PELAKSANA MAINTENANCE (Otomatis Sinkron)</p>
                             <div class="mt-1.5 grid gap-1 sm:grid-cols-3 text-[11px] text-muted-foreground">
                                 <span>Pelaksana: <strong class="text-foreground">{{ form.supervisiNama || '-' }}</strong></span>
-                                <span>Mulai: <strong class="text-foreground">{{ form.tanggalMulai.replace('T', ' ') || '-' }}</strong></span>
-                                <span>Selesai: <strong class="text-foreground">{{ form.tanggalSelesai.replace('T', ' ') || '-' }}</strong></span>
+                                <span>Mulai: <strong class="text-foreground">{{ formatDateTimeDisplay(form.tanggalMulai) }}</strong></span>
+                                <span>Selesai: <strong class="text-foreground">{{ formatDateTimeDisplay(form.tanggalSelesai) }}</strong></span>
                             </div>
                         </div>
 
@@ -904,33 +995,61 @@ function submitReport() {
                                 </button>
                             </div>
                         </div>
-                    </div>
 
-                    <!-- STEP 4: UNDUH WORD & KIRIM LAPORAN -->
-                    <div v-if="activeStep === 4" class="space-y-4">
-                        <div class="rounded-2xl border border-border/80 bg-muted/20 p-4 space-y-2">
-                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                                <FileText class="size-4 text-[#fb4f00]" />
-                                Ringkasan Berita Acara Request Visit
-                            </h4>
-                            <div class="grid gap-1.5 sm:grid-cols-2 text-xs">
-                                <div><span class="text-muted-foreground">Nama Site:</span> <strong class="text-foreground">{{ form.namaSite || '-' }}</strong></div>
-                                <div><span class="text-muted-foreground">Teknisi:</span> <strong class="text-foreground">{{ form.supervisiNama || '-' }}</strong></div>
-                                <div><span class="text-muted-foreground">Lastmile:</span> <strong class="text-foreground">{{ form.lastmile || '-' }}</strong></div>
-                                <div><span class="text-muted-foreground">Vendor Pelaksana:</span> <strong class="text-foreground">{{ form.hasVendor ? (form.vendorPerusahaan || 'Ada') : 'Tidak Ada' }}</strong></div>
-                                <div class="sm:col-span-2"><span class="text-muted-foreground">Kegiatan:</span> <strong class="text-foreground">{{ form.kegiatan || '-' }}</strong></div>
-                                <div><span class="text-muted-foreground">Foto Dokumentasi:</span> <strong class="text-foreground">{{ totalUploadedPhotos }} foto siap masuk Word</strong></div>
-                                <div><span class="text-muted-foreground">Penggantian Perangkat:</span> <strong class="text-foreground">{{ form.hasDeviceReplacement ? `${form.replacedDevices.length} perangkat` : 'Tidak Ada' }}</strong></div>
+                        <!-- Tanda Tangan Digital Teknisi & Pelanggan -->
+                        <div class="rounded-2xl border border-border/70 bg-background p-4 space-y-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+                                        <PenTool class="size-4 text-[#fb4f00]" />
+                                        Tanda Tangan Teknisi & Pelanggan
+                                    </h4>
+                                    <p class="text-[11px] text-muted-foreground mt-0.5">
+                                        Jam selesai pekerjaan otomatis tercatat saat Pelanggan selesai mengisi Nama & Tanda Tangan.
+                                    </p>
+                                </div>
+                                <span
+                                    class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold"
+                                    :class="
+                                        form.tanggalSelesai
+                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                    "
+                                >
+                                    <Clock class="size-3" />
+                                    <span v-if="form.tanggalSelesai">Selesai: {{ formatDateTimeDisplay(form.tanggalSelesai) }}</span>
+                                    <span v-else>Menunggu Nama & TTD Pelanggan</span>
+                                </span>
+                            </div>
+
+                            <div class="grid gap-4 sm:grid-cols-2">
+                                <SignaturePad
+                                    v-model="form.teknisiSignatureDataUrl"
+                                    v-model:signer-name="form.teknisiSignerName"
+                                    title="Tanda Tangan Teknisi (PIHAK PERTAMA)"
+                                    :subtitle="form.supervisiPerusahaan || 'PT Blip Integrator Provider'"
+                                    signer-placeholder="Nama teknisi pelaksana..."
+                                />
+                                <SignaturePad
+                                    v-model="form.pelangganSignatureDataUrl"
+                                    v-model:signer-name="form.pelangganSignerName"
+                                    title="Tanda Tangan Pelanggan (PIHAK KEDUA)"
+                                    :subtitle="form.namaSite || 'Pelanggan'"
+                                    signer-placeholder="Nama PIC / Pelanggan..."
+                                />
                             </div>
                         </div>
+                    </div>
 
+                    <!-- STEP 4: PREVIEW DOKUMEN, UNDUH WORD & KIRIM LAPORAN -->
+                    <div v-if="activeStep === 4" class="space-y-4">
                         <div class="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <p class="text-xs font-extrabold text-sky-700 dark:text-sky-300">
-                                    1. Unduh Berita Acara Dokumentasi Request Visit (.docx)
+                                    Unduh Berita Acara Dokumentasi Request Visit (.docx)
                                 </p>
                                 <p class="text-[11px] text-muted-foreground mt-0.5">
-                                    Menggunakan template resmi header & footer BLiP beserta seluruh foto dokumentasi.
+                                    Menggunakan kop resmi header & footer BLiP beserta {{ totalUploadedPhotos }} foto & tanda tangan digital.
                                 </p>
                             </div>
                             <button
@@ -944,13 +1063,233 @@ function submitReport() {
                             </button>
                         </div>
 
-                        <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4">
-                            <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
-                                2. Kirim Laporan Penyelesaian ke Supervisor
-                            </p>
-                            <p class="text-[11px] text-muted-foreground mt-0.5">
-                                Data ringkasan kegiatan akan disimpan ke sistem untuk verifikasi SPV dan masuk ke Rekap Kegiatan Teknisi.
-                            </p>
+                        <!-- Live Preview Dokumen (Format A4) -->
+                        <div class="space-y-3">
+                            <div class="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-foreground">
+                                <Eye class="size-4 text-[#fb4f00]" />
+                                <span>Preview Dokumen Berita Acara</span>
+                            </div>
+
+                            <div class="space-y-4 rounded-2xl border border-border bg-muted/40 p-3 sm:p-4 max-h-[52vh] overflow-y-auto">
+                                <!-- PREVIEW HALAMAN 1 -->
+                                <div class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-slate-900 shadow-xs space-y-3 text-[11px] leading-relaxed">
+                                    <div class="flex items-center justify-between border-b-2 border-[#fb4f00] pb-2">
+                                        <span class="font-black tracking-tight text-[#fb4f00] text-sm">BLiP</span>
+                                        <span class="text-[10px] text-slate-400">Halaman 1 · Berita Acara</span>
+                                    </div>
+
+                                    <div class="text-center font-extrabold text-xs tracking-wide pt-1">
+                                        <p>BERITA ACARA</p>
+                                        <p>DOKUMENTASI REQUEST VISIT</p>
+                                    </div>
+
+                                    <p class="text-justify indent-6">
+                                        Pada hari ini <strong>{{ previewDateParts.hari }}</strong> tanggal <strong>{{ previewDateParts.tgl }}</strong> bulan <strong>{{ previewDateParts.bulan }}</strong> tahun <strong>{{ previewDateParts.tahun }}</strong>, kami memberikan informasi dibawah ini mewakili <strong>PT Blip Integrator Provider</strong> disebut <strong>PIHAK PERTAMA</strong> dan <strong>{{ form.namaSite || '-' }}</strong> disebut <strong>PIHAK KEDUA</strong>, dengan informasi sebagai berikut:
+                                    </p>
+
+                                    <div class="pl-4 space-y-1">
+                                        <p class="font-semibold">I. Supervisi BLiP</p>
+                                        <div class="grid grid-cols-[130px_10px_1fr] pl-5">
+                                            <span>Perusahaan</span><span>:</span><span>{{ form.supervisiPerusahaan || '-' }}</span>
+                                            <span>Nama</span><span>:</span><span>{{ form.supervisiNama || '-' }}</span>
+                                            <span>Jabatan</span><span>:</span><span>{{ form.supervisiJabatan || '-' }}</span>
+                                        </div>
+
+                                        <template v-if="form.hasVendor">
+                                            <p class="font-semibold pt-1">II. Vendor Pelaksana</p>
+                                            <div class="grid grid-cols-[130px_10px_1fr] pl-5">
+                                                <span>Perusahaan</span><span>:</span><span>{{ form.vendorPerusahaan || '-' }}</span>
+                                                <span>Nama</span><span>:</span><span>{{ form.vendorNama || '-' }}</span>
+                                                <span>Jabatan</span><span>:</span><span>{{ form.vendorJabatan || '-' }}</span>
+                                                <span>Email</span><span>:</span><span>{{ form.vendorEmail || '-' }}</span>
+                                                <span>No Telp</span><span>:</span><span>{{ form.vendorNoTelp || '-' }}</span>
+                                            </div>
+                                        </template>
+                                    </div>
+
+                                    <p class="pt-1">Telah melakukan instalasi/maintenance sebagai berikut :</p>
+                                    <div class="grid grid-cols-[155px_10px_1fr] gap-y-0.5">
+                                        <span>Nama Site</span><span>:</span><span>{{ form.namaSite || '-' }}</span>
+                                        <span>Alamat Site</span><span>:</span><span>{{ form.alamatSite || '-' }}</span>
+                                        <span>Koordinat Site</span><span>:</span><span>{{ form.koordinatSite || '-' }}</span>
+                                        <span>Ket</span><span>:</span><span>{{ form.ket || '-' }}</span>
+                                        <span>Kegiatan</span><span>:</span><span class="font-bold">{{ form.kegiatan || '-' }}</span>
+                                        <span>Tanggal Mulai Pekerjaan</span><span>:</span><span>{{ formatDateTimeDisplay(form.tanggalMulai) }}</span>
+                                        <span>Tanggal Selesai Pekerjaan</span><span>:</span><span>{{ formatDateTimeDisplay(form.tanggalSelesai) }}</span>
+                                        <span>Lastmile</span><span>:</span><span>{{ form.lastmile || '-' }}</span>
+                                    </div>
+
+                                    <p class="text-justify indent-6 pt-1">
+                                        Data dokumentasi ini selanjutnya akan digunakan sebagai acuan oleh pihak PT Blip Integrator Provider untuk mengevaluasi secara teknis maupun administrasi atas site yang telah dikerjakan, berikut kami lampirkan dokumentasi pekerjaannya.
+                                    </p>
+
+                                    <!-- Preview Tanda Tangan -->
+                                    <div class="grid grid-cols-2 gap-4 pt-3 text-center">
+                                        <div class="space-y-1">
+                                            <p class="font-bold">PIHAK PERTAMA (Teknisi)</p>
+                                            <p class="text-[10px] text-slate-500">{{ form.supervisiPerusahaan || 'PT Blip Integrator Provider' }}</p>
+                                            <div class="flex h-16 items-center justify-center">
+                                                <img v-if="form.teknisiSignatureDataUrl" :src="form.teknisiSignatureDataUrl" alt="TTD Teknisi" class="max-h-14 object-contain" />
+                                                <span v-else class="text-[10px] italic text-slate-400">(Belum TTD)</span>
+                                            </div>
+                                            <p class="font-bold">( {{ form.teknisiSignerName || form.supervisiNama || '........................' }} )</p>
+                                        </div>
+                                        <div class="space-y-1">
+                                            <p class="font-bold">PIHAK KEDUA (Pelanggan)</p>
+                                            <p class="text-[10px] text-slate-500">{{ form.namaSite || 'Pelanggan' }}</p>
+                                            <div class="flex h-16 items-center justify-center">
+                                                <img v-if="form.pelangganSignatureDataUrl" :src="form.pelangganSignatureDataUrl" alt="TTD Pelanggan" class="max-h-14 object-contain" />
+                                                <span v-else class="text-[10px] italic text-slate-400">(Belum TTD)</span>
+                                            </div>
+                                            <p class="font-bold">( {{ form.pelangganSignerName || '........................' }} )</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- PREVIEW HALAMAN 2 -->
+                                <div class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-slate-900 shadow-xs space-y-3 text-[11px]">
+                                    <div class="flex items-center justify-between border-b-2 border-[#fb4f00] pb-2">
+                                        <span class="font-black tracking-tight text-[#fb4f00] text-sm">BLiP</span>
+                                        <span class="text-[10px] text-slate-400">Halaman 2 · Form Visit & Dokumentasi</span>
+                                    </div>
+
+                                    <p class="text-center font-extrabold text-xs">FORM VISIT CUSTOMER</p>
+
+                                    <table class="w-full border-collapse border border-slate-700 text-[10px]">
+                                        <thead>
+                                            <tr class="bg-[#FFC000] font-bold">
+                                                <th colspan="3" class="border border-slate-700 px-2 py-1 text-left">DATA PELAKSANA MAINTENANCE</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td class="border border-slate-700 px-2 py-1 font-medium w-1/3">Nama Pelaksana</td>
+                                                <td colspan="2" class="border border-slate-700 px-2 py-1">{{ form.supervisiNama || '-' }}</td>
+                                            </tr>
+                                            <tr class="bg-slate-50 font-medium">
+                                                <td class="border border-slate-700 px-2 py-1">Tanggal Visit</td>
+                                                <td class="border border-slate-700 px-2 py-1">Waktu Datang</td>
+                                                <td class="border border-slate-700 px-2 py-1">Waktu Selesai</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="border border-slate-700 px-2 py-1">{{ formatDateOnlyDisplay(form.tanggalMulai) }}</td>
+                                                <td class="border border-slate-700 px-2 py-1">Pkl {{ formatTimeOnlyDisplay(form.tanggalMulai) }}</td>
+                                                <td class="border border-slate-700 px-2 py-1">Pkl {{ formatTimeOnlyDisplay(form.tanggalSelesai) }}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+
+                                    <table class="w-full border-collapse border border-slate-700 text-[10px]">
+                                        <thead>
+                                            <tr class="bg-[#FFC000] font-bold">
+                                                <th colspan="2" class="border border-slate-700 px-2 py-1 text-left">KEGIATAN MAINTENANCE</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr>
+                                                <td class="border border-slate-700 px-2 py-1 font-medium w-1/3">Permasalahan</td>
+                                                <td class="border border-slate-700 px-2 py-1 whitespace-pre-line">{{ form.permasalahan || '-' }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="border border-slate-700 px-2 py-1 font-medium">Indikasi</td>
+                                                <td class="border border-slate-700 px-2 py-1 whitespace-pre-line">{{ form.indikasi || '-' }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="border border-slate-700 px-2 py-1 font-medium">Penyelesaian</td>
+                                                <td class="border border-slate-700 px-2 py-1 whitespace-pre-line">{{ form.penyelesaian || '-' }}</td>
+                                            </tr>
+                                            <tr>
+                                                <td class="border border-slate-700 px-2 py-1 font-medium">Perubahan Konfigurasi / Keterangan tambahan</td>
+                                                <td class="border border-slate-700 px-2 py-1 whitespace-pre-line">{{ form.perubahanKonfigurasi || '-' }}</td>
+                                            </tr>
+                                            <tr class="bg-[#FFC000] font-bold text-center">
+                                                <td colspan="2" class="border border-slate-700 px-2 py-1">DOKUMENTASI VISIT</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+
+                                    <!-- Preview Foto Grid -->
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div
+                                            v-for="slot in visitPhotos"
+                                            :key="slot.id"
+                                            class="border border-slate-700 overflow-hidden"
+                                        >
+                                            <div class="flex h-24 items-center justify-center bg-slate-50">
+                                                <img v-if="slot.previewUrl" :src="slot.previewUrl" :alt="slot.caption" class="h-full w-full object-cover" />
+                                                <span v-else class="text-[10px] italic text-slate-400">(Belum ada foto)</span>
+                                            </div>
+                                            <div class="border-t border-slate-700 px-2 py-1 text-center text-[10px]">
+                                                {{ slot.caption || 'Keterangan Gambar' }}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Preview Capture Konfigurasi & Titik AP -->
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <div class="border border-slate-700">
+                                            <div class="flex h-20 items-center justify-center bg-slate-50">
+                                                <img v-if="captureKonfigurasiPreview" :src="captureKonfigurasiPreview" alt="Capture Konfigurasi" class="h-full w-full object-cover" />
+                                                <span v-else class="text-[10px] italic text-slate-400">(Belum ada foto)</span>
+                                            </div>
+                                            <div class="border-t border-slate-700 px-2 py-1 text-center text-[10px] font-bold">
+                                                {{ captureKonfigurasiCaption || 'Capture Konfigurasi' }}
+                                            </div>
+                                        </div>
+                                        <div class="border border-slate-700">
+                                            <div class="flex h-20 items-center justify-center bg-slate-50">
+                                                <img v-if="titikPenempatanApPreview" :src="titikPenempatanApPreview" alt="Titik Penempatan AP" class="h-full w-full object-cover" />
+                                                <span v-else class="text-[10px] italic text-slate-400">(Belum ada foto)</span>
+                                            </div>
+                                            <div class="border-t border-slate-700 px-2 py-1 text-center text-[10px] font-bold">
+                                                {{ titikPenempatanApCaption || 'Titik Penempatan AP' }}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- PREVIEW HALAMAN 3 (OPSIONAL) -->
+                                <div
+                                    v-if="form.hasDeviceReplacement"
+                                    class="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 text-slate-900 shadow-xs space-y-2 text-[10px]"
+                                >
+                                    <div class="flex items-center justify-between border-b-2 border-[#fb4f00] pb-2">
+                                        <span class="font-black tracking-tight text-[#fb4f00] text-sm">BLiP</span>
+                                        <span class="text-[10px] text-slate-400">Halaman 3 · Penggantian Perangkat</span>
+                                    </div>
+                                    <p class="font-bold text-[11px]">Apabila terdapat penggantian perangkat</p>
+                                    <div class="overflow-x-auto">
+                                        <table class="w-full border-collapse border border-slate-700">
+                                            <thead>
+                                                <tr class="bg-slate-100 font-bold text-center">
+                                                    <th class="border border-slate-700 px-1.5 py-1">No</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">Nama Perangkat</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">Brand</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">Lokasi</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">IP</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">MAC</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">SN</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">Ket</th>
+                                                    <th class="border border-slate-700 px-1.5 py-1">Status</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr v-for="(d, idx) in form.replacedDevices" :key="idx">
+                                                    <td class="border border-slate-700 px-1.5 py-1 text-center">{{ idx + 1 }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1">{{ d.nama_perangkat || '-' }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1">{{ d.brand || '-' }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1">{{ d.lokasi || '-' }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1 font-mono">{{ d.ip || '-' }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1 font-mono">{{ d.mac_address || '-' }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1 font-mono">{{ d.serial_number || '-' }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1">{{ d.keterangan || '-' }}</td>
+                                                    <td class="border border-slate-700 px-1.5 py-1">{{ d.status || '-' }}</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

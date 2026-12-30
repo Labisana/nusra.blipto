@@ -69,6 +69,11 @@ export type RequestVisitDocPayload = {
     // Penggantian Perangkat (opsional)
     hasDeviceReplacement: boolean;
     replacedDevices: RequestVisitDeviceRow[];
+    // Tanda Tangan Digital
+    teknisiSignerName: string;
+    teknisiSignatureDataUrl: string | null;
+    pelangganSignerName: string;
+    pelangganSignatureDataUrl: string | null;
 };
 
 const AMBER_HEADER = 'FFC000';
@@ -307,6 +312,77 @@ async function buildPhotoCell(file: File | null, maxW: number, maxH: number): Pr
     });
 }
 
+function dataUrlToUint8Array(dataUrl: string | null): Uint8Array | null {
+    if (!dataUrl || !dataUrl.includes(',')) return null;
+    try {
+        const base64 = dataUrl.split(',')[1];
+        const bin = atob(base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+            bytes[i] = bin.charCodeAt(i);
+        }
+        return bytes;
+    } catch {
+        return null;
+    }
+}
+
+function buildSignatureCell(
+    partyTitle: string,
+    companyOrSite: string,
+    signerName: string,
+    signatureDataUrl: string | null,
+): TableCell {
+    const sigBytes = dataUrlToUint8Array(signatureDataUrl);
+    const sigParagraph = sigBytes
+        ? new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 60, after: 60 },
+              children: [
+                  new ImageRun({
+                      type: 'png',
+                      data: sigBytes,
+                      transformation: { width: 150, height: 60 },
+                  }),
+              ],
+          })
+        : new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 340, after: 340 },
+              children: [new TextRun({ text: ' ', font: FONT, size: 20 })],
+          });
+
+    return new TableCell({
+        width: { size: 50, type: WidthType.PERCENTAGE },
+        borders: noBorders,
+        verticalAlign: VerticalAlign.TOP,
+        margins: { top: 80, bottom: 80, left: 100, right: 100 },
+        children: [
+            new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [new TextRun({ text: partyTitle, font: FONT, bold: true, size: 21 })],
+            }),
+            new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { after: 60 },
+                children: [new TextRun({ text: companyOrSite || '-', font: FONT, size: 19, color: '555555' })],
+            }),
+            sigParagraph,
+            new Paragraph({
+                alignment: AlignmentType.CENTER,
+                children: [
+                    new TextRun({
+                        text: `( ${signerName?.trim() || '..............................'} )`,
+                        font: FONT,
+                        bold: true,
+                        size: 21,
+                    }),
+                ],
+            }),
+        ],
+    });
+}
+
 export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayload): Promise<void> {
     const { header, footer } = await buildBlipDocxHeaderFooter();
 
@@ -438,13 +514,36 @@ export async function generateRequestVisitWordDoc(payload: RequestVisitDocPayloa
         }),
         new Paragraph({
             alignment: AlignmentType.JUSTIFIED,
-            spacing: { before: 220, after: 120 },
+            spacing: { before: 220, after: 200 },
             indent: { firstLine: 560 },
             children: [
                 new TextRun({
                     text: 'Data dokumentasi ini selanjutnya akan digunakan sebagai acuan oleh pihak PT Blip Integrator Provider untuk mengevaluasi secara teknis maupun administrasi atas site yang telah dikerjakan, berikut kami lampirkan dokumentasi pekerjaannya.',
                     font: FONT,
                     size: 22,
+                }),
+            ],
+        }),
+        // Tabel Tanda Tangan PIHAK PERTAMA (Teknisi) & PIHAK KEDUA (Pelanggan)
+        new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            borders: noBorders,
+            rows: [
+                new TableRow({
+                    children: [
+                        buildSignatureCell(
+                            'PIHAK PERTAMA (Teknisi)',
+                            payload.supervisiPerusahaan || 'PT Blip Integrator Provider',
+                            payload.teknisiSignerName || payload.supervisiNama,
+                            payload.teknisiSignatureDataUrl,
+                        ),
+                        buildSignatureCell(
+                            'PIHAK KEDUA (Pelanggan)',
+                            payload.namaSite || 'Pelanggan',
+                            payload.pelangganSignerName,
+                            payload.pelangganSignatureDataUrl,
+                        ),
+                    ],
                 }),
             ],
         }),
