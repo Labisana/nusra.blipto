@@ -2316,6 +2316,7 @@ function statusBadge(status: string) {
         <RequestVisitReportModal
             :open="showRequestVisitModal"
             :work-order="activeWoForRequestVisit"
+            :warehouse-items="items"
             @close="showRequestVisitModal = false"
             @submitted="showRequestVisitModal = false"
         />

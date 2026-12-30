@@ -9,8 +9,10 @@ import {
     Eye,
     FileDown,
     FileText,
+    Package,
     PenTool,
     Plus,
+    RefreshCw,
     Trash2,
     UserCheck,
     Wrench,
@@ -24,6 +26,26 @@ import {
     type RequestVisitDeviceRow,
     type RequestVisitPhotoItem,
 } from '@/lib/requestVisitWordDoc';
+
+export type WarehouseItemOption = {
+    id: number;
+    sku?: string;
+    name: string;
+    type: 'serial' | 'non_serial';
+    remaining: number;
+    unit: string;
+    available_serial_numbers?: { id: number; serial_number: string }[];
+};
+
+export type WarehouseOutgoingItem = {
+    transaction_id: number;
+    reference: string;
+    item_id: number;
+    item_name: string;
+    item_type: 'serial' | 'non_serial';
+    quantity: number;
+    serial_numbers: string[];
+};
 
 export type RequestVisitWorkOrder = {
     id: number;
@@ -42,6 +64,7 @@ export type RequestVisitWorkOrder = {
     } | null;
     assigned_technician?: { id: number; name: string; email: string } | null;
     team_technicians?: { id: number; name: string; email: string }[];
+    warehouse_outgoing_items?: WarehouseOutgoingItem[];
     latest_installation_report?: {
         actual_finished_at?: string | null;
         technical_summary?: string | null;
@@ -52,6 +75,7 @@ export type RequestVisitWorkOrder = {
 const props = defineProps<{
     open: boolean;
     workOrder: RequestVisitWorkOrder | null;
+    warehouseItems?: WarehouseItemOption[];
 }>();
 
 const emit = defineEmits<{
@@ -72,8 +96,11 @@ function toLocalDatetimeInput(raw?: string | null): string {
     return `${valid.getFullYear()}-${pad(valid.getMonth() + 1)}-${pad(valid.getDate())}T${pad(valid.getHours())}:${pad(valid.getMinutes())}`;
 }
 
-function emptyDeviceRow(): RequestVisitDeviceRow {
+type EditableDeviceRow = RequestVisitDeviceRow & { item_id?: number | '' };
+
+function emptyDeviceRow(): EditableDeviceRow {
     return {
+        item_id: '',
         nama_perangkat: '',
         brand: '',
         lokasi: '',
@@ -83,6 +110,90 @@ function emptyDeviceRow(): RequestVisitDeviceRow {
         keterangan: '',
         status: 'Terpasang',
     };
+}
+
+function guessBrandFromName(name: string): string {
+    const brands = [
+        'MikroTik', 'Mikrotik', 'Ruijie', 'Reyee', 'Ubiquiti', 'UBNT', 'TP-Link',
+        'ZTE', 'Huawei', 'Fiberhome', 'Cisco', 'Tenda', 'Totolink', 'D-Link',
+        'Cambium', 'BDCOM', 'Hioso', 'Netis', 'DJTN', 'Raisecom', 'Grandstream',
+    ];
+    const lower = name.toLowerCase();
+    for (const b of brands) {
+        if (lower.includes(b.toLowerCase())) {
+            return b === 'Mikrotik' ? 'MikroTik' : b;
+        }
+    }
+    return '';
+}
+
+function getWarehouseItemById(id: number | '' | undefined): WarehouseItemOption | undefined {
+    if (!id) return undefined;
+    return (props.warehouseItems ?? []).find((i) => i.id === Number(id));
+}
+
+function onSelectWarehouseItem(dev: EditableDeviceRow, rawId: string) {
+    if (!rawId) {
+        dev.item_id = '';
+        return;
+    }
+    const item = getWarehouseItemById(Number(rawId));
+    if (!item) return;
+    dev.item_id = item.id;
+    dev.nama_perangkat = item.name;
+    if (!dev.brand.trim()) {
+        dev.brand = guessBrandFromName(item.name);
+    }
+    if (item.available_serial_numbers && item.available_serial_numbers.length === 1 && !dev.serial_number) {
+        dev.serial_number = item.available_serial_numbers[0].serial_number;
+    }
+}
+
+function syncFromWoOutgoingStock() {
+    const outgoing = props.workOrder?.warehouse_outgoing_items ?? [];
+    if (outgoing.length === 0) return;
+
+    const syncedRows: EditableDeviceRow[] = [];
+    for (const out of outgoing) {
+        const brand = guessBrandFromName(out.item_name);
+        if (out.serial_numbers && out.serial_numbers.length > 0) {
+            for (const sn of out.serial_numbers) {
+                syncedRows.push({
+                    item_id: out.item_id,
+                    nama_perangkat: out.item_name,
+                    brand,
+                    lokasi: '',
+                    ip: '',
+                    mac_address: '',
+                    serial_number: sn,
+                    keterangan: `Gudang (${out.reference})`,
+                    status: 'Terpasang',
+                });
+            }
+        } else {
+            syncedRows.push({
+                item_id: out.item_id,
+                nama_perangkat: out.item_name,
+                brand,
+                lokasi: '',
+                ip: '',
+                mac_address: '',
+                serial_number: '',
+                keterangan: `Qty ${out.quantity} · Gudang (${out.reference})`,
+                status: 'Terpasang',
+            });
+        }
+    }
+
+    if (syncedRows.length > 0) {
+        form.hasDeviceReplacement = true;
+        // Ganti baris kosong pertama jika belum diisi
+        const hasOnlyEmptyRow =
+            form.replacedDevices.length === 1 &&
+            !form.replacedDevices[0].nama_perangkat.trim() &&
+            !form.replacedDevices[0].serial_number.trim();
+        form.replacedDevices = hasOnlyEmptyRow ? syncedRows : [...form.replacedDevices, ...syncedRows];
+    }
 }
 
 const form = reactive({
@@ -113,7 +224,7 @@ const form = reactive({
     perubahanKonfigurasi: '',
     // Penggantian Perangkat
     hasDeviceReplacement: false,
-    replacedDevices: [] as RequestVisitDeviceRow[],
+    replacedDevices: [] as EditableDeviceRow[],
     // Tanda Tangan Digital
     teknisiSignerName: '',
     teknisiSignatureDataUrl: null as string | null,
@@ -444,6 +555,17 @@ function submitReport() {
         form.perubahanKonfigurasi.trim() ? `Perubahan/Ket: ${form.perubahanKonfigurasi.trim()}` : '',
     ].filter(Boolean);
 
+    const warehouseMaterials = form.hasDeviceReplacement
+        ? form.replacedDevices
+              .filter((d) => Boolean(d.item_id))
+              .map((d) => ({
+                  item_id: Number(d.item_id),
+                  item_name: d.nama_perangkat || getWarehouseItemById(d.item_id)?.name || 'Perangkat',
+                  quantity: 1,
+                  serial_numbers: d.serial_number.trim() ? [d.serial_number.trim()] : [],
+              }))
+        : [];
+
     isSubmitting.value = true;
     router.post(
         `/work-orders/${props.workOrder.id}/report`,
@@ -451,7 +573,7 @@ function submitReport() {
             actual_finished_at: form.tanggalSelesai || toLocalDatetimeInput(),
             technical_summary: summaryParts.join(' | ').slice(0, 1950),
             attachments: [], // Foto hanya masuk ke dokumen Word (.docx), tidak disimpan ke DB
-            materials: [],
+            materials: warehouseMaterials,
             network_details: {
                 request_visit: {
                     supervisiPerusahaan: form.supervisiPerusahaan,
@@ -965,10 +1087,29 @@ function submitReport() {
                             </label>
 
                             <div v-if="form.hasDeviceReplacement" class="space-y-3 pt-1">
+                                <!-- Banner Sinkron Barang Keluar Gudang untuk WO ini -->
+                                <div
+                                    v-if="workOrder?.warehouse_outgoing_items && workOrder.warehouse_outgoing_items.length > 0"
+                                    class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 px-3 py-2 text-[11px]"
+                                >
+                                    <span class="flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                        <Package class="size-3.5 shrink-0" />
+                                        Tersedia {{ workOrder.warehouse_outgoing_items.length }} item Barang Keluar Gudang untuk WO ini.
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-500"
+                                        @click="syncFromWoOutgoingStock"
+                                    >
+                                        <RefreshCw class="size-3" />
+                                        <span>Sinkron dari Barang Keluar</span>
+                                    </button>
+                                </div>
+
                                 <div
                                     v-for="(dev, dIdx) in form.replacedDevices"
                                     :key="dIdx"
-                                    class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2"
+                                    class="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2.5"
                                 >
                                     <div class="flex items-center justify-between">
                                         <span class="text-[11px] font-extrabold text-foreground">Perangkat #{{ dIdx + 1 }}</span>
@@ -981,6 +1122,49 @@ function submitReport() {
                                             <Trash2 class="size-3.5" />
                                         </button>
                                     </div>
+
+                                    <!-- Opsi Sinkron Stok Gudang -->
+                                    <div
+                                        v-if="warehouseItems && warehouseItems.length > 0"
+                                        class="grid gap-2 rounded-lg border border-sky-500/25 bg-sky-500/5 p-2 sm:grid-cols-2"
+                                    >
+                                        <div>
+                                            <label class="text-[10px] font-bold text-sky-700 dark:text-sky-300 flex items-center gap-1">
+                                                <Package class="size-3" />
+                                                Sinkron dari Stok Gudang (Opsional)
+                                            </label>
+                                            <select
+                                                :value="dev.item_id || ''"
+                                                class="mt-1 h-8 w-full rounded-lg border border-border bg-background px-2 text-xs focus:border-[#fb4f00] focus:outline-none"
+                                                @change="onSelectWarehouseItem(dev, ($event.target as HTMLSelectElement).value)"
+                                            >
+                                                <option value="">-- Input Manual / Pilih dari Gudang --</option>
+                                                <option v-for="item in warehouseItems" :key="item.id" :value="item.id">
+                                                    {{ item.name }} (Stok: {{ item.remaining }} {{ item.unit }})
+                                                </option>
+                                            </select>
+                                        </div>
+
+                                        <div v-if="getWarehouseItemById(dev.item_id)?.available_serial_numbers?.length">
+                                            <label class="text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                                                Pilih Serial Number Tersedia di Gudang
+                                            </label>
+                                            <select
+                                                v-model="dev.serial_number"
+                                                class="mt-1 h-8 w-full rounded-lg border border-border bg-background px-2 font-mono text-xs focus:border-[#fb4f00] focus:outline-none"
+                                            >
+                                                <option value="">-- Pilih SN Gudang --</option>
+                                                <option
+                                                    v-for="sn in getWarehouseItemById(dev.item_id)?.available_serial_numbers"
+                                                    :key="sn.id"
+                                                    :value="sn.serial_number"
+                                                >
+                                                    {{ sn.serial_number }}
+                                                </option>
+                                            </select>
+                                        </div>
+                                    </div>
+
                                     <div class="grid gap-2 sm:grid-cols-4">
                                         <input v-model="dev.nama_perangkat" type="text" placeholder="Nama Perangkat" class="h-8 rounded-lg border border-border bg-background px-2 text-xs" />
                                         <input v-model="dev.brand" type="text" placeholder="Brand" class="h-8 rounded-lg border border-border bg-background px-2 text-xs" />
