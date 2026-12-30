@@ -12,6 +12,7 @@ import {
     Clock,
     Copy,
     ExternalLink,
+    Eye,
     FileDown,
     MessageCircle,
     RefreshCw,
@@ -22,6 +23,7 @@ import {
     XCircle,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import DocxPreviewModal from '@/components/DocxPreviewModal.vue';
 import SignaturePad from '@/components/SignaturePad.vue';
 import WhatsAppReportModal from '@/components/WhatsAppReportModal.vue';
 import { useRole } from '@/composables/useRole';
@@ -125,6 +127,19 @@ const woVerifyForm = useForm({
     approved: true as boolean,
     notes: '',
 });
+
+// Preview DOCX Modal state
+const showDocxPreview = ref(false);
+const previewDocxUrl = ref<string | null>(null);
+const previewDocxTitle = ref('');
+const previewDocxSubtitle = ref('');
+
+function openDocxPreview(url: string, title: string, subtitle?: string) {
+    previewDocxUrl.value = url;
+    previewDocxTitle.value = title;
+    previewDocxSubtitle.value = subtitle || '';
+    showDocxPreview.value = true;
+}
 
 // Copy feedback state
 const copiedRef = ref<string | null>(null);
@@ -781,6 +796,16 @@ function submitWoVerify(approved: boolean) {
                             <span>{{ item.needs_supervisor_signature ? 'Validasi & TTD Atasan' : 'Validasi Laporan' }}</span>
                         </button>
 
+                        <button
+                            v-if="item.docx_url"
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white dark:text-indigo-300"
+                            @click="openDocxPreview(item.docx_url, `Preview Report — ${item.type_label}`, `${item.reference_code} · ${item.title}`)"
+                        >
+                            <Eye class="size-3.5" />
+                            <span>Preview Report (.docx)</span>
+                        </button>
+
                         <a
                             v-if="item.docx_url"
                             :href="item.docx_url"
@@ -859,6 +884,16 @@ function submitWoVerify(approved: boolean) {
                         >
                             <ShieldCheck class="size-4" />
                             <span>Verifikasi Work Order</span>
+                        </button>
+
+                        <button
+                            v-if="wo.docx_url"
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white dark:text-indigo-300"
+                            @click="openDocxPreview(wo.docx_url, `Preview Report — WO ${wo.type_label}`, `${wo.wo_number} · ${wo.customer_name}`)"
+                        >
+                            <Eye class="size-3.5" />
+                            <span>Preview Report (.docx)</span>
                         </button>
 
                         <a
@@ -1175,14 +1210,23 @@ function submitWoVerify(approved: boolean) {
                             <span class="text-muted-foreground">
                                 Teknisi Pelaksana: <strong class="text-foreground">{{ activeRegularTarget.technician_name }}</strong>
                             </span>
-                            <a
-                                v-if="activeRegularTarget.docx_url"
-                                :href="activeRegularTarget.docx_url"
-                                class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-600 hover:text-white dark:text-sky-300"
-                            >
-                                <FileDown class="size-3.5" />
-                                <span>Pratinjau / Unduh Word (.docx)</span>
-                            </a>
+                            <div v-if="activeRegularTarget.docx_url" class="flex flex-wrap items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white dark:text-indigo-300"
+                                    @click="openDocxPreview(activeRegularTarget.docx_url, `Preview Report — ${activeRegularTarget.type_label}`, `${activeRegularTarget.reference_code} · ${activeRegularTarget.title}`)"
+                                >
+                                    <Eye class="size-3.5" />
+                                    <span>Preview (.docx)</span>
+                                </button>
+                                <a
+                                    :href="activeRegularTarget.docx_url"
+                                    class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-600 hover:text-white dark:text-sky-300"
+                                >
+                                    <FileDown class="size-3.5" />
+                                    <span>Unduh .docx</span>
+                                </a>
+                            </div>
                         </div>
                         <div v-if="activeRegularTarget.result_summary" class="pt-1 text-foreground">
                             <span class="font-semibold text-muted-foreground">Ringkasan Hasil Teknisi:</span>
@@ -1299,14 +1343,23 @@ function submitWoVerify(approved: boolean) {
                             <span class="text-muted-foreground">
                                 Teknisi: <strong class="text-foreground">{{ activeWoTarget.technician_name }}</strong>
                             </span>
-                            <a
-                                v-if="activeWoTarget.docx_url"
-                                :href="activeWoTarget.docx_url"
-                                class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-600 hover:text-white dark:text-sky-300"
-                            >
-                                <FileDown class="size-3.5" />
-                                <span>Unduh Word (.docx)</span>
-                            </a>
+                            <div v-if="activeWoTarget.docx_url" class="flex flex-wrap items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition-colors hover:bg-indigo-600 hover:text-white dark:text-indigo-300"
+                                    @click="openDocxPreview(activeWoTarget.docx_url, `Preview Report — WO ${activeWoTarget.type_label}`, `${activeWoTarget.wo_number} · ${activeWoTarget.customer_name}`)"
+                                >
+                                    <Eye class="size-3.5" />
+                                    <span>Preview (.docx)</span>
+                                </button>
+                                <a
+                                    :href="activeWoTarget.docx_url"
+                                    class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 transition-colors hover:bg-sky-600 hover:text-white dark:text-sky-300"
+                                >
+                                    <FileDown class="size-3.5" />
+                                    <span>Unduh .docx</span>
+                                </a>
+                            </div>
                         </div>
                         <p class="text-muted-foreground">{{ activeWoTarget.customer_alamat }}</p>
                         <div v-if="activeWoTarget.technical_summary" class="pt-1 text-foreground">
@@ -1438,5 +1491,14 @@ function submitWoVerify(approved: boolean) {
         :show="showWhatsAppModal"
         :report="activeWhatsAppReport"
         @close="showWhatsAppModal = false"
+    />
+
+    <!-- Live Preview Word (.docx) Modal -->
+    <DocxPreviewModal
+        :open="showDocxPreview"
+        :url="previewDocxUrl"
+        :title="previewDocxTitle"
+        :subtitle="previewDocxSubtitle"
+        @close="showDocxPreview = false"
     />
 </template>

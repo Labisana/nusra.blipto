@@ -10,6 +10,7 @@ import {
     CheckCircle2,
     Clock,
     ExternalLink,
+    Eye,
     FileDown,
     Filter,
     MapPin,
@@ -27,6 +28,7 @@ import {
 } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import CustomerVisitReportModal from '@/components/CustomerVisitReportModal.vue';
+import DocxPreviewModal from '@/components/DocxPreviewModal.vue';
 import InfraPreventiveReportModal from '@/components/InfraPreventiveReportModal.vue';
 import MaintenanceReportModal from '@/components/MaintenanceReportModal.vue';
 import PreventiveReportModal from '@/components/PreventiveReportModal.vue';
@@ -351,6 +353,19 @@ type ValidationTarget = {
 const showValidationModal = ref(false);
 const validationTarget = ref<ValidationTarget | null>(null);
 const validationError = ref('');
+
+// Preview DOCX Modal state
+const showDocxPreview = ref(false);
+const previewDocxUrl = ref<string | null>(null);
+const previewDocxTitle = ref('');
+const previewDocxSubtitle = ref('');
+
+function openDocxPreview(url: string, title: string, subtitle?: string) {
+    previewDocxUrl.value = url;
+    previewDocxTitle.value = title;
+    previewDocxSubtitle.value = subtitle || '';
+    showDocxPreview.value = true;
+}
 const validationForm = useForm({
     approved: true as boolean,
     notes: '',
@@ -1333,6 +1348,15 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-4" />
                                 Tercatat di Rekap Kegiatan
                             </span>
+                            <button
+                                v-if="(s as any).docx_url"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors dark:text-indigo-300"
+                                @click="openDocxPreview((s as any).docx_url, `Preview Report — Preventive BTS/BSC`, `${s.reference_code} · ${s.bts_nama}`)"
+                            >
+                                <Eye class="size-3.5" />
+                                <span>Preview (.docx)</span>
+                            </button>
                             <a
                                 v-if="(s as any).docx_url"
                                 :href="(s as any).docx_url"
@@ -1671,6 +1695,15 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-4" />
                                 Visit Selesai
                             </span>
+                            <button
+                                v-if="(cv as any).docx_url"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors dark:text-indigo-300"
+                                @click="openDocxPreview((cv as any).docx_url, `Preview Report — Regular Visit`, `${cv.reference_code} · ${cv.customer_name}`)"
+                            >
+                                <Eye class="size-3.5" />
+                                <span>Preview (.docx)</span>
+                            </button>
                             <a
                                 v-if="(cv as any).docx_url"
                                 :href="(cv as any).docx_url"
@@ -1978,6 +2011,15 @@ function formatMonthLabel(ym: string): string {
                                 <CheckCircle2 class="size-4" />
                                 Preventive Selesai
                             </span>
+                            <button
+                                v-if="(inf as any).docx_url"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors dark:text-indigo-300"
+                                @click="openDocxPreview((inf as any).docx_url, `Preview Report — Preventive Infra FO`, `${inf.reference_code} · ${inf.segmen_id}`)"
+                            >
+                                <Eye class="size-3.5" />
+                                <span>Preview (.docx)</span>
+                            </button>
                             <a
                                 v-if="(inf as any).docx_url"
                                 :href="(inf as any).docx_url"
@@ -2335,6 +2377,15 @@ function formatMonthLabel(ym: string): string {
                                 <span>Selesai &amp; Isi Hasil</span>
                             </button>
 
+                            <button
+                                v-if="(t as any).docx_url"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors dark:text-indigo-300"
+                                @click="openDocxPreview((t as any).docx_url, `Preview Report — Maintenance`, `${t.ticket_number} · ${t.matched_customer?.nama_pelanggan || t.customer_name}`)"
+                            >
+                                <Eye class="size-3.5" />
+                                <span>Preview (.docx)</span>
+                            </button>
                             <a
                                 v-if="(t as any).docx_url"
                                 :href="(t as any).docx_url"
@@ -2845,14 +2896,23 @@ function formatMonthLabel(ym: string): string {
                         <span class="text-muted-foreground">
                             Teknisi Pelaksana: <strong class="text-foreground">{{ validationTarget.technicianName }}</strong>
                         </span>
-                        <a
-                            v-if="validationTarget.docxUrl"
-                            :href="validationTarget.docxUrl"
-                            class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
-                        >
-                            <FileDown class="size-3.5" />
-                            <span>Pratinjau / Unduh Word (.docx)</span>
-                        </a>
+                        <div v-if="validationTarget.docxUrl" class="flex flex-wrap items-center gap-1.5">
+                            <button
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors dark:text-indigo-300"
+                                @click="openDocxPreview(validationTarget.docxUrl, `Preview Report`, `${validationTarget.referenceCode} · ${validationTarget.title}`)"
+                            >
+                                <Eye class="size-3.5" />
+                                <span>Preview (.docx)</span>
+                            </button>
+                            <a
+                                :href="validationTarget.docxUrl"
+                                class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-700 hover:bg-sky-600 hover:text-white transition-colors dark:text-sky-300"
+                            >
+                                <FileDown class="size-3.5" />
+                                <span>Unduh .docx</span>
+                            </a>
+                        </div>
                     </div>
                     <div v-if="validationTarget.resultSummary" class="pt-1 text-foreground">
                         <span class="font-semibold text-muted-foreground">Ringkasan Hasil Teknisi:</span>
@@ -2934,4 +2994,13 @@ function formatMonthLabel(ym: string): string {
             </div>
         </div>
     </div>
+
+    <!-- Live Preview Word (.docx) Modal -->
+    <DocxPreviewModal
+        :open="showDocxPreview"
+        :url="previewDocxUrl"
+        :title="previewDocxTitle"
+        :subtitle="previewDocxSubtitle"
+        @close="showDocxPreview = false"
+    />
 </template>
